@@ -79,12 +79,17 @@ test('CHAT-22 the rail lists background projects that need attention, approval f
 
 test('CHAT-22 the viewed project, unknown projects and idle ones are not listed', t => {
 	let state = reduceActivity(emptyActivity, activity('a', 'running', 1));
+	state = reduceActivity(state, activity('a', 'finished', 2));
 	state = reduceActivity(state, activity('ghost', 'running', 1));
 	state = reduceActivity(state, activity('b', 'idle', 1));
 	t.deepEqual(
 		backgroundItems(state, [project('a', 'alpha'), project('b', 'beta')], 'a'),
 		[],
 	);
+	state = reduceActivity(state, activity('a', 'needs-approval', 3));
+	t.deepEqual(backgroundItems(state, [project('a', 'alpha')], 'a'), []);
+	state = reduceActivity(state, activity('a', 'failed', 4));
+	t.deepEqual(backgroundItems(state, [project('a', 'alpha')], 'a'), []);
 	t.deepEqual(
 		backgroundItems(state, [project('a', 'alpha')], null).map(
 			item => item.name,

@@ -6,7 +6,12 @@ import {app, BrowserWindow, dialog, net, protocol, session} from 'electron';
 import {isBrowserSession} from '@/main/browser/electron-view';
 import {createExitGuard} from '@/main/exit-guard';
 import {createExitPrompt} from '@/main/exit-prompt';
-import {closeNanocoder, registerIpcHandlers, unfinishedWork} from '@/main/ipc';
+import {
+	closeNanocoder,
+	notifyWindowFocused,
+	registerIpcHandlers,
+	unfinishedWork,
+} from '@/main/ipc';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {createQuitHandler, createWindowRequestHandler} from '@/main/lifecycle';
 import {checkPackagedRuntime} from '@/main/nanocoder/runtime-check';
@@ -187,6 +192,12 @@ function createWindow(): void {
 	window.on('close', event =>
 		exitGuard.check(event, () => window.close(), scope),
 	);
+	window.on('focus', () => {
+		if (!window.isMinimized()) notifyWindowFocused();
+	});
+	window.on('restore', () => {
+		if (window.isFocused()) notifyWindowFocused();
+	});
 	window.once('closed', () => exitGuard.release(scope));
 	window.once('ready-to-show', () => {
 		if (windowRequests.stopped) return;

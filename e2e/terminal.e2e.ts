@@ -308,13 +308,14 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 	await expect(
 		page.getByRole('textbox', {name: 'your terminal input'}),
 	).toBeFocused();
+	// xterm can have focus while the login shell is still starting.
+	const view = page.locator('.terminal-view');
+	await expect(view).toContainText('$');
 	await page.keyboard.insertText(
 		"printf '\\165\\163\\145\\162\\040\\164\\145\\162\\155\\151\\156\\141\\154\\040\\162\\145\\141\\144\\171\\n'",
 	);
 	await page.keyboard.press('Enter');
-	await expect(page.locator('.terminal-view')).toContainText(
-		'user terminal ready',
-	);
+	await expect(view).toContainText('user terminal ready');
 	const draft = page.getByRole('textbox', {name: 'message', exact: true});
 	await draft.fill('kept terminal QA draft');
 	const screenshots = path.resolve('.qa/terminal-ui');

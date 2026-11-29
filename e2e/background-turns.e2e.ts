@@ -51,15 +51,30 @@ async function launch(env: Record<string, string> = {}) {
 		),
 	});
 	page = await app.firstWindow();
-	// The id of every permission request the app is shown, through the real bridge.
+	// The id of every permission request and activity update the app is shown, through the real bridge.
 	await page.evaluate(() => {
 		const seen: string[] = [];
+		const activity: Array<{
+			projectId: string;
+			status: string;
+			sequence: number;
+		}> = [];
 		const state = window as unknown as {
 			permissionIds: string[];
+			activityEvents: typeof activity;
 			desktop: DesktopApi;
 		};
 		state.permissionIds = seen;
+		state.activityEvents = activity;
 		state.desktop.onProjectEvent(event => {
+			if (event.type === 'project-activity') {
+				activity.push({
+					projectId: event.projectId,
+					status: event.status,
+					sequence: event.sequence,
+				});
+				return;
+			}
 			if (event.type !== 'turn') return;
 			for (const item of event.events)
 				if (item.type === 'permission') seen.push(item.request.id);
@@ -284,4 +299,131 @@ test('CHAT-22 closing the window with an unfinished turn asks first, keeps it wh
 	} else {
 		expect((await quitQuestions()).length).toBe(2);
 	}
+});
+
+const activityStatuses = (projectId: string) =>
+	page.evaluate(id => {
+		const state = window as unknown as {
+			activityEvents: Array<{projectId: string; status: string}>;
+		};
+		return state.activityEvents
+			.filter(item => item.projectId === id)
+			.map(item => item.status);
+	}, projectId);
+
+const currentUi = () =>
+	page.evaluate(async () => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		const ui = await desktop.getUiState({});
+		return ui.ok
+			? {
+					projectId: ui.value.activeProjectId,
+					threadId: ui.value.activeThreadId,
+				}
+			: null;
+	});
+
+test('CHAT-22 an unfocused active project keeps background chrome clean, preserves draft on focus and suppresses native notifications in hidden runs', async () => {
+	test.skip(
+		process.env.NANOCODER_E2E_VISIBLE === '1',
+		'Manual visible QA opt-in',
+	);
+	await launch();
+	await app?.evaluate(({Notification}) => {
+		const state = globalThis as {nativeNotificationsShown?: number};
+		state.nativeNotificationsShown = 0;
+		const original = Notification.prototype.show;
+		Notification.prototype.show = function show(...args) {
+			state.nativeNotificationsShown =
+				(state.nativeNotificationsShown ?? 0) + 1;
+			return original.apply(this, args);
+		};
+	});
+	await openFolder(project('alpha-active-unfocused'));
+	await startTurn();
+	const active = await currentUi();
+	expect(active?.projectId).toBeTruthy();
+	const projectId = active?.projectId ?? '';
+	await expect
+		.poll(() => activityStatuses(projectId))
+		.toEqual(['running', 'needs-approval']);
+	// The viewed project never duplicates into the background rail or background toasts.
+	await expect(rail()).toHaveCount(0);
+	await expect(
+		page.getByText('alpha-active-unfocused needs approval'),
+	).toHaveCount(0);
+
+	await page
+		.getByRole('region', {name: 'Permission request'})
+		.getByRole('button', {name: 'Allow'})
+		.click();
+	await expect(page.getByText('Tool ran.')).toBeVisible();
+	await expect
+		.poll(() => activityStatuses(projectId))
+		.toEqual(['running', 'needs-approval', 'running', 'idle']);
+	await expect(rail()).toHaveCount(0);
+	await expect(page.getByText('alpha-active-unfocused finished')).toHaveCount(
+		0,
+	);
+
+	// Refocusing keeps the selected thread and composer draft intact.
+	const composer = page.getByRole('textbox', {name: 'message', exact: true});
+	await composer.fill('keep this draft across focus');
+	await app?.evaluate(({BrowserWindow}) => {
+		BrowserWindow.getAllWindows()[0]?.emit('focus');
+	});
+	expect((await currentUi())?.threadId).toBe(active?.threadId);
+	await expect(composer).toHaveValue('keep this draft across focus');
+
+	// Switching to another project never surfaces the previous active project as a background completion.
+	const failDir = project('beta-active-fail');
+	writeFileSync(path.join(failDir, '.fake-nanocoder'), 'prompt-error');
+	await openFolder(failDir);
+	const failedProject = (await currentUi())?.projectId ?? '';
+	expect(failedProject).toBeTruthy();
+	await expect(rail()).toHaveCount(0);
+	await expect(page.getByText('alpha-active-unfocused finished')).toHaveCount(
+		0,
+	);
+	await expect
+		.poll(() => activityStatuses(projectId))
+		.toEqual(['running', 'needs-approval', 'running', 'idle']);
+	await page.getByRole('textbox', {name: 'message', exact: true}).fill('go');
+	await page.getByRole('button', {name: 'send', exact: true}).click();
+	await expect
+		.poll(() => activityStatuses(failedProject))
+		.toEqual(['running', 'idle']);
+	await expect(rail()).toHaveCount(0);
+	await app?.evaluate(({BrowserWindow}) => {
+		BrowserWindow.getAllWindows()[0]?.emit('focus');
+	});
+
+	// Hidden end-to-end runs never raise native operating system notifications.
+	const nativeCount = await app?.evaluate(
+		() =>
+			(globalThis as {nativeNotificationsShown?: number})
+				.nativeNotificationsShown ?? 0,
+	);
+	expect(nativeCount).toBe(0);
+});
+
+test('CHAT-22 a focused active project records no finished attention when its turn completes', async () => {
+	await launch();
+	await openFolder(project('alpha-active-focused'));
+	const active = await currentUi();
+	const projectId = active?.projectId ?? '';
+	expect(projectId).toBeTruthy();
+	await app?.evaluate(({BrowserWindow}) => {
+		const win = BrowserWindow.getAllWindows()[0];
+		if (win) win.isFocused = () => true;
+	});
+	await startTurn();
+	await page
+		.getByRole('region', {name: 'Permission request'})
+		.getByRole('button', {name: 'Allow'})
+		.click();
+	await expect(page.getByText('Tool ran.')).toBeVisible();
+	await expect
+		.poll(() => activityStatuses(projectId))
+		.toEqual(['running', 'needs-approval', 'running', 'idle']);
 });

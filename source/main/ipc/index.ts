@@ -307,6 +307,16 @@ export const unfinishedWork = {
 		workspaceServices.store?.projects.get(projectId)?.displayName,
 };
 
+export function notifyWindowFocused(): void {
+	activity?.focusWindow();
+}
+
+function hasFocusedWindow(): boolean {
+	return BrowserWindow.getAllWindows().some(
+		window => window.isFocused() && !window.isMinimized(),
+	);
+}
+
 export function closeNanocoder(): Promise<void> {
 	runtimeDiscovery.abort();
 	rendererAttachment.abort(
@@ -485,6 +495,7 @@ export function registerIpcHandlers(
 	const ownedSupervisor = supervisor;
 	activity = new ProjectActivityTracker({
 		active: () => activeProjectId,
+		windowFocused: hasFocusedWindow,
 		publish: (projectId, status) =>
 			ownedSupervisor?.publishProjectActivity(projectId, status),
 	});
@@ -493,11 +504,7 @@ export function registerIpcHandlers(
 		createActivityNotifier({
 			// Hidden test runs never raise real operating system notifications.
 			supported: () => !quiet && Notification.isSupported(),
-			windowFocused: () =>
-				BrowserWindow.getAllWindows().some(
-					window => window.isFocused() && !window.isMinimized(),
-				),
-			active: () => activeProjectId,
+			windowFocused: hasFocusedWindow,
 			projectName: id => services.store?.projects.get(id)?.displayName,
 			show: ({title, body}, onClick) => {
 				const notification = new Notification({title, body});
@@ -510,7 +517,8 @@ export function registerIpcHandlers(
 				if (window.isMinimized()) window.restore();
 				window.show();
 				window.focus();
-				ownedSupervisor?.publishProjectRequested(projectId);
+				if (projectId !== activeProjectId)
+					ownedSupervisor?.publishProjectRequested(projectId);
 			},
 		}),
 	);

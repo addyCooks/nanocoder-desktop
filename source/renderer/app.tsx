@@ -392,7 +392,9 @@ export function App() {
 		return route !== 'ignore';
 	};
 	// What is happening in other projects, kept apart from the one in view (CHAT-22).
-	const activity = useProjectActivity(id => void projectControls.onOpen(id));
+	const activity = useProjectActivity(id => {
+		if (id !== selectedProject.current) projectControls.onOpen(id);
+	});
 	const background = useMemo(
 		() => backgroundItems(activity, projectControls.projects, projectId),
 		[activity, projectControls.projects, projectId],

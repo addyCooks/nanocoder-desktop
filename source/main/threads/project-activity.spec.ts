@@ -7,11 +7,13 @@ import type {
 	ThreadRunState,
 } from '@/shared/ipc';
 
-function fixture(active: string | undefined = 'a') {
+function fixture(active: string | undefined = 'a', focused = true) {
 	const published: Array<[string, ProjectActivityStatus]> = [];
 	let current: string | undefined = active;
+	let windowFocused = focused;
 	const tracker = new ProjectActivityTracker({
 		active: () => current,
+		windowFocused: () => windowFocused,
 		publish: (projectId, status) => published.push([projectId, status]),
 	});
 	let sequence = 0;
@@ -34,6 +36,9 @@ function fixture(active: string | undefined = 'a') {
 		thread,
 		setActive: (projectId: string | undefined) => {
 			current = projectId;
+		},
+		setFocused: (next: boolean) => {
+			windowFocused = next;
 		},
 	};
 }
@@ -68,14 +73,130 @@ test('CHAT-22 a failed or interrupted background turn is marked failed', t => {
 	}
 });
 
-test('CHAT-22 a turn that ends in the project being viewed leaves no marker', t => {
-	const f = fixture('a');
+test('CHAT-22 a turn that ends in the project being viewed while focused leaves no marker', t => {
+	const f = fixture('a', true);
+	const heard: string[] = [];
+	f.tracker.onChange(change =>
+		heard.push(`${change.projectId}:${change.status}`),
+	);
+	f.tracker.observe(f.thread('a', '1', 'running'));
+	f.tracker.observe(f.thread('a', '1', 'ready'));
+	f.tracker.observe(f.thread('a', '2', 'running'));
+	f.tracker.observe(f.thread('a', '2', 'failed'));
+	t.deepEqual(f.published, [
+		['a', 'running'],
+		['a', 'idle'],
+		['a', 'running'],
+		['a', 'idle'],
+	]);
+	t.deepEqual(heard, ['a:running', 'a:idle', 'a:running', 'a:idle']);
+});
+
+test('CHAT-22 a turn that finishes or fails in the active project while unfocused notifies listeners without publishing active ended attention to the background rail', t => {
+	const f = fixture('a', false);
+	const heard: string[] = [];
+	f.tracker.onChange(change =>
+		heard.push(`${change.projectId}:${change.status}`),
+	);
 	f.tracker.observe(f.thread('a', '1', 'running'));
 	f.tracker.observe(f.thread('a', '1', 'ready'));
 	t.deepEqual(f.published, [
 		['a', 'running'],
 		['a', 'idle'],
 	]);
+	// Repeated ready or repeated focusWindow does not emit duplicates.
+	f.tracker.observe(f.thread('a', '1', 'ready'));
+	f.setFocused(true);
+	f.tracker.focusWindow();
+	f.tracker.focusWindow();
+	// Failed and interrupted also notify while unfocused without publishing to the rail.
+	f.setFocused(false);
+	f.tracker.observe(f.thread('a', '1', 'running'));
+	f.tracker.observe(f.thread('a', '1', 'failed'));
+	f.setFocused(true);
+	f.tracker.focusWindow();
+	t.deepEqual(f.published, [
+		['a', 'running'],
+		['a', 'idle'],
+		['a', 'running'],
+		['a', 'idle'],
+	]);
+	t.deepEqual(heard, [
+		'a:running',
+		'a:finished',
+		'a:idle',
+		'a:running',
+		'a:failed',
+		'a:idle',
+	]);
+});
+
+test('CHAT-22 refocusing clears only the active project attention and keeps background markers intact', t => {
+	const f = fixture('a', false);
+	const heard: string[] = [];
+	f.tracker.onChange(change =>
+		heard.push(`${change.projectId}:${change.status}`),
+	);
+	f.tracker.observe(f.thread('a', '1', 'running'));
+	f.tracker.observe(f.thread('b', '1', 'running'));
+	f.tracker.observe(f.thread('a', '1', 'ready'));
+	f.tracker.observe(f.thread('b', '1', 'ready'));
+	t.deepEqual(f.published.slice(-2), [
+		['a', 'idle'],
+		['b', 'finished'],
+	]);
+	t.deepEqual(heard.slice(-2), ['a:finished', 'b:finished']);
+	f.published.length = 0;
+	heard.length = 0;
+	f.setFocused(true);
+	f.tracker.focusWindow();
+	t.deepEqual(f.published, []);
+	t.deepEqual(heard, ['a:idle']);
+	// Background project b keeps its finished marker until activated.
+	f.tracker.activate('b');
+	t.deepEqual(f.published, [['b', 'idle']]);
+	t.deepEqual(heard, ['a:idle', 'b:idle']);
+});
+
+test('CHAT-22 refocusing clears stale ended-turn attention while another active thread is still running', t => {
+	const f = fixture('a', false);
+	const heard: string[] = [];
+	f.tracker.onChange(change =>
+		heard.push(`${change.projectId}:${change.status}`),
+	);
+	f.tracker.observe(f.thread('a', '1', 'running'));
+	f.tracker.observe(f.thread('a', '2', 'running'));
+	f.tracker.observe(f.thread('a', '1', 'ready'));
+	f.setFocused(true);
+	f.tracker.focusWindow();
+	f.published.length = 0;
+	heard.length = 0;
+	f.tracker.observe(f.thread('a', '2', 'ready'));
+	t.deepEqual(f.published, [['a', 'idle']]);
+	t.deepEqual(heard, ['a:idle']);
+});
+
+test('CHAT-22 switching away from an unfocused active project clears its attention silently without emitting renderer IPC or clearing background markers', t => {
+	const f = fixture('a', false);
+	const heard: string[] = [];
+	f.tracker.onChange(change =>
+		heard.push(`${change.projectId}:${change.status}`),
+	);
+	f.tracker.observe(f.thread('a', '1', 'running'));
+	f.tracker.observe(f.thread('b', '1', 'running'));
+	f.tracker.observe(f.thread('a', '1', 'ready'));
+	f.tracker.observe(f.thread('b', '1', 'ready'));
+	f.published.length = 0;
+	heard.length = 0;
+	f.setActive('c');
+	f.tracker.activate('c');
+	t.deepEqual(f.published, []);
+	t.deepEqual(heard, ['a:idle']);
+	// Background project b still keeps its finished marker until opened.
+	f.setActive('b');
+	f.tracker.activate('b');
+	t.deepEqual(f.published, [['b', 'idle']]);
+	t.deepEqual(heard, ['a:idle', 'b:idle']);
 });
 
 test('CHAT-22 a status is published only when it changes', t => {

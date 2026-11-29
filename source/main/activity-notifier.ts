@@ -5,7 +5,6 @@ const MAX_NAME = 60;
 export interface ActivityNotifierOptions {
 	supported(): boolean;
 	windowFocused(): boolean;
-	active(): string | undefined;
 	projectName(projectId: string): string | undefined;
 	show(notification: {title: string; body: string}, onClick: () => void): void;
 	open(projectId: string): void;
@@ -27,9 +26,9 @@ export function createActivityNotifier(options: ActivityNotifierOptions) {
 			| undefined;
 		if (
 			!wording ||
+			change.previous === change.status ||
 			!options.supported() ||
-			options.windowFocused() ||
-			change.projectId === options.active()
+			options.windowFocused()
 		)
 			return;
 		const name = (options.projectName(change.projectId) ?? 'A project').slice(

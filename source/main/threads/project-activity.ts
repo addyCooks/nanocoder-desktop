@@ -14,9 +14,13 @@ export interface ProjectActivityChange {
 
 interface ProjectState {
 	threads: Map<string, ThreadRunState>;
-	// What ended while the user was elsewhere, until they open the project.
-	attention: 'finished' | 'failed' | null;
+	// Ended-turn attention for background projects, published to the renderer rail.
+	backgroundAttention: 'finished' | 'failed' | null;
+	// Ended-turn attention for the active project while the window is unfocused
+	// (main-only window/OS attention, cleared on focus or project switch).
+	unfocusedAttention: 'finished' | 'failed' | null;
 	published: ProjectActivityStatus;
+	notified: ProjectActivityStatus;
 }
 
 // What each project needs from the user, from the thread states main already publishes
@@ -30,6 +34,7 @@ export class ProjectActivityTracker {
 	constructor(
 		private readonly options: {
 			active(): string | undefined;
+			windowFocused(): boolean;
 			publish(projectId: string, status: ProjectActivityStatus): void;
 		},
 	) {}
@@ -44,11 +49,19 @@ export class ProjectActivityTracker {
 				previous &&
 				UNFINISHED.has(previous) &&
 				!UNFINISHED.has(next) &&
-				this.options.active() !== event.projectId
+				!this.viewing(event.projectId)
 			) {
-				if (next === 'ready') state.attention = 'finished';
-				else if (next === 'failed' || next === 'interrupted')
-					state.attention = 'failed';
+				const ended =
+					next === 'ready'
+						? 'finished'
+						: next === 'failed' || next === 'interrupted'
+							? 'failed'
+							: null;
+				if (ended) {
+					if (this.options.active() === event.projectId)
+						state.unfocusedAttention = ended;
+					else state.backgroundAttention = ended;
+				}
 			}
 			this.refresh(event.projectId);
 		} else if (event.type === 'thread-removed') {
@@ -58,17 +71,39 @@ export class ProjectActivityTracker {
 			const state = this.projects.get(event.projectId);
 			if (!state) return;
 			state.threads.clear();
-			state.attention = null;
+			state.backgroundAttention = null;
+			state.unfocusedAttention = null;
 			this.refresh(event.projectId);
 			this.projects.delete(event.projectId);
 		}
 	}
 
 	// The user opened the project, so there is nothing left to notice.
+	// Also clear unfocused active-project attention from any previous active project
+	// without disturbing background markers or emitting renderer IPC for it.
 	activate(projectId: string): void {
 		const state = this.projects.get(projectId);
+		if (state) {
+			state.backgroundAttention = null;
+			state.unfocusedAttention = null;
+			this.refresh(projectId);
+		}
+		for (const [id, entry] of this.projects) {
+			if (id !== projectId && entry.unfocusedAttention !== null) {
+				entry.unfocusedAttention = null;
+				this.refresh(id);
+			}
+		}
+	}
+
+	// The window regained focus, so the viewed project's ended-turn attention is cleared.
+	focusWindow(): void {
+		const projectId = this.options.active();
+		if (!projectId) return;
+		const state = this.projects.get(projectId);
 		if (!state) return;
-		state.attention = null;
+		state.backgroundAttention = null;
+		state.unfocusedAttention = null;
 		this.refresh(projectId);
 	}
 
@@ -76,7 +111,8 @@ export class ProjectActivityTracker {
 	reset(): void {
 		for (const [projectId, state] of this.projects) {
 			state.threads.clear();
-			state.attention = null;
+			state.backgroundAttention = null;
+			state.unfocusedAttention = null;
 			this.refresh(projectId);
 		}
 		this.projects.clear();
@@ -96,31 +132,53 @@ export class ProjectActivityTracker {
 		return () => this.listeners.delete(listener);
 	}
 
+	private viewing(projectId: string): boolean {
+		return this.options.active() === projectId && this.options.windowFocused();
+	}
+
 	private state(projectId: string): ProjectState {
 		let state = this.projects.get(projectId);
 		if (!state) {
-			state = {threads: new Map(), attention: null, published: 'idle'};
+			state = {
+				threads: new Map(),
+				backgroundAttention: null,
+				unfocusedAttention: null,
+				published: 'idle',
+				notified: 'idle',
+			};
 			this.projects.set(projectId, state);
 		}
 		return state;
 	}
 
-	private status(state: ProjectState): ProjectActivityStatus {
+	private publishedStatus(state: ProjectState): ProjectActivityStatus {
 		const runs = [...state.threads.values()];
 		if (runs.includes('waiting-approval')) return 'needs-approval';
 		if (runs.includes('running')) return 'running';
-		return state.attention ?? 'idle';
+		return state.backgroundAttention ?? 'idle';
+	}
+
+	private attentionStatus(state: ProjectState): ProjectActivityStatus {
+		const runs = [...state.threads.values()];
+		if (runs.includes('waiting-approval')) return 'needs-approval';
+		if (runs.includes('running')) return 'running';
+		return state.backgroundAttention ?? state.unfocusedAttention ?? 'idle';
 	}
 
 	private refresh(projectId: string): void {
 		const state = this.projects.get(projectId);
 		if (!state) return;
-		const status = this.status(state);
-		if (status === state.published) return;
-		const previous = state.published;
-		state.published = status;
-		this.options.publish(projectId, status);
-		for (const listener of this.listeners)
-			listener({projectId, previous, status});
+		const published = this.publishedStatus(state);
+		if (published !== state.published) {
+			state.published = published;
+			this.options.publish(projectId, published);
+		}
+		const status = this.attentionStatus(state);
+		if (status !== state.notified) {
+			const previous = state.notified;
+			state.notified = status;
+			for (const listener of this.listeners)
+				listener({projectId, previous, status});
+		}
 	}
 }

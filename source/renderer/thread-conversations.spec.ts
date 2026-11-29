@@ -761,6 +761,66 @@ test('a failed turn stays beside its turn after a snapshot rebuilds the history 
 	);
 });
 
+test('a prompt reply before its live echo records only one failure and clears the restored draft', t => {
+	const {conversations} = fixture();
+	const result: IpcResult<TurnResult> = {
+		ok: false,
+		error: {
+			code: 'AGENT_UNAVAILABLE',
+			message: 'provider failed',
+			retryable: true,
+		},
+	};
+	conversations.receive({...turn([{type: 'user', text: 'first'}]), result});
+	conversations.setDraft('second');
+	const ticket = conversations.beginTurn('a');
+	if (!ticket) return t.fail('expected a turn ticket');
+	conversations.finishTurn(ticket, result);
+	t.is(conversations.getState().draft, 'second');
+
+	conversations.receive(turn([{type: 'user', text: 'second'}]));
+	conversations.flush();
+	const state = conversations.getState();
+	t.is(state.draft, '');
+	t.deepEqual(
+		state.transcript.items.map(item => item.kind),
+		['user', 'failure', 'user', 'failure'],
+	);
+	conversations.receive(turn([{type: 'text', text: 'partial output'}]));
+	conversations.receive({...turn([]), result});
+	t.deepEqual(
+		conversations.getState().transcript.items.map(item => item.kind),
+		['user', 'failure', 'user', 'agent', 'failure'],
+	);
+});
+
+test('a snapshot carrying the late echo keeps the latest user-authored draft and one failure', t => {
+	const {conversations} = fixture();
+	const result: IpcResult<TurnResult> = {
+		ok: false,
+		error: {
+			code: 'AGENT_UNAVAILABLE',
+			message: 'provider failed',
+			retryable: true,
+		},
+	};
+	conversations.setDraft('sent');
+	const ticket = conversations.beginTurn('a');
+	if (!ticket) return t.fail('expected a turn ticket');
+	conversations.finishTurn(ticket, result);
+	conversations.setDraft('revised draft');
+	conversations.snapshot({
+		...snapshot('a', [{type: 'user', text: 'sent'}]),
+		result,
+	});
+	const state = conversations.getState();
+	t.is(state.draft, 'revised draft');
+	t.deepEqual(
+		state.transcript.items.map(item => item.kind),
+		['user', 'failure'],
+	);
+});
+
 test('the view cache keeps the open thread, unsent drafts and live turns, and drops the least recently written idle thread (PERF-04)', t => {
 	const conversations = createThreadConversations({
 		onChange() {},
