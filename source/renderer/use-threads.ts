@@ -4,7 +4,12 @@ import {
 	type ThreadWorkspaceState,
 	threadWorkspaceForProject,
 } from '@/renderer/thread-workspace';
-import type {IpcResult, NanocoderMode, PromptAttachment} from '@/shared/ipc';
+import type {
+	IpcResult,
+	NanocoderMode,
+	PromptAttachment,
+	ThreadUndoOffer,
+} from '@/shared/ipc';
 
 export function useThreads(projectId: string | null, ready: boolean) {
 	const [state, setState] = useState<ThreadWorkspaceState | null>(null);
@@ -46,9 +51,15 @@ export function useThreads(projectId: string | null, ready: boolean) {
 		(id: string) => model.current?.reload(id) ?? Promise.resolve(false),
 		[],
 	);
+	const undo = useCallback(
+		(offer: ThreadUndoOffer) =>
+			model.current?.undo(offer) ?? Promise.resolve(false),
+		[],
+	);
 	return {
 		...scoped,
 		reload,
+		undo,
 		setDraft: (draft: string) => model.current?.setDraft(draft),
 		create: () => model.current?.create() ?? Promise.resolve(false),
 		open: (id: string) => model.current?.open(id) ?? Promise.resolve(false),

@@ -54,8 +54,23 @@ export interface ThreadRepository {
 		title: string;
 		manuallySet: boolean;
 	}): ThreadInfo;
+	restoreTitle(input: {
+		projectId: string;
+		threadId: string;
+		title: string;
+		manuallySet: boolean;
+	}): ThreadInfo;
 	save(thread: ThreadInfo): void;
 	remove(projectId: string, threadId: string): void;
+	softRemove(projectId: string, threadId: string, expiresAt: number): void;
+	restoreRemoved(
+		projectId: string,
+		threadId: string,
+		expectedExpiry: number,
+		now: number,
+	): ThreadInfo;
+	purgeExpiredRemovals(now: number): void;
+	nextRemovalExpiry(): number | undefined;
 	setSessionPinned(projectId: string, threadId: string, pinned: boolean): void;
 	getSessionPinned(projectId: string, threadId: string): boolean | undefined;
 	listUnpinnedSessions(): ThreadRetentionRow[];

@@ -110,6 +110,8 @@ const api: DesktopApi = {
 	renameThread: request => ipcRenderer.invoke(CHANNELS.renameThread, request),
 	archiveThread: request => ipcRenderer.invoke(CHANNELS.archiveThread, request),
 	removeThread: request => ipcRenderer.invoke(CHANNELS.removeThread, request),
+	undoThreadChange: request =>
+		ipcRenderer.invoke(CHANNELS.undoThreadChange, request),
 	deleteThreadHistory: request =>
 		ipcRenderer.invoke(CHANNELS.deleteThreadHistory, request),
 	promptThread: request => ipcRenderer.invoke(CHANNELS.promptThread, request),

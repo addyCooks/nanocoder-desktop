@@ -10,8 +10,10 @@ import type {
 import {
 	nanocoderSessionIdSchema,
 	projectSchema,
+	removalExpiry,
 	threadSchema,
 	threadTitlePatch,
+	threadTitleRestore,
 	threadTitleTarget,
 	validate,
 } from '@/main/store/validation';
@@ -71,6 +73,10 @@ export function repositories(database: SqlDatabase): {
 	projects: ProjectRepository;
 	threads: ThreadRepository;
 } {
+	const threadHasRemovalExpiry = database
+		.prepare('PRAGMA table_info(thread)')
+		.all()
+		.some(column => column.name === 'removal_expires_at');
 	const projects: ProjectRepository = {
 		list: () =>
 			database
@@ -142,6 +148,7 @@ export function repositories(database: SqlDatabase): {
 				.prepare(`
 				UPDATE thread SET title = ?, title_manually_set = ?
 				WHERE project_id = ? AND id = ?
+					AND removal_expires_at IS NULL
 					AND (title_manually_set = 0 OR ? = 1)
 			`)
 				.run(
@@ -155,11 +162,28 @@ export function repositories(database: SqlDatabase): {
 			if (!thread) throw new IpcFailure('NOT_FOUND', 'Thread not found');
 			return thread;
 		},
+		restoreTitle: input => {
+			const patch = validate(threadTitleRestore, input);
+			database
+				.prepare(`
+				UPDATE thread SET title = ?, title_manually_set = ?
+				WHERE project_id = ? AND id = ? AND removal_expires_at IS NULL
+			`)
+				.run(
+					patch.title,
+					Number(patch.manuallySet),
+					patch.projectId,
+					patch.threadId,
+				);
+			const thread = threads.get(patch.projectId, patch.threadId);
+			if (!thread) throw new IpcFailure('NOT_FOUND', 'Thread not found');
+			return thread;
+		},
 		getTitleManuallySet: (projectId, threadId) => {
 			validate(threadTitleTarget, {projectId, threadId});
 			const row = database
 				.prepare(
-					'SELECT title_manually_set FROM thread WHERE project_id = ? AND id = ?',
+					'SELECT title_manually_set FROM thread WHERE project_id = ? AND id = ? AND removal_expires_at IS NULL',
 				)
 				.get(projectId, threadId);
 			if (!row) return undefined;
@@ -174,13 +198,16 @@ export function repositories(database: SqlDatabase): {
 			database
 				.prepare(`
 			SELECT * FROM thread WHERE project_id = ? AND archive_state = ?
+				AND removal_expires_at IS NULL
 			ORDER BY julianday(last_activity_at) DESC, id
 		`)
 				.all(projectId, archiveState)
 				.map(threadFrom),
 		get: (projectId, threadId) => {
 			const row = database
-				.prepare('SELECT * FROM thread WHERE project_id = ? AND id = ?')
+				.prepare(
+					'SELECT * FROM thread WHERE project_id = ? AND id = ? AND removal_expires_at IS NULL',
+				)
 				.get(projectId, threadId);
 			return row && threadFrom(row);
 		},
@@ -189,8 +216,16 @@ export function repositories(database: SqlDatabase): {
 			const project = projects.get(thread.projectId);
 			if (!project) throw new IpcFailure('NOT_FOUND', 'Project not found');
 			const existing = database
-				.prepare('SELECT project_id, session_cwd FROM thread WHERE id = ?')
+				.prepare(
+					`SELECT project_id, session_cwd${threadHasRemovalExpiry ? ', removal_expires_at' : ''} FROM thread WHERE id = ?`,
+				)
 				.get(thread.id);
+			if (
+				existing?.removal_expires_at !== undefined &&
+				existing.removal_expires_at !== null
+			) {
+				throw new IpcFailure('NOT_FOUND', 'Thread not found');
+			}
 			if (existing && existing.project_id !== thread.projectId) {
 				throw new IpcFailure('DENIED', 'A thread cannot move between projects');
 			}
@@ -241,11 +276,57 @@ export function repositories(database: SqlDatabase): {
 				.prepare('DELETE FROM thread WHERE project_id = ? AND id = ?')
 				.run(projectId, threadId);
 		},
+		softRemove: (projectId, threadId, expiresAt) => {
+			validate(threadTitleTarget, {projectId, threadId});
+			const expiry = validate(removalExpiry, expiresAt);
+			const changed = database
+				.prepare(`
+				UPDATE thread SET removal_expires_at = ?
+				WHERE project_id = ? AND id = ? AND removal_expires_at IS NULL
+			`)
+				.run(expiry, projectId, threadId);
+			if (Number(changed.changes) === 0)
+				throw new IpcFailure('NOT_FOUND', 'Thread not found');
+		},
+		restoreRemoved: (projectId, threadId, expectedExpiry, now) => {
+			validate(threadTitleTarget, {projectId, threadId});
+			const expiry = validate(removalExpiry, expectedExpiry);
+			const timestamp = validate(removalExpiry, now);
+			const changed = database
+				.prepare(`
+				UPDATE thread SET removal_expires_at = NULL
+				WHERE project_id = ? AND id = ? AND removal_expires_at = ?
+					AND removal_expires_at > ?
+				`)
+				.run(projectId, threadId, expiry, timestamp);
+			if (Number(changed.changes) === 0)
+				throw new IpcFailure('NOT_FOUND', 'Removed thread not found');
+			const thread = threads.get(projectId, threadId);
+			if (!thread)
+				throw new IpcFailure('NOT_FOUND', 'Removed thread not found');
+			return thread;
+		},
+		purgeExpiredRemovals: now => {
+			const timestamp = validate(removalExpiry, now);
+			database
+				.prepare('DELETE FROM thread WHERE removal_expires_at <= ?')
+				.run(timestamp);
+		},
+		nextRemovalExpiry: () => {
+			const row = database
+				.prepare(
+					'SELECT min(removal_expires_at) AS expiry FROM thread WHERE removal_expires_at IS NOT NULL',
+				)
+				.get();
+			return row?.expiry === null || row?.expiry === undefined
+				? undefined
+				: Number(row.expiry);
+		},
 		setSessionPinned: (projectId, threadId, pinned) => {
 			validate(threadTitleTarget, {projectId, threadId});
 			const changed = database
 				.prepare(
-					'UPDATE thread SET session_pinned = ? WHERE project_id = ? AND id = ? AND nanocoder_session_id IS NOT NULL',
+					'UPDATE thread SET session_pinned = ? WHERE project_id = ? AND id = ? AND nanocoder_session_id IS NOT NULL AND removal_expires_at IS NULL',
 				)
 				.run(Number(pinned === true), projectId, threadId);
 			if (Number(changed.changes) === 0)
@@ -255,7 +336,7 @@ export function repositories(database: SqlDatabase): {
 			validate(threadTitleTarget, {projectId, threadId});
 			const row = database
 				.prepare(
-					'SELECT session_pinned FROM thread WHERE project_id = ? AND id = ?',
+					'SELECT session_pinned FROM thread WHERE project_id = ? AND id = ? AND removal_expires_at IS NULL',
 				)
 				.get(projectId, threadId);
 			return row ? row.session_pinned === 1 : undefined;
@@ -266,6 +347,7 @@ export function repositories(database: SqlDatabase): {
 			SELECT project_id, id, title, last_activity_at FROM thread
 			WHERE nanocoder_session_id IS NOT NULL AND session_pinned = 0
 				AND archive_state = 'active' AND run_state != 'view-only'
+				AND removal_expires_at IS NULL
 			ORDER BY julianday(last_activity_at), id
 			LIMIT 5000
 		`)

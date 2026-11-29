@@ -76,6 +76,15 @@ The date is when the decision or proposal was made, not when it was recorded her
 | DEC-51 | Model state follows what Nanocoder advertises (`ACP-14`, `CHAT-10`). When `agentCapabilities._meta.nanocoder.perSessionModel` is exactly `true` (Nanocoder 1.32.0 and later), a model or provider change reaches the thread's own session, the control says it applies to this thread only, and each thread's offers are kept separately, and the control follows the thread in view. Without the flag a change reaches every session in the process, the control says every thread in the project, and a change shows on every session. The guard that blocks a change while any turn in the project runs is unchanged, so it is stricter than per-session state needs. | Proposed (awaiting @will-lamerton) | Phase 4.5 review of `ACP-14`; proved against the released 1.32.0 in `controls.acp.ts`; replaces the whole-process rule of the whitepaper's open risks | 2026-11-11 | A per-thread guard, so one thread's model can change while another thread runs, is not built. A new thread has no model options until its first message. |
 | DEC-52 | Transcript file navigation and bounded path search (`#69`, `SEC-03`, `SEC-04`, `DATA-04`): main annotates recognised in-project tool call locations and `file://` plan URIs in memory with canonical project-relative paths (and optional 1-based line numbers) while mapping ACP updates; plain text mentions and outside paths stay inert, and no transcript content is persisted. Go to file (`Cmd/Ctrl+P`) runs a bounded on-demand recursive walk in main (`files:search`: 256-char query, 200 results, 5,000 visited directories, 50,000 visited entries, depth 32, 2-second deadline, skipping `.git`, `node_modules` and links outside the root) without writing any persistent file index. Opening a file checks active Git review state first and falls back to read-only file preview. | Decided | Maintainer scope in [#69](https://github.com/Nano-Collective/nanocoder-desktop/issues/69) | 2026-11-28 | Re-validating each descended directory against the canonical root prevents symlink races during the walk. No background indexer or transcript database table is introduced. |
 
+### Five-second desktop Undo
+
+Issue [#66](https://github.com/Nano-Collective/nanocoder-desktop/issues/66) extends
+the desktop confirmations in `DEC-41` with a five-second Undo after archive,
+rename or removal. Removal marks the original row until expiry so its session,
+pin, manual-title flag and replay identities survive restoration. Undo operates
+on desktop metadata. Permanent history deletion retains separate native consent
+and has no Undo.
+
 ## Counts
 
 | Status | Entries |

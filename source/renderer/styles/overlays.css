@@ -482,6 +482,45 @@
 	transform: translateY(6px);
 }
 
+.overlay-undo-list {
+	display: grid;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.overlay-undo-toast {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: 8px 16px;
+	padding: 10px 12px 10px 16px;
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--components-toast-rounded);
+	background: var(--components-toast-background-color);
+	color: var(--components-toast-text-color);
+	font-size: var(--components-toast-font-size);
+	line-height: 1.8;
+}
+
+.overlay-undo-toast .overlay-error {
+	grid-column: 1 / -1;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--colors-error);
+}
+
+.overlay-undo-button {
+	min-height: 32px;
+	padding: 3px 10px;
+	border-color: var(--colors-stroke);
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface);
+	font-size: 13px;
+	line-height: 1.4;
+	pointer-events: auto;
+}
+
 .overlay-error {
 	margin: 0;
 	padding: 10px 16px;

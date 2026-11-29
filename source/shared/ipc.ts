@@ -62,6 +62,7 @@ export const CHANNELS = {
 	renameThread: 'threads:rename',
 	archiveThread: 'threads:archive',
 	removeThread: 'threads:remove',
+	undoThreadChange: 'threads:undo-change',
 	deleteThreadHistory: 'threads:delete-history',
 	promptThread: 'threads:prompt',
 	cancelThread: 'threads:cancel',
@@ -495,6 +496,12 @@ export interface ThreadRequest extends ProjectRequest {
 	threadId: string;
 }
 
+export type ThreadUndoOffer = ThreadRequest & {
+	token: string;
+	expiresAt: number;
+	kind: 'archive' | 'unarchive' | 'rename' | 'remove';
+};
+
 export interface WorkspaceRequests {
 	getSettings: Record<string, never>;
 	updateSettings: {patch: SettingsPatch};
@@ -527,6 +534,7 @@ export interface WorkspaceRequests {
 	renameThread: ThreadRequest & {title: string};
 	archiveThread: ThreadRequest & {archived: boolean};
 	removeThread: ThreadRequest;
+	undoThreadChange: ThreadRequest & {token: string};
 	deleteThreadHistory: ThreadRequest;
 	promptThread: ThreadRequest & {
 		text: string;
@@ -567,6 +575,7 @@ export interface WorkspaceValues {
 	renameThread: ThreadInfo;
 	archiveThread: ThreadInfo;
 	removeThread: null;
+	undoThreadChange: {thread: ThreadInfo; selected: boolean};
 	deleteThreadHistory: {status: 'deleted' | 'cancelled'};
 	promptThread: TurnResult;
 	cancelThread: null;
@@ -613,6 +622,7 @@ export type ProjectEvent =
 			gates: CapabilityGates;
 	  }
 	| {type: 'thread'; projectId: string; sequence: number; thread: ThreadInfo}
+	| (ThreadUndoOffer & {type: 'thread-undo'; sequence: number})
 	| {
 			type: 'project-activity';
 			projectId: string;

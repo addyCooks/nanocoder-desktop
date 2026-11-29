@@ -194,6 +194,153 @@ export interface Clock {
 	schedule(callback: () => void, delay: number): () => void;
 }
 
+export interface UndoClock extends Clock {
+	now(): number;
+}
+
+export interface UndoAction {
+	message: string;
+	expiresAt: number;
+	threadId?: string;
+	undo(): Promise<boolean>;
+}
+
+export interface UndoToast extends UndoAction {
+	id: number;
+	error?: string;
+	undoing: boolean;
+}
+
+export function shouldHandleUndoShortcut(input: {
+	modifier: boolean;
+	alt: boolean;
+	shift: boolean;
+	key: string;
+	dialogOpen: boolean;
+	typing: boolean;
+}) {
+	return (
+		input.modifier &&
+		!input.alt &&
+		!input.shift &&
+		input.key.toLowerCase() === 'z' &&
+		!input.dialogOpen &&
+		!input.typing
+	);
+}
+
+export function undoToastQueue(
+	clock: UndoClock,
+	changed: (toasts: UndoToast[]) => void,
+	failedAfterExpiry?: () => void,
+) {
+	let toasts: UndoToast[] = [];
+	let sequence = 0;
+	let disposed = false;
+	let shortcutReleased = false;
+	const timers = new Map<number, () => void>();
+	const publish = () => changed(toasts.map(toast => ({...toast})));
+	const remove = (id: number) => {
+		timers.get(id)?.();
+		timers.delete(id);
+		toasts = toasts.filter(toast => toast.id !== id);
+		publish();
+	};
+	const scheduleExpiry = (toast: UndoToast) => {
+		timers.set(
+			toast.id,
+			clock.schedule(
+				() => {
+					timers.delete(toast.id);
+					if (clock.now() >= toast.expiresAt) remove(toast.id);
+					else scheduleExpiry(toast);
+				},
+				Math.max(0, toast.expiresAt - clock.now()),
+			),
+		);
+	};
+	const execute = async (toast: UndoToast | undefined): Promise<boolean> => {
+		if (
+			disposed ||
+			!toast ||
+			toast.expiresAt <= clock.now() ||
+			toasts.some(item => item.undoing)
+		)
+			return false;
+		toasts = toasts.map(item =>
+			item.id === toast.id ? {...item, undoing: true, error: undefined} : item,
+		);
+		publish();
+		let undone = false;
+		try {
+			undone = await toast.undo();
+		} catch {
+			undone = false;
+		}
+		if (disposed) return false;
+		if (clock.now() >= toast.expiresAt) {
+			remove(toast.id);
+			if (!undone) failedAfterExpiry?.();
+			return undone;
+		}
+		if (undone) {
+			remove(toast.id);
+			return true;
+		}
+		toasts = toasts.map(item =>
+			item.id === toast.id
+				? {...item, undoing: false, error: 'could not undo. try again.'}
+				: item,
+		);
+		publish();
+		return false;
+	};
+	const hasEligible = () =>
+		!disposed &&
+		!toasts.some(toast => toast.undoing) &&
+		toasts.some(toast => toast.expiresAt > clock.now());
+	return {
+		push(action: UndoAction) {
+			if (disposed || action.expiresAt <= clock.now()) return;
+			const superseded =
+				action.threadId &&
+				toasts.find(item => item.threadId === action.threadId);
+			if (superseded) remove(superseded.id);
+			shortcutReleased = false;
+			const toast: UndoToast = {
+				...action,
+				id: ++sequence,
+				undoing: false,
+			};
+			toasts = [...toasts, toast];
+			scheduleExpiry(toast);
+			publish();
+		},
+		async undoLatest(): Promise<boolean> {
+			const toast = [...toasts]
+				.reverse()
+				.find(item => item.expiresAt > clock.now());
+			return execute(toast);
+		},
+		undo(id: number) {
+			return execute(toasts.find(item => item.id === id));
+		},
+		hasEligible,
+		hasShortcut() {
+			return !shortcutReleased && hasEligible();
+		},
+		releaseShortcut() {
+			shortcutReleased = true;
+		},
+		dispose() {
+			disposed = true;
+			for (const cancel of timers.values()) cancel();
+			timers.clear();
+			toasts = [];
+		},
+	};
+}
+
 export function toastQueue(
 	clock: Clock,
 	changed: (toast: Toast | null) => void,

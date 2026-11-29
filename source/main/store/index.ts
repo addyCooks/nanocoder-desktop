@@ -204,9 +204,10 @@ async function openStore(options: StoreOptions): Promise<DesktopStore> {
 		}
 		database.exec('PRAGMA foreign_keys = ON');
 		database.exec('PRAGMA journal_mode = WAL');
+		repositories(database).threads.purgeExpiredRemovals(Date.now());
 		database
 			.prepare(
-				"UPDATE thread SET run_state = 'interrupted' WHERE run_state IN ('running', 'waiting-approval')",
+				"UPDATE thread SET run_state = 'interrupted' WHERE run_state IN ('running', 'waiting-approval') AND removal_expires_at IS NULL",
 			)
 			.run();
 		return createStore(database, recoveredFrom);

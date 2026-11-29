@@ -7,6 +7,7 @@ import type {
 	PromptAttachment,
 	ThreadInfo,
 	ThreadSnapshot,
+	ThreadUndoOffer,
 } from '@/shared/ipc';
 
 type ThreadBridge = Pick<
@@ -24,7 +25,8 @@ type ThreadBridge = Pick<
 	| 'promptThread'
 	| 'cancelThread'
 	| 'answerThreadPermission'
->;
+> &
+	Partial<Pick<DesktopApi, 'undoThreadChange'>>;
 
 export interface ThreadControllerState {
 	projectId: string | null;
@@ -51,6 +53,7 @@ export function createThreadController(options: {
 	onSnapshot?(snapshot: ThreadSnapshot): void;
 	onTurn?(event: Extract<ProjectEvent, {type: 'turn'}>): void;
 	onRemoved?(threadId: string): void;
+	onVisible?(threadId: string): void;
 	setTimeout?(run: () => void, delay: number): () => void;
 }) {
 	let state: ThreadControllerState = {
@@ -140,6 +143,7 @@ export function createThreadController(options: {
 		}
 	};
 	const put = (thread: ThreadInfo) => {
+		options.onVisible?.(thread.id);
 		changes.set(thread.id, {
 			revision: ++revision,
 			thread: structuredClone(thread),
@@ -353,6 +357,7 @@ export function createThreadController(options: {
 				if (change.thread) rows.set(id, structuredClone(change.thread));
 				else rows.delete(id);
 			}
+			for (const id of rows.keys()) options.onVisible?.(id);
 			update({threads: [...rows.values()]});
 		} catch {
 			if (current === generation)
@@ -463,6 +468,26 @@ export function createThreadController(options: {
 					return true;
 				},
 			),
+		undo: async (offer: ThreadUndoOffer) => {
+			const undoThreadChange = options.bridge.undoThreadChange;
+			const {projectId, threadId, token} = offer;
+			if (
+				!undoThreadChange ||
+				disposed ||
+				projectId !== state.projectId ||
+				state.pending ||
+				state.loading
+			)
+				return false;
+			const current = generation;
+			const started = revision;
+			// The toast owns its pending state, so a metadata restore leaves the composer editable.
+			const result = await undoThreadChange({projectId, threadId, token});
+			if (current !== generation || !result.ok) return false;
+			if (!accept(result.value.thread, started, threadId)) return false;
+			if (result.value.selected) await load(threadId, false);
+			return true;
+		},
 		deleteHistory: (threadId: string) =>
 			run(
 				threadId,

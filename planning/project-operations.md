@@ -87,12 +87,14 @@ runtime. `assertCurrent`, `bindThread`, `bindSession`, `bindConnection`,
 `runOwnedStep`, `runCancellationStep` and execution promotion refuse it.
 Acquisition itself can bind an existing metadata row; this grants no ACP access.
 
-Only archive, remove and rename of an unsaved thread use this path. They remain
+Archive, desktop removal, unsaved-thread rename, and Undo use this path. They remain
 available on untrusted/offline projects without launching or preparing
 Nanocoder, and do not require the old thread cwd to match a relocated project
 root. Saved-session rename keeps its execution trust/root and capability checks.
 Rename and upstream deletion now await their actual ACP settlements, not an
-abort race that would release the slot early.
+abort race that would release the slot early. Undo of a saved-thread rename
+restores the desktop title and its manual-title flag through metadata access.
+The original rename continues to use `renameSession`.
 
 History deletion first uses `runConfirmationOperation` with a distinct
 `PendingProjectOperationLease`. It cannot use execution/binding/removal helpers.
@@ -117,13 +119,19 @@ cancel exceptions never acquire another slot, and an open dialog in another
 project cannot block them.
 
 `removeOwnedThread` validates its exact owner before a synchronous data-only
-removal callback, verifies that the bound row is gone, and records terminal
+removal callback, verifies that normal lookup can no longer see the row, and records terminal
 completion. Both removal paths then invalidate that exact thread and clear
 memory/UI metadata. Only that proven completed removal may return its successful
 result after its own invalidation; this does not revive the token. Further
 execution/metadata helper calls still refuse, an externally removed row still
 returns `NOT_FOUND`, and a reappearing row cannot pass completion. All registered
 ACP/child settlements still finish before releasing the slot.
+
+Desktop removal keeps the row hidden for five seconds. Its session ID stays
+reserved, including during saved-session import. An Undo request supplies the
+project, thread and opaque token issued by main. Main checks the live token and
+deadline under the project slot. A later change on the same thread supersedes the
+earlier offer. History deletion uses an immediate hard delete after native consent.
 
 ## Optional main-only control dependencies
 

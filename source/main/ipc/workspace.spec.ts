@@ -56,6 +56,7 @@ const payloads = {
 	renameThread: {...thread, title: 'A thread'},
 	archiveThread: {...thread, archived: true},
 	removeThread: thread,
+	undoThreadChange: {...thread, token: threadId},
 	deleteThreadHistory: thread,
 	promptThread: {...thread, text: 'Hello'},
 	cancelThread: thread,

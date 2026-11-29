@@ -1,9 +1,9 @@
 import test from 'ava';
-import {createElement} from 'react';
+import {Children, createElement, isValidElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import type {OverlayRequest} from '@/renderer/overlay-model';
+import type {OverlayRequest, UndoToast} from '@/renderer/overlay-model';
 import {overlayRules} from '@/renderer/overlay-model';
-import {OverlayProvider} from '@/renderer/overlays';
+import {OverlayProvider, UndoNotice} from '@/renderer/overlays';
 
 function rules(busy: OverlayRequest[] = []) {
 	const calls: string[] = [];
@@ -69,4 +69,40 @@ test('closeIf closes the named request without asking canClose', t => {
 	t.true(controller.closeIf('diagnostics'));
 	t.is(controller.current(), null);
 	t.deepEqual(calls, ['hide', 'closed:diagnostics']);
+});
+
+test('undo notice is visible, keyboard reachable, and reports failure without taking focus', t => {
+	const item: UndoToast = {
+		id: 1,
+		message: 'thread archived',
+		expiresAt: 1000,
+		undo: async () => false,
+		undoing: false,
+		error: 'could not undo. try again.',
+	};
+	const html = renderToStaticMarkup(
+		createElement(UndoNotice, {item, onUndo() {}}),
+	);
+	t.true(html.includes('thread archived'));
+	t.true(html.includes('could not undo. try again.'));
+	t.true(html.includes('aria-label="undo: thread archived"'));
+	t.true(html.includes('type="button"'));
+	t.false(html.includes('autofocus'));
+	t.false(html.includes('tabindex="-1"'));
+	const notice = UndoNotice({item, onUndo() {}});
+	const button = Children.toArray(notice.props.children).at(-1);
+	t.true(isValidElement(button));
+	if (!isValidElement(button)) return;
+	let focusDefaultPrevented = false;
+	const mouseDown = (
+		button.props as unknown as {
+			onMouseDown(event: {preventDefault(): void}): void;
+		}
+	).onMouseDown;
+	mouseDown({
+		preventDefault() {
+			focusDefaultPrevented = true;
+		},
+	});
+	t.true(focusDefaultPrevented);
 });

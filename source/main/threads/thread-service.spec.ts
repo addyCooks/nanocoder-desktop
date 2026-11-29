@@ -32,6 +32,7 @@ import type {
 	ProjectEvent,
 	ProjectInfo,
 	ThreadInfo,
+	ThreadUndoOffer,
 	TurnEvent,
 } from '@/shared/ipc';
 import {REPLAY_MISSING_REASON} from '@/shared/thread-replay';
@@ -1069,15 +1070,15 @@ for (const action of ['archive', 'remove', 'rename-unsaved'] as const) {
 			);
 		};
 		const save = f.store.threads.save.bind(f.store.threads);
-		const remove = f.store.threads.remove.bind(f.store.threads);
+		const remove = f.store.threads.softRemove.bind(f.store.threads);
 		const setTitle = f.store.threads.setTitle.bind(f.store.threads);
 		f.store.threads.save = value => {
 			compete();
 			return save(value);
 		};
-		f.store.threads.remove = (projectId, threadId) => {
+		f.store.threads.softRemove = (projectId, threadId, expiresAt) => {
 			compete();
-			return remove(projectId, threadId);
+			return remove(projectId, threadId, expiresAt);
 		};
 		f.store.threads.setTitle = value => {
 			compete();
@@ -2369,6 +2370,8 @@ async function fixture(
 		| 'resolveLiveMode'
 		| 'validateBeforePrepare'
 		| 'resolveAttachments'
+		| 'onUndoOffered'
+		| 'undoClock'
 	> = {},
 ) {
 	const root = realpathSync.native(
@@ -4347,6 +4350,111 @@ test('remove keeps upstream history and cleans only the removed desktop selectio
 	t.is(store.getUiState().activeProjectId, project.id);
 	t.is(store.getUiState().activeThreadId, null);
 	t.deepEqual(store.getUiState().openThreadIds, [kept.id]);
+	t.deepEqual(calls, []);
+});
+
+test('#66 archive undo restores and selects the original thread without launching Nanocoder', async t => {
+	const offers: ThreadUndoOffer[] = [];
+	const {project, service, store, calls} = await fixture(
+		t,
+		false,
+		undefined,
+		false,
+		{
+			onUndoOffered: offer => offers.push(offer),
+		},
+	);
+	const thread = seed(project, {nanocoderSessionId: 'archive-undo-session'});
+	store.threads.save(thread);
+	store.updateUiState({activeProjectId: project.id});
+	await service.archiveThread({
+		projectId: project.id,
+		threadId: thread.id,
+		archived: true,
+	});
+	t.is(offers[0]?.kind, 'archive');
+	t.deepEqual(await service.undoThreadChange(offers[0]), {
+		thread,
+		selected: true,
+	});
+	t.is(store.getUiState().activeThreadId, thread.id);
+	t.deepEqual(calls, []);
+});
+
+test('#66 rename undo restores the exact prior title and title provenance and refuses older offers', async t => {
+	const offers: ThreadUndoOffer[] = [];
+	const {project, service, store, calls} = await fixture(
+		t,
+		false,
+		undefined,
+		false,
+		{
+			onUndoOffered: offer => offers.push(offer),
+		},
+	);
+	const thread = seed(project, {
+		title: 'generated title',
+		nanocoderSessionId: null,
+	});
+	store.threads.save(thread);
+	const target = {projectId: project.id, threadId: thread.id};
+	await service.renameThread({...target, title: 'first rename'});
+	await service.renameThread({...target, title: 'second rename'});
+	await t.throwsAsync(service.undoThreadChange(offers[0]), {code: 'DENIED'});
+	await service.undoThreadChange(offers[1]);
+	t.is(store.threads.get(project.id, thread.id)?.title, 'first rename');
+	t.true(store.threads.getTitleManuallySet(project.id, thread.id));
+	const original = seed(project, {
+		title: 'untouched generated title',
+		nanocoderSessionId: null,
+	});
+	store.threads.save(original);
+	await service.renameThread({
+		projectId: project.id,
+		threadId: original.id,
+		title: 'temporary',
+	});
+	await service.undoThreadChange(offers[2]);
+	t.is(store.threads.get(project.id, original.id)?.title, original.title);
+	t.false(store.threads.getTitleManuallySet(project.id, original.id));
+	t.deepEqual(calls, []);
+});
+
+test('#66 removal is hidden immediately, restores its original session and pin, and purges at expiry', async t => {
+	const clock = new FakeClock();
+	const offers: ThreadUndoOffer[] = [];
+	const {project, service, store, calls} = await fixture(
+		t,
+		false,
+		undefined,
+		false,
+		{
+			undoClock: clock,
+			onUndoOffered: offer => offers.push(offer),
+		},
+	);
+	const thread = seed(project, {nanocoderSessionId: 'remove-undo-session'});
+	store.threads.save(thread);
+	store.threads.setSessionPinned(project.id, thread.id, true);
+	const target = {projectId: project.id, threadId: thread.id};
+	await service.removeThread(target);
+	t.deepEqual(
+		await service.listThreads({projectId: project.id, archiveState: 'active'}),
+		[],
+	);
+	await t.throwsAsync(service.getThreadSnapshot(target), {code: 'NOT_FOUND'});
+	t.deepEqual(await service.undoThreadChange(offers[0]), {
+		thread,
+		selected: false,
+	});
+	t.true(store.threads.getSessionPinned(project.id, thread.id));
+	await service.removeThread(target);
+	await t.throwsAsync(service.undoThreadChange(offers[0]), {code: 'DENIED'});
+	clock.advance(4999);
+	t.is(store.threads.getBySessionId('remove-undo-session')?.id, thread.id);
+	clock.advance(1);
+	t.is(store.threads.getBySessionId('remove-undo-session'), undefined);
+	await t.throwsAsync(service.undoThreadChange(offers[1]), {code: 'DENIED'});
 	t.deepEqual(calls, []);
 });
 

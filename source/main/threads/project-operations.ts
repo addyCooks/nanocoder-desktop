@@ -246,6 +246,7 @@ export function createProjectOperations(options: ProjectOperationOptions) {
 				| 'archive-thread'
 				| 'remove-thread'
 				| 'rename-unsaved-thread'
+				| 'undo-thread-change'
 				| 'import-session',
 			work: (lease: MetadataOperationLease) => Promise<T>,
 			scope: OperationScope = {},

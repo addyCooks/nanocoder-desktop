@@ -77,6 +77,14 @@ queue. They add no IPC channels or preload capabilities.
   announces one queued notification at a time. Each has 2400ms to read before
   its 180ms exit. An injected clock tests time without sleeps. Reduced motion
   disables the transition.
+- Thread changes show a separate Undo action until the five-second deadline
+  issued by main ([#66](https://github.com/Nano-Collective/nanocoder-desktop/issues/66)).
+  `Cmd/Ctrl+Z` can run the latest Undo while the workspace owns the shortcut.
+  A modal dialog keeps the shortcut, and switching projects dismisses the
+  previous project's Undo notices.
+  The next composer keypress or edit returns the shortcut to the text field
+  while the toast button remains available. A failed restore is announced in
+  the active notification region.
 - Notification regions remain mounted outside and inside the native dialog.
   Only the non-inert layer is active. While an overlay is open, its region
   announces the waiting approval count without request content, and focus

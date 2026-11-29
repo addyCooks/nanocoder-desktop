@@ -105,6 +105,7 @@ export function createThreadWorkspace(options: {
 		},
 		onTurn: event => conversations.receive(event),
 		onRemoved: threadId => conversations.remove(threadId),
+		onVisible: threadId => conversations.restore(threadId),
 	});
 	workspace = controller.getState();
 	const create = async () => {
@@ -220,6 +221,7 @@ export function createThreadWorkspace(options: {
 		setMode: controller.setMode,
 		archive: controller.archive,
 		remove: controller.remove,
+		undo: controller.undo,
 		deleteHistory: controller.deleteHistory,
 		dispose() {
 			disposed = true;

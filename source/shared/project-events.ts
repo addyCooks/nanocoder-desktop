@@ -22,6 +22,16 @@ const projectActivitySchema = z.strictObject({
 	status: z.enum(['idle', 'running', 'needs-approval', 'finished', 'failed']),
 });
 
+const threadUndoSchema = z.strictObject({
+	type: z.literal('thread-undo'),
+	projectId: z.uuid(),
+	threadId: z.uuid(),
+	sequence: z.number().int().positive(),
+	token: z.uuid(),
+	expiresAt: z.number().int().positive(),
+	kind: z.enum(['archive', 'unarchive', 'rename', 'remove']),
+});
+
 const existingEventTypes = {
 	'project-controls': true,
 	project: true,
@@ -34,7 +44,10 @@ const existingEventTypes = {
 } satisfies Record<
 	Exclude<
 		ProjectEvent['type'],
-		'projects-changed' | 'project-activity' | 'project-requested'
+		| 'projects-changed'
+		| 'project-activity'
+		| 'project-requested'
+		| 'thread-undo'
 	>,
 	true
 >;
@@ -51,6 +64,10 @@ export function projectEventForListener(value: unknown): ProjectEvent | null {
 	}
 	if (value.type === 'project-activity') {
 		const parsed = projectActivitySchema.safeParse(value);
+		return parsed.success ? parsed.data : null;
+	}
+	if (value.type === 'thread-undo') {
+		const parsed = threadUndoSchema.safeParse(value);
 		return parsed.success ? parsed.data : null;
 	}
 	if (

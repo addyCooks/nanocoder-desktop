@@ -68,6 +68,14 @@ When a project is opened, sessions found by discovery (`ACP-18`) that the deskto
 
 A new thread is titled from Nanocoder's generated title when `_nanocoder/sessionTitleChanged` arrives, otherwise from the first prompt (truncated). A user rename goes through `renameSession` and wins over later generated titles, which matches Nanocoder's own `titleManuallySet` handling.
 
+### Undo a desktop thread change
+
+For five seconds after archive, remove or rename, the toast can restore the
+previous desktop metadata. Archive Undo selects the restored thread. Rename
+Undo restores the prior title and how it was set. Remove Undo reveals the
+original row with its saved session and associations intact. History deletion
+still requires separate native confirmation and cannot be undone.
+
 ## Explicit deferrals
 
 Full-text thread search, pinning, parallel root turns, forking a thread, editing a past prompt, image attachments, and continuing a chat in Scriptura ([#118][i118]).

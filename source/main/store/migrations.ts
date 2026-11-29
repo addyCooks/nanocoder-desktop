@@ -8,6 +8,7 @@ import {browserProfilesSql} from '@/main/store/migrations/005-browser-profiles';
 import {browserAgentSettingsSql} from '@/main/store/migrations/006-browser-agent-settings';
 import {sessionRetentionSql} from '@/main/store/migrations/007-session-retention';
 import {workspaceSettingsSql} from '@/main/store/migrations/008-workspace-settings';
+import {threadRemovalSql} from '@/main/store/migrations/009-thread-removal';
 
 export const migrations = [
 	{version: 1, sql: metadataSql},
@@ -18,6 +19,7 @@ export const migrations = [
 	{version: 6, sql: browserAgentSettingsSql},
 	{version: 7, sql: sessionRetentionSql},
 	{version: 8, sql: workspaceSettingsSql},
+	{version: 9, sql: threadRemovalSql},
 ] as const;
 
 export function transaction<T>(

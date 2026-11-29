@@ -181,6 +181,15 @@ export const threadTitlePatch = threadTitleTarget.extend({
 	title: z.string().trim().min(1).max(500),
 	manuallySet: z.boolean(),
 });
+export const threadTitleRestore = threadTitleTarget.extend({
+	title: z.string().min(1).max(500),
+	manuallySet: z.boolean(),
+});
+export const removalExpiry = z
+	.number()
+	.int()
+	.min(0)
+	.max(Number.MAX_SAFE_INTEGER);
 
 export function validate<T>(schema: z.ZodType<T>, value: unknown): T {
 	const parsed = schema.safeParse(value);

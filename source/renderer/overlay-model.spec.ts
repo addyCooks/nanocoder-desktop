@@ -11,8 +11,10 @@ import {
 	notifyImported,
 	type PaletteAction,
 	runAction,
+	shouldHandleUndoShortcut,
 	type Toast,
 	toastQueue,
+	undoToastQueue,
 } from '@/renderer/overlay-model';
 
 function action(id: string, label: string, keywords = ''): PaletteAction {
@@ -301,6 +303,163 @@ function fixture() {
 		},
 	};
 }
+
+function undoFixture() {
+	let now = 0;
+	let sequence = 0;
+	const timers = new Map<number, {at: number; callback(): void}>();
+	const updates: import('@/renderer/overlay-model').UndoToast[][] = [];
+	const queue = undoToastQueue(
+		{
+			now: () => now,
+			schedule(callback, delay) {
+				const id = ++sequence;
+				timers.set(id, {at: now + delay, callback});
+				return () => timers.delete(id);
+			},
+		},
+		items => updates.push(items),
+	);
+	return {
+		queue,
+		updates,
+		timers,
+		advance(milliseconds: number) {
+			const end = now + milliseconds;
+			for (;;) {
+				const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+				if (!next || next[1].at > end) break;
+				now = next[1].at;
+				timers.delete(next[0]);
+				next[1].callback();
+			}
+			now = end;
+		},
+	};
+}
+
+test('undo notices appear immediately beside ordinary notices and each expires at its deadline', t => {
+	const ordinary = fixture();
+	const undo = undoFixture();
+	ordinary.queue.push('saved');
+	undo.queue.push({
+		message: 'file archived',
+		expiresAt: 5000,
+		undo: async () => true,
+	});
+	undo.advance(3200);
+	undo.queue.push({
+		message: 'thread renamed',
+		expiresAt: 6200,
+		undo: async () => true,
+	});
+	t.deepEqual(
+		undo.updates.at(-1)?.map(item => item.message),
+		['file archived', 'thread renamed'],
+	);
+	undo.advance(1799);
+	t.is(undo.updates.at(-1)?.length, 2);
+	undo.advance(1);
+	t.deepEqual(
+		undo.updates.at(-1)?.map(item => item.message),
+		['thread renamed'],
+	);
+	undo.advance(1200);
+	t.deepEqual(undo.updates.at(-1), []);
+	t.deepEqual(ordinary.updates.at(-1), {
+		id: 1,
+		message: 'saved',
+		exiting: false,
+	});
+});
+
+test('undo shortcut yields to modals and editable fields that own the chord', t => {
+	const commandZ = {
+		modifier: true,
+		alt: false,
+		shift: false,
+		key: 'z',
+		dialogOpen: false,
+		typing: false,
+	};
+	t.true(shouldHandleUndoShortcut(commandZ));
+	t.false(shouldHandleUndoShortcut({...commandZ, dialogOpen: true}));
+	t.false(shouldHandleUndoShortcut({...commandZ, typing: true}));
+	t.false(shouldHandleUndoShortcut({...commandZ, key: 'Z', shift: true}));
+	t.false(shouldHandleUndoShortcut({...commandZ, modifier: false}));
+});
+
+test('composer input releases the shortcut while leaving Undo clickable for the full window', async t => {
+	const f = undoFixture();
+	f.queue.push({
+		message: 'thread renamed',
+		expiresAt: 5000,
+		undo: async () => true,
+	});
+	t.true(f.queue.hasShortcut());
+	f.queue.releaseShortcut();
+	t.false(f.queue.hasShortcut());
+	t.true(f.queue.hasEligible());
+	t.true(await f.queue.undo(f.updates.at(-1)?.[0]?.id ?? 0));
+	f.queue.push({
+		message: 'thread archived',
+		expiresAt: 5000,
+		undo: async () => true,
+	});
+	t.true(f.queue.hasShortcut());
+});
+
+test('undo shortcut selects the latest unexpired action and sends it only once', async t => {
+	const f = undoFixture();
+	let resolveSecond!: (value: boolean) => void;
+	let firstCalls = 0;
+	let secondCalls = 0;
+	f.queue.push({
+		message: 'first',
+		expiresAt: 1000,
+		undo: async () => {
+			firstCalls++;
+			return true;
+		},
+	});
+	f.queue.push({
+		message: 'second',
+		expiresAt: 500,
+		undo: () => {
+			secondCalls++;
+			return new Promise<boolean>(resolve => (resolveSecond = resolve));
+		},
+	});
+	const one = f.queue.undoLatest();
+	const duplicate = f.queue.undoLatest();
+	t.false(await duplicate);
+	t.is(secondCalls, 1);
+	resolveSecond(true);
+	t.true(await one);
+	f.advance(500);
+	t.true(await f.queue.undoLatest());
+	t.is(firstCalls, 1);
+});
+
+test('failed and rejected undo actions stay visible with an error until their exact expiry', async t => {
+	const f = undoFixture();
+	f.queue.push({message: 'removed', expiresAt: 250, undo: async () => false});
+	t.false(await f.queue.undoLatest());
+	t.is(f.updates.at(-1)?.[0]?.error, 'could not undo. try again.');
+	f.advance(249);
+	t.is(f.updates.at(-1)?.length, 1);
+	f.advance(1);
+	t.deepEqual(f.updates.at(-1), []);
+	f.queue.push({
+		message: 'changed',
+		expiresAt: 400,
+		undo: async () => {
+			throw new Error('offline');
+		},
+	});
+	t.false(await f.queue.undoLatest());
+	t.is(f.updates.at(-1)?.[0]?.error, 'could not undo. try again.');
+});
 
 test('toast hides after 2400ms and finishes its 180ms exit using an injected clock', t => {
 	const f = fixture();

@@ -27,8 +27,12 @@ import {
 	type PaletteAction,
 	type PaletteThread,
 	runAction,
+	shouldHandleUndoShortcut,
 	type Toast,
 	toastQueue,
+	type UndoAction,
+	type UndoToast,
+	undoToastQueue,
 } from '@/renderer/overlay-model';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import {
@@ -45,6 +49,7 @@ export interface OverlayHandle {
 	close(): void;
 	closeIf(request: OverlayRequest): void;
 	notify(message: string): void;
+	notifyUndo(action: UndoAction): void;
 	selectTheme(theme: ThemeChoice): Promise<boolean>;
 }
 
@@ -94,11 +99,15 @@ export function PaletteButton() {
 function Notifications({
 	active,
 	toast,
+	undoToasts,
+	onUndo,
 	error,
 	pendingApprovalCount = 0,
 }: {
 	active: boolean;
 	toast: Toast | null;
+	undoToasts: UndoToast[];
+	onUndo(toast: UndoToast): void;
 	error: string;
 	pendingApprovalCount?: number;
 }) {
@@ -126,14 +135,54 @@ function Notifications({
 					{toast.message}
 				</div>
 			)}
+			{active && undoToasts.length > 0 && (
+				<div className="overlay-undo-list">
+					{undoToasts.map(item => (
+						<UndoNotice key={item.id} item={item} onUndo={onUndo} />
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
+
+export function UndoNotice({
+	item,
+	onUndo,
+}: {
+	item: UndoToast;
+	onUndo(item: UndoToast): void;
+}) {
+	return (
+		<div className="overlay-undo-toast">
+			<span>{item.message}</span>
+			{item.error && <span className="overlay-error">{item.error}</span>}
+			<Button
+				className="overlay-undo-button"
+				aria-label={`undo: ${item.message}`}
+				disabled={item.undoing}
+				onMouseDown={event => event.preventDefault()}
+				onClick={() => onUndo(item)}
+			>
+				{item.undoing ? 'undoing…' : 'undo'}
+			</Button>
+		</div>
+	);
+}
+
+const notificationClock = {
+	now: Date.now,
+	schedule(callback: () => void, delay: number) {
+		const timer = window.setTimeout(callback, delay);
+		return () => window.clearTimeout(timer);
+	},
+};
 
 export function OverlayProvider({
 	ref,
 	actions,
 	threads = [],
+	undoProjectId = null,
 	pendingApprovalCount = 0,
 	themeChoice = 'dark',
 	effectiveTheme = 'dark',
@@ -149,6 +198,7 @@ export function OverlayProvider({
 	ref?: Ref<OverlayHandle>;
 	actions: PaletteAction[];
 	threads?: PaletteThread[];
+	undoProjectId?: string | null;
 	pendingApprovalCount?: number;
 	themeChoice?: ThemeChoice;
 	effectiveTheme?: EffectiveTheme;
@@ -168,6 +218,7 @@ export function OverlayProvider({
 	const [query, setQuery] = useState('');
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [toast, setToast] = useState<Toast | null>(null);
+	const [undoToasts, setUndoToasts] = useState<UndoToast[]>([]);
 	const [themeError, setThemeError] = useState('');
 	const dialog = useRef<HTMLDialogElement>(null);
 	const latestHooks = useRef({
@@ -181,6 +232,9 @@ export function OverlayProvider({
 	const returnFocus = useRef<(() => void) | null>(null);
 	const closingFocus = useRef<Element | null>(null);
 	const notifications = useRef<ReturnType<typeof toastQueue> | null>(null);
+	const undoNotifications = useRef<ReturnType<typeof undoToastQueue> | null>(
+		null,
+	);
 	const latestActions = useRef(actions);
 	const [rules] = useState(() =>
 		overlayRules({
@@ -206,18 +260,23 @@ export function OverlayProvider({
 	const opened = current !== null;
 
 	useEffect(() => {
-		const queue = toastQueue(
-			{
-				schedule(callback, delay) {
-					const timer = window.setTimeout(callback, delay);
-					return () => window.clearTimeout(timer);
-				},
-			},
-			setToast,
-		);
+		const queue = toastQueue(notificationClock, setToast);
 		notifications.current = queue;
 		return () => queue.dispose();
 	}, []);
+
+	useLayoutEffect(() => {
+		setUndoToasts(current => (current.length ? [] : current));
+		if (undoProjectId === null) return;
+		const queue = undoToastQueue(notificationClock, setUndoToasts, () =>
+			notifications.current?.push('could not undo.'),
+		);
+		undoNotifications.current = queue;
+		return () => {
+			queue.dispose();
+			undoNotifications.current = null;
+		};
+	}, [undoProjectId]);
 
 	const activeThemeRef = useRef(effectiveTheme);
 	activeThemeRef.current = effectiveTheme;
@@ -247,6 +306,13 @@ export function OverlayProvider({
 
 	const notify = useCallback((message: string) => {
 		notifications.current?.push(message);
+	}, []);
+	const notifyUndo = useCallback((action: UndoAction) => {
+		undoNotifications.current?.push(action);
+	}, []);
+	const runUndo = useCallback((item: UndoToast) => {
+		if (undoNotifications.current?.hasEligible())
+			void undoNotifications.current.undo(item.id);
 	}, []);
 
 	// Only the first opener is kept, so a dialog that replaces another still returns focus to the original.
@@ -301,8 +367,8 @@ export function OverlayProvider({
 	);
 	useImperativeHandle(
 		ref,
-		() => ({open, close, closeIf, notify, selectTheme}),
-		[open, close, closeIf, notify, selectTheme],
+		() => ({open, close, closeIf, notify, notifyUndo, selectTheme}),
+		[open, close, closeIf, notify, notifyUndo, selectTheme],
 	);
 
 	useLayoutEffect(() => {
@@ -341,7 +407,24 @@ export function OverlayProvider({
 	}, [notify]);
 
 	useEffect(() => {
+		const isComposerInput = (target: EventTarget | null) =>
+			target instanceof HTMLTextAreaElement && !!target.closest('.composer');
+		const input = (event: Event) => {
+			if (isComposerInput(event.target))
+				undoNotifications.current?.releaseShortcut();
+		};
 		const keydown = (event: KeyboardEvent) => {
+			const composer = isComposerInput(event.target);
+			const modifier = mac ? event.metaKey : event.ctrlKey;
+			const key = event.key.toLowerCase();
+			const undoChord =
+				modifier && !event.altKey && !event.shiftKey && key === 'z';
+			if (
+				composer &&
+				!undoChord &&
+				!['alt', 'control', 'meta', 'shift'].includes(key)
+			)
+				undoNotifications.current?.releaseShortcut();
 			if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
 				return;
 			if (event.key === 'Escape' && dialog.current?.open) {
@@ -354,9 +437,22 @@ export function OverlayProvider({
 				target instanceof HTMLElement &&
 				(target.isContentEditable ||
 					!!target.closest('input, textarea, select, [role="textbox"]'));
-			const modifier = mac ? event.metaKey : event.ctrlKey;
-			const key = event.key.toLowerCase();
-			if (modifier && !event.altKey && !event.shiftKey && key === 'k') {
+			if (
+				!event.repeat &&
+				shouldHandleUndoShortcut({
+					modifier,
+					alt: event.altKey,
+					shift: event.shiftKey,
+					key,
+					dialogOpen:
+						undoChord && document.querySelector('dialog:modal') !== null,
+					typing: typing && !composer,
+				}) &&
+				undoNotifications.current?.hasShortcut()
+			) {
+				event.preventDefault();
+				void undoNotifications.current.undoLatest();
+			} else if (modifier && !event.altKey && !event.shiftKey && key === 'k') {
 				event.preventDefault();
 				open('palette');
 			} else if (modifier && !event.altKey && !event.shiftKey && key === 'n') {
@@ -385,7 +481,11 @@ export function OverlayProvider({
 			}
 		};
 		document.addEventListener('keydown', keydown);
-		return () => document.removeEventListener('keydown', keydown);
+		document.addEventListener('input', input);
+		return () => {
+			document.removeEventListener('keydown', keydown);
+			document.removeEventListener('input', input);
+		};
 	}, [close, mac, open, runNewThread]);
 
 	const changeTheme = async (theme: ThemeChoice): Promise<boolean> => {
@@ -646,11 +746,19 @@ export function OverlayProvider({
 				<Notifications
 					active={opened}
 					toast={toast}
+					undoToasts={undoToasts}
+					onUndo={runUndo}
 					error={themeError}
 					pendingApprovalCount={pendingApprovalCount}
 				/>
 			</dialog>
-			<Notifications active={!opened} toast={toast} error={themeError} />
+			<Notifications
+				active={!opened}
+				toast={toast}
+				undoToasts={undoToasts}
+				onUndo={runUndo}
+				error={themeError}
+			/>
 		</OverlayContext>
 	);
 }

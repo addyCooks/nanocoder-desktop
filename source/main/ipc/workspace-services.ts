@@ -30,6 +30,7 @@ export type ThreadService = ServiceMethods<
 	| 'renameThread'
 	| 'archiveThread'
 	| 'removeThread'
+	| 'undoThreadChange'
 	| 'deleteThreadHistory'
 	| 'promptThread'
 	| 'cancelThread'
