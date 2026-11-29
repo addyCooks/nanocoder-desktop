@@ -185,3 +185,9 @@ export function diffKey(
 	}
 	return {anchor: shift && state ? state.anchor : target, cursor: target};
 }
+
+// Finds the diff row matching a requested new-file line number.
+export function diffRowForLine(rows: readonly DiffRow[], line: number): number {
+	if (!Number.isSafeInteger(line) || line < 1) return -1;
+	return rows.findIndex(row => row.selectable && row.newLine === line);
+}

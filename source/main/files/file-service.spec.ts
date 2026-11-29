@@ -399,3 +399,191 @@ test('FILE-04 SEC-04 a folder or file the account may not read is refused with i
 	if (preview.kind === 'metadata') t.is(preview.reason, 'unreadable');
 	t.false(JSON.stringify(preview).includes('shh'));
 });
+
+test('FILE-01 SEC-03 search matches paths case-insensitively, skips .git and outside links, and never searches file contents', async t => {
+	const f = fixture(t);
+	mkdirSync(path.join(f.root, 'src', 'Nested'), {recursive: true});
+	mkdirSync(path.join(f.root, '.git'), {recursive: true});
+	mkdirSync(path.join(f.root, 'node_modules', 'pkg'), {recursive: true});
+	writeFileSync(path.join(f.root, 'README.md'), 'needle-only-in-contents');
+	writeFileSync(path.join(f.root, 'src', 'App.tsx'), 'export {}');
+	writeFileSync(path.join(f.root, 'src', 'Nested', 'app-shell.tsx'), 'x');
+	writeFileSync(path.join(f.root, '.git', 'app-config'), '[core]');
+	writeFileSync(
+		path.join(f.root, 'node_modules', 'pkg', 'app-dep.js'),
+		'export {}',
+	);
+	const hasLinks =
+		f.link(f.outside, 'escape-dir', 'junction') &&
+		f.link(path.join(f.outside, 'secret.txt'), 'escape-app.txt', 'file') &&
+		f.link(path.join(f.root, 'node_modules', 'pkg'), 'pkg-alias', 'junction') &&
+		f.link(path.join(f.root, 'src'), 'src/loop', 'junction');
+
+	const found = await f.service.search({projectId: 'project', query: 'APP'});
+	t.deepEqual(found.reasons, []);
+	t.deepEqual(
+		found.entries.map(entry => entry.path),
+		['src/App.tsx', 'src/Nested/app-shell.tsx'],
+	);
+	if (hasLinks) {
+		const outside = await f.service.search({
+			projectId: 'project',
+			query: 'secret',
+		});
+		t.deepEqual(outside.entries, []);
+	}
+	// An in-project directory symlink sorting before its real folder never hides the real canonical path.
+	mkdirSync(path.join(f.root, 'z-real'), {recursive: true});
+	writeFileSync(path.join(f.root, 'z-real', 'target.ts'), 'export {};');
+	if (f.link(path.join(f.root, 'z-real'), 'a-alias', 'junction')) {
+		const byReal = await f.service.search({
+			projectId: 'project',
+			query: 'z-real/target',
+		});
+		t.deepEqual(
+			byReal.entries.map(entry => entry.path),
+			['z-real/target.ts'],
+		);
+	}
+	const byContent = await f.service.search({
+		projectId: 'project',
+		query: 'needle-only-in-contents',
+	});
+	t.deepEqual(byContent.entries, []);
+
+	// Untrusted project and oversized/NUL queries are refused.
+	await t.throwsAsync(
+		f.service.search({
+			projectId: 'project',
+			query: 'a'.repeat(FILE_LIMITS.searchQueryChars + 1),
+		}),
+		{code: 'LIMIT'},
+	);
+	await t.throwsAsync(
+		f.service.search({projectId: 'project', query: 'a\u0000b'}),
+		{code: 'VALIDATION'},
+	);
+	f.project.trusted = false;
+	await t.throwsAsync(f.service.search({projectId: 'project', query: 'app'}), {
+		code: 'DENIED',
+	});
+});
+
+test('FILE-01 SEC-03 path-based directory enumeration keeps Cmd/Ctrl+P results contained and bounded', async t => {
+	for (const platform of ['darwin', 'win32'] as const) {
+		const f = fixture(t, platform);
+		mkdirSync(path.join(f.root, 'src'));
+		writeFileSync(path.join(f.root, 'src', 'app.ts'), '');
+		writeFileSync(path.join(f.root, 'src', 'app.test.ts'), '');
+		writeFileSync(path.join(f.outside, 'outside-app.ts'), '');
+		const hasOutsideLink = f.link(f.outside, 'escape-dir', 'junction');
+		const service = new FileService({
+			project: id => (id === f.project.id ? f.project : undefined),
+			platform,
+			searchLimits: {results: 1},
+		});
+		const result = await service.search({projectId: 'project', query: 'app'});
+		t.is(result.entries.length, 1);
+		t.true(result.reasons.includes('result-limit'));
+		t.true(result.entries.every(entry => entry.path.startsWith('src/')));
+		if (hasOutsideLink) {
+			const outside = await service.search({
+				projectId: 'project',
+				query: 'outside-app',
+			});
+			t.deepEqual(outside.entries, []);
+		}
+	}
+});
+
+test('FILE-01 SEC-04 search reports truncation honestly for result, directory, entry, depth and time caps', async t => {
+	const f = fixture(t);
+	mkdirSync(path.join(f.root, 'a', 'b', 'c'), {recursive: true});
+	writeFileSync(path.join(f.root, 'f1.ts'), '');
+	writeFileSync(path.join(f.root, 'f2.ts'), '');
+	writeFileSync(path.join(f.root, 'f3.ts'), '');
+	writeFileSync(path.join(f.root, 'a', 'b', 'c', 'deep.ts'), '');
+
+	const limitedResults = new FileService({
+		project: id => (id === f.project.id ? f.project : undefined),
+		searchLimits: {results: 2},
+	});
+	const resLimit = await limitedResults.search({
+		projectId: 'project',
+		query: 'f',
+	});
+	t.is(resLimit.entries.length, 2);
+	t.true(resLimit.reasons.includes('result-limit'));
+
+	const limitedDir = new FileService({
+		project: id => (id === f.project.id ? f.project : undefined),
+		searchLimits: {directoryEntries: 2},
+	});
+	const dirCap = await limitedDir.search({
+		projectId: 'project',
+		query: 'deep',
+	});
+	t.true(dirCap.reasons.includes('directory-cap'));
+
+	const limitedVisitedDirs = new FileService({
+		project: id => (id === f.project.id ? f.project : undefined),
+		searchLimits: {visitedDirectories: 1},
+	});
+	const visitedDirCap = await limitedVisitedDirs.search({
+		projectId: 'project',
+		query: 'deep',
+	});
+	t.deepEqual(visitedDirCap.entries, []);
+	t.true(visitedDirCap.reasons.includes('directory-cap'));
+
+	// A shallow symlink pointing to a directory beyond maxDepth cannot bypass the depth cap.
+	if (f.link(path.join(f.root, 'a', 'b', 'c'), 'short-to-deep', 'junction')) {
+		const shallowLinkDepth = new FileService({
+			project: id => (id === f.project.id ? f.project : undefined),
+			searchLimits: {maxDepth: 2},
+		});
+		const deepViaLink = await shallowLinkDepth.search({
+			projectId: 'project',
+			query: 'deep',
+		});
+		t.deepEqual(deepViaLink.entries, []);
+		t.true(deepViaLink.reasons.includes('depth-limit'));
+	}
+
+	const limitedDepth = new FileService({
+		project: id => (id === f.project.id ? f.project : undefined),
+		searchLimits: {maxDepth: 1},
+	});
+	const depthCap = await limitedDepth.search({
+		projectId: 'project',
+		query: 'deep',
+	});
+	t.deepEqual(depthCap.entries, []);
+	t.true(depthCap.reasons.includes('depth-limit'));
+
+	// Entry cap counts entries yielded by the iterator and preserves matches buffered before the cap.
+	const entryFixture = fixture(t);
+	writeFileSync(path.join(entryFixture.root, 'match-1.ts'), '');
+	writeFileSync(path.join(entryFixture.root, 'match-2.ts'), '');
+	writeFileSync(path.join(entryFixture.root, 'match-3.ts'), '');
+	const limitedEntries = new FileService({
+		project: id =>
+			id === entryFixture.project.id ? entryFixture.project : undefined,
+		searchLimits: {visitedEntries: 2},
+	});
+	const entryCap = await limitedEntries.search({
+		projectId: 'project',
+		query: 'match',
+	});
+	t.true(entryCap.reasons.includes('entry-limit'));
+	t.is(entryCap.entries.length, 2);
+
+	let ticks = 0;
+	const limitedTime = new FileService({
+		project: id => (id === f.project.id ? f.project : undefined),
+		now: () => (ticks++ === 0 ? 0 : 10_000),
+		searchLimits: {milliseconds: 5},
+	});
+	const timeCap = await limitedTime.search({projectId: 'project', query: ''});
+	t.true(timeCap.reasons.includes('time-limit'));
+});

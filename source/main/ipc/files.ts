@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import {FILE_LIMITS} from '@/main/files/limits';
 import type {FilesRuntime} from '@/main/files/runtime';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {registerHandler as registerIpcHandler} from '@/main/ipc/register';
@@ -14,11 +15,13 @@ import {
 } from '@/shared/review';
 
 const project = {projectId: z.uuid()};
-const path = z.string().max(4_096);
+const path = z.string().max(FILE_LIMITS.pathBytes);
+const query = z.string().max(FILE_LIMITS.searchQueryChars);
 
 const filesSchemas: {[K in keyof FilesRequests]: z.ZodType<FilesRequests[K]>} =
 	{
 		list: z.strictObject({...project, path}),
+		search: z.strictObject({...project, query}),
 		preview: z.strictObject({...project, path}),
 		openInEditor: z.strictObject({
 			...project,
@@ -52,6 +55,7 @@ export function registerFilesHandlers(
 		) => FilesValues[K] | Promise<FilesValues[K]>;
 	} = {
 		list: request => available().files.list(request),
+		search: request => available().files.search(request),
 		preview: request => available().files.preview(request),
 		openInEditor: async request => {
 			const {files: service, editor} = available();

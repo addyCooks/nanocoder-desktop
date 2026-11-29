@@ -5,6 +5,7 @@ import {
 	prepareFindQuery,
 } from '@/renderer/find-model';
 import {type TranscriptItem, transcriptRowId} from '@/renderer/transcript';
+import type {ProjectFileLocation, StreamToolLocation} from '@/shared/ipc';
 import {subagentLabel} from '@/shared/subagents';
 
 export type TranscriptFindField =
@@ -57,10 +58,23 @@ export function transcriptRowKeys(items: readonly TranscriptItem[]): string[] {
 	});
 }
 
-export function formatToolLocation(location: {
-	path: string;
-	line?: number;
-}): string {
+export function formatProjectFileLocation(
+	location: ProjectFileLocation,
+): string {
+	return location.line === undefined
+		? location.path
+		: `${location.path}:${location.line}`;
+}
+
+export function projectFileOpenLabel(location: ProjectFileLocation): string {
+	return location.line === undefined
+		? `open ${location.path}`
+		: `open ${location.path} at line ${location.line}`;
+}
+
+export function formatToolLocation(location: StreamToolLocation): string {
+	if (location.projectFile)
+		return formatProjectFileLocation(location.projectFile);
 	return location.line === undefined
 		? location.path
 		: `${location.path}:${location.line}`;

@@ -171,9 +171,21 @@ export interface StreamMetadata {
 	}[];
 }
 
+export interface ProjectFileLocation {
+	path: string;
+	line?: number;
+}
+
+export interface StreamToolLocation {
+	path: string;
+	line?: number;
+	// Annotated only in main after canonical project containment and regular-file checks.
+	projectFile?: ProjectFileLocation;
+}
+
 export interface StreamToolDetails {
 	content?: string[];
-	locations?: {path: string; line?: number}[];
+	locations?: StreamToolLocation[];
 	input?: string;
 	output?: string;
 }
@@ -184,7 +196,7 @@ export type StreamPlan =
 			entries: {content: string; priority: string; status: string}[];
 	  }
 	| {kind: 'markdown'; text: string}
-	| {kind: 'file'; uri: string};
+	| {kind: 'file'; uri: string; projectFile?: ProjectFileLocation};
 
 export interface StreamConfigOption {
 	id: string;

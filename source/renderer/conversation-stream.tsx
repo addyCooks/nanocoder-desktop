@@ -15,7 +15,9 @@ import {StreamAnnouncements} from '@/renderer/stream-announcements';
 import {SubagentRunCard} from '@/renderer/subagent-run-card';
 import {type Transcript, type TranscriptItem} from '@/renderer/transcript';
 import {
+	formatProjectFileLocation,
 	formatToolLocation,
+	projectFileOpenLabel,
 	type TranscriptFindTarget,
 	transcriptFieldId,
 	transcriptRowKeys,
@@ -24,7 +26,16 @@ import {
 	clearTranscriptFind,
 	paintTranscriptFind,
 } from '@/renderer/transcript-highlights';
-import type {StreamMetadata, StreamToolDetails} from '@/shared/ipc';
+import {displayName} from '@/shared/files';
+import type {
+	ProjectFileLocation,
+	StreamMetadata,
+	StreamToolDetails,
+} from '@/shared/ipc';
+
+const ProjectFileContext = React.createContext<
+	((location: ProjectFileLocation) => void) | undefined
+>(undefined);
 
 function ReportedMetadata({metadata}: {metadata?: StreamMetadata}) {
 	if (!metadata) return null;
@@ -87,16 +98,31 @@ function ToolDetails({
 	details: StreamToolDetails;
 	rowKey: string;
 }) {
+	const openFile = React.useContext(ProjectFileContext);
 	return (
 		<div className="stream-tool-details">
-			{details.locations?.map((location, index) => (
-				<p
-					key={`${location.path}:${index}`}
-					data-find-id={transcriptFieldId(rowKey, 'tool-location', index)}
-				>
-					{formatToolLocation(location)}
-				</p>
-			))}
+			{details.locations?.map((location, index) => {
+				const projectFile = location.projectFile;
+				return (
+					<p
+						key={`${location.path}:${index}`}
+						data-find-id={transcriptFieldId(rowKey, 'tool-location', index)}
+					>
+						{projectFile && openFile ? (
+							<button
+								type="button"
+								className="stream-file-link"
+								aria-label={projectFileOpenLabel(projectFile)}
+								onClick={() => openFile(projectFile)}
+							>
+								{displayName(formatProjectFileLocation(projectFile))}
+							</button>
+						) : (
+							formatToolLocation(location)
+						)}
+					</p>
+				);
+			})}
 			{details.input !== undefined && (
 				<>
 					<p>input</p>
@@ -261,6 +287,7 @@ const StreamRow = React.memo(function StreamRow({
 	notice?: React.ReactNode;
 	findOpen: boolean;
 }) {
+	const openFile = React.useContext(ProjectFileContext);
 	let content: React.ReactNode;
 	switch (item.kind) {
 		case 'user':
@@ -449,6 +476,23 @@ const StreamRow = React.memo(function StreamRow({
 						</ul>
 					) : item.content.kind === 'markdown' ? (
 						<AgentMarkdown text={item.content.text} />
+					) : item.content.projectFile && openFile ? (
+						<p>
+							plan file:{' '}
+							<button
+								type="button"
+								className="stream-file-link"
+								aria-label={projectFileOpenLabel(item.content.projectFile)}
+								onClick={() => {
+									if (item.content.kind === 'file' && item.content.projectFile)
+										openFile(item.content.projectFile);
+								}}
+							>
+								{displayName(
+									formatProjectFileLocation(item.content.projectFile),
+								)}
+							</button>
+						</p>
 					) : (
 						<p>
 							plan file not opened: <code>{item.content.uri}</code>
@@ -538,6 +582,7 @@ export function ConversationStream({
 	stopReason,
 	failureNotice,
 	onOpenLocalUrl,
+	onOpenFile,
 	onCopy,
 	find,
 	now = Date.now,
@@ -551,6 +596,7 @@ export function ConversationStream({
 	stopReason?: string;
 	failureNotice?: React.ReactNode;
 	onOpenLocalUrl?: (url: string) => void;
+	onOpenFile?: (location: ProjectFileLocation) => void;
 	onCopy?: (text: string) => void;
 	find?: StreamFind;
 	now?: () => number;
@@ -727,113 +773,119 @@ export function ConversationStream({
 	return (
 		<CopyContext.Provider value={onCopy}>
 			<LocalUrlContext.Provider value={onOpenLocalUrl}>
-				<section
-					className="conversation-stream"
-					data-stop-reason={stopReason}
-					data-empty={transcript.items.length === 0 || undefined}
-				>
-					{transcript.items.length > 0 &&
-						(stream.dayTime === undefined ? (
-							<p className="stream-day-label" title={untimedHistoryTitle}>
-								saved history
-							</p>
-						) : (
-							<p className="stream-day-label">
-								{dayLabel(stream.dayTime, now())}
-							</p>
-						))}
-					<ol ref={list} className="gate-transcript" aria-label="conversation">
-						{transcript.items.map((item, index) => {
-							const key = stream.keys[index];
-							const label = stream.labels.get(index);
-							const row = (
-								<StreamRow
-									key={key}
-									rowKey={key}
-									findOpen={findOpenRow === key}
-									item={item}
-									runPosition={stream.runPositions[index]}
-									runCount={stream.runCount}
-									active={running && index > stream.turnStart}
-									outcome={index > stream.turnStart ? outcome : undefined}
-									stopping={stopping || localStopping}
-									onStopTurn={onStopTurn ? stopTurn : undefined}
-									group={stream.groups[index]}
-									notice={
-										index === stream.lastFailure ? failureNotice : undefined
-									}
-									streaming={
-										running &&
-										(item.kind === 'agent' || item.kind === 'thought') &&
-										index === transcript.items.length - 1
-									}
-								/>
-							);
-							return label ? (
-								<React.Fragment key={key}>
-									<AgentLabel at={label.at} />
-									{row}
-								</React.Fragment>
+				<ProjectFileContext.Provider value={onOpenFile}>
+					<section
+						className="conversation-stream"
+						data-stop-reason={stopReason}
+						data-empty={transcript.items.length === 0 || undefined}
+					>
+						{transcript.items.length > 0 &&
+							(stream.dayTime === undefined ? (
+								<p className="stream-day-label" title={untimedHistoryTitle}>
+									saved history
+								</p>
 							) : (
-								row
-							);
-						})}
-					</ol>
-					<StreamAnnouncements
-						transcript={transcript}
-						running={running}
-						outcome={outcome}
-					/>
-					{stopError && <p role="alert">{stopError}</p>}
-					{stopReason !== undefined && stopReason !== 'end_turn' && (
-						<p className="stream-turn-note">
-							{stopReason === 'cancelled'
-								? 'turn interrupted'
-								: 'turn stopped early'}
-						</p>
-					)}
-					{transcript.mode && (
-						<p className="stream-session">reported mode: {transcript.mode}</p>
-					)}
-					{!!transcript.config?.length && (
-						<details className="stream-session">
-							<summary>reported configuration</summary>
-							<dl>
-								{transcript.config.map(option => (
-									<React.Fragment key={option.id}>
-										<dt>{option.name}</dt>
-										<dd>{String(option.value)}</dd>
+								<p className="stream-day-label">
+									{dayLabel(stream.dayTime, now())}
+								</p>
+							))}
+						<ol
+							ref={list}
+							className="gate-transcript"
+							aria-label="conversation"
+						>
+							{transcript.items.map((item, index) => {
+								const key = stream.keys[index];
+								const label = stream.labels.get(index);
+								const row = (
+									<StreamRow
+										key={key}
+										rowKey={key}
+										findOpen={findOpenRow === key}
+										item={item}
+										runPosition={stream.runPositions[index]}
+										runCount={stream.runCount}
+										active={running && index > stream.turnStart}
+										outcome={index > stream.turnStart ? outcome : undefined}
+										stopping={stopping || localStopping}
+										onStopTurn={onStopTurn ? stopTurn : undefined}
+										group={stream.groups[index]}
+										notice={
+											index === stream.lastFailure ? failureNotice : undefined
+										}
+										streaming={
+											running &&
+											(item.kind === 'agent' || item.kind === 'thought') &&
+											index === transcript.items.length - 1
+										}
+									/>
+								);
+								return label ? (
+									<React.Fragment key={key}>
+										<AgentLabel at={label.at} />
+										{row}
 									</React.Fragment>
-								))}
-							</dl>
-						</details>
-					)}
-					{context && (
-						<div className="stream-context">
-							<p>
-								reported context: {context.used} / {context.size} tokens
-								{context.cost && (
-									<>
-										{' '}
-										· session cost: {context.cost.amount}{' '}
-										{context.cost.currency}
-									</>
-								)}
+								) : (
+									row
+								);
+							})}
+						</ol>
+						<StreamAnnouncements
+							transcript={transcript}
+							running={running}
+							outcome={outcome}
+						/>
+						{stopError && <p role="alert">{stopError}</p>}
+						{stopReason !== undefined && stopReason !== 'end_turn' && (
+							<p className="stream-turn-note">
+								{stopReason === 'cancelled'
+									? 'turn interrupted'
+									: 'turn stopped early'}
 							</p>
-							<div
-								role="progressbar"
-								aria-label="reported context use"
-								aria-valuemin={0}
-								aria-valuemax={100}
-								aria-valuenow={percentage}
-								aria-valuetext={`${context.used} of ${context.size} reported context tokens`}
-							>
-								<span style={{width: `${percentage}%`}} />
+						)}
+						{transcript.mode && (
+							<p className="stream-session">reported mode: {transcript.mode}</p>
+						)}
+						{!!transcript.config?.length && (
+							<details className="stream-session">
+								<summary>reported configuration</summary>
+								<dl>
+									{transcript.config.map(option => (
+										<React.Fragment key={option.id}>
+											<dt>{option.name}</dt>
+											<dd>{String(option.value)}</dd>
+										</React.Fragment>
+									))}
+								</dl>
+							</details>
+						)}
+						{context && (
+							<div className="stream-context">
+								<p>
+									reported context: {context.used} / {context.size} tokens
+									{context.cost && (
+										<>
+											{' '}
+											· session cost: {context.cost.amount}{' '}
+											{context.cost.currency}
+										</>
+									)}
+								</p>
+								<div
+									role="progressbar"
+									aria-label="reported context use"
+									aria-valuemin={0}
+									aria-valuemax={100}
+									aria-valuenow={percentage}
+									aria-valuetext={`${context.used} of ${context.size} reported context tokens`}
+								>
+									<span style={{width: `${percentage}%`}} />
+								</div>
 							</div>
-						</div>
-					)}
-					{children}
-				</section>
+						)}
+						{children}
+					</section>
+				</ProjectFileContext.Provider>
 			</LocalUrlContext.Provider>
 		</CopyContext.Provider>
 	);

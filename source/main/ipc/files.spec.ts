@@ -21,6 +21,7 @@ function fixture(withRuntime = true) {
 	const runtime = {
 		files: {
 			list: async () => (calls.push('list'), {entries: []}),
+			search: async () => (calls.push('search'), {entries: [], reasons: []}),
 			preview: async () => (calls.push('preview'), {kind: 'text'}),
 			locate: async (_project: string, path: string) => {
 				calls.push(`locate:${path}`);
@@ -75,12 +76,14 @@ const all = [
 const valid = (channel: string): Record<string, unknown> =>
 	channel === REVIEW_CHANNELS.status
 		? {projectId}
-		: channel === REVIEW_CHANNELS.diff
-			? {projectId, path: 'a', staged: true}
-			: {projectId, path: 'a'};
+		: channel === FILES_CHANNELS.search
+			? {projectId, query: 'app'}
+			: channel === REVIEW_CHANNELS.diff
+				? {projectId, path: 'a', staged: true}
+				: {projectId, path: 'a'};
 
 test('SEC-02 every file and review channel is registered and answers a valid request', async t => {
-	t.is(all.length, 7);
+	t.is(all.length, 8);
 	const f = fixture();
 	for (const channel of all)
 		t.true((await f.call(channel, valid(channel))).ok, channel);
@@ -93,6 +96,11 @@ test('SEC-02 requests with extra fields, bad ids or oversized paths are refused 
 		[FILES_CHANNELS.list, {projectId: 'not-a-uuid', path: ''}],
 		[FILES_CHANNELS.list, {projectId, path: 'a'.repeat(4_097)}],
 		[FILES_CHANNELS.list, {projectId}],
+		[FILES_CHANNELS.search, {projectId, query: 'a', root: '/etc'}],
+		[FILES_CHANNELS.search, {projectId: 'not-a-uuid', query: 'a'}],
+		[FILES_CHANNELS.search, {projectId, query: 'a'.repeat(257)}],
+		[FILES_CHANNELS.search, {projectId, query: 42}],
+		[FILES_CHANNELS.search, {projectId}],
 		[FILES_CHANNELS.preview, {projectId, path: 5}],
 		[FILES_CHANNELS.openInEditor, {projectId, path: 'a', line: 0}],
 		[FILES_CHANNELS.openInEditor, {projectId, path: 'a', line: 1.5}],
@@ -154,6 +162,7 @@ test('FILE-06 FILE-07 opening and revealing launch only the contained, resolved 
 test('FILE-09 reads and review route to their services', async t => {
 	const f = fixture();
 	await f.call(FILES_CHANNELS.list, {projectId, path: 'src'});
+	await f.call(FILES_CHANNELS.search, {projectId, query: 'a'});
 	await f.call(FILES_CHANNELS.preview, {projectId, path: 'src/a.ts'});
 	await f.call(REVIEW_CHANNELS.status, {projectId});
 	await f.call(REVIEW_CHANNELS.diff, {
@@ -162,7 +171,14 @@ test('FILE-09 reads and review route to their services', async t => {
 		staged: false,
 	});
 	await f.call(REVIEW_CHANNELS.agentDiff, {projectId, path: 'src/a.ts'});
-	t.deepEqual(f.calls, ['list', 'preview', 'status', 'diff', 'agentDiff']);
+	t.deepEqual(f.calls, [
+		'list',
+		'search',
+		'preview',
+		'status',
+		'diff',
+		'agentDiff',
+	]);
 });
 
 test('FILE-09 without a runtime every channel answers UNAVAILABLE instead of throwing', async t => {

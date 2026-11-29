@@ -434,6 +434,162 @@ test('FILE-01 positions and levels are reported for assistive technology', t => 
 	);
 });
 
+test('FILE-05 collapsed folders stay unloaded on change events and reload when re-expanded', async t => {
+	const f = fixture({
+		'': listing('', [entry('src', 'directory'), entry('lib', 'directory')]),
+		src: listing('src', [entry('a.ts')]),
+		lib: listing('lib', [entry('b.ts')]),
+	});
+	f.controller.select('p');
+	f.controller.toggle('src');
+	f.controller.toggle('lib');
+	await f.flush();
+	// Collapse both folders; both remain cached in state.directories.
+	f.controller.toggle('src');
+	f.controller.toggle('lib');
+	f.calls.length = 0;
+
+	// A targeted watcher event marks only the changed collapsed folder stale.
+	f.tree.src = listing('src', [entry('a.ts'), entry('fresh.ts')]);
+	f.emit({
+		type: 'changed',
+		projectId: 'p',
+		directories: ['src'],
+		overflow: false,
+	});
+	await f.flush();
+	t.deepEqual(f.calls, []);
+
+	// Re-expanding the untouched collapsed folder uses its cached listing.
+	f.controller.toggle('lib');
+	await f.flush();
+	t.deepEqual(f.calls, []);
+
+	// Re-expanding the stale collapsed folder reloads it once.
+	f.controller.toggle('src');
+	await f.flush();
+	t.deepEqual(f.calls, ['list:src']);
+	t.deepEqual(
+		f.controller.getState().directories.src.listing?.entries.map(e => e.name),
+		['a.ts', 'fresh.ts'],
+	);
+
+	// Collapsing and re-expanding again without new changes does not reload.
+	f.calls.length = 0;
+	f.controller.toggle('src');
+	f.controller.toggle('src');
+	await f.flush();
+	t.deepEqual(f.calls, []);
+
+	// Overflow marks every collapsed cached folder stale so it reloads on expand.
+	f.controller.toggle('src');
+	f.calls.length = 0;
+	f.tree.src = listing('src', [entry('overflow.ts')]);
+	f.emit({type: 'changed', projectId: 'p', directories: [], overflow: true});
+	await f.flush();
+	t.deepEqual([...f.calls].sort(), ['list:', 'list:lib']);
+	f.calls.length = 0;
+	f.controller.toggle('src');
+	await f.flush();
+	t.deepEqual(f.calls, ['list:src']);
+	t.deepEqual(
+		f.controller.getState().directories.src.listing?.entries.map(e => e.name),
+		['overflow.ts'],
+	);
+});
+
+test('FILE-05 a collapsed in-project symlink folder reloads on expand after a change to its target', async t => {
+	const aliasEntry = {
+		...entry('alias', 'directory'),
+		link: 'inside' as const,
+	};
+	const f = fixture({
+		'': listing('', [
+			aliasEntry,
+			entry('real', 'directory'),
+			entry('lib', 'directory'),
+		]),
+		alias: listing('alias', [entry('a.ts')]),
+		lib: listing('lib', [entry('b.ts')]),
+	});
+	f.controller.select('p');
+	await f.flush();
+	f.controller.toggle('alias');
+	f.controller.toggle('lib');
+	await f.flush();
+	f.controller.toggle('alias');
+	f.controller.toggle('lib');
+	f.calls.length = 0;
+
+	// Watcher reports the real directory name rather than the symlink alias.
+	f.tree.alias = listing('alias', [entry('a.ts'), entry('new.ts')]);
+	f.emit({
+		type: 'changed',
+		projectId: 'p',
+		directories: ['real'],
+		overflow: false,
+	});
+	await f.flush();
+	t.deepEqual(f.calls, []);
+
+	// Unrelated real collapsed folder stays cached; collapsed alias reloads.
+	f.controller.toggle('lib');
+	await f.flush();
+	t.deepEqual(f.calls, []);
+	f.controller.toggle('alias');
+	await f.flush();
+	t.deepEqual(f.calls, ['list:alias']);
+	t.deepEqual(
+		f.controller.getState().directories.alias.listing?.entries.map(e => e.name),
+		['a.ts', 'new.ts'],
+	);
+});
+
+test('FILE-05 expanded descendants hidden under a collapsed symlink folder reload when the parent re-expands', async t => {
+	const aliasEntry = {
+		...entry('alias', 'directory'),
+		link: 'inside' as const,
+	};
+	const f = fixture({
+		'': listing('', [aliasEntry, entry('real', 'directory')]),
+		alias: listing('alias', [entry('nested', 'directory')]),
+		'alias/nested': listing('alias/nested', [entry('old.ts')]),
+	});
+	f.controller.select('p');
+	await f.flush();
+	f.controller.toggle('alias');
+	await f.flush();
+	f.controller.toggle('alias/nested');
+	await f.flush();
+	// Collapse only the parent symlink folder; nested remains in expanded[].
+	f.controller.toggle('alias');
+	f.calls.length = 0;
+
+	f.tree['alias/nested'] = listing('alias/nested', [
+		entry('old.ts'),
+		entry('fresh.ts'),
+	]);
+	f.emit({
+		type: 'changed',
+		projectId: 'p',
+		directories: ['real/nested'],
+		overflow: false,
+	});
+	await f.flush();
+	t.deepEqual(f.calls, []);
+
+	// Re-expanding the parent reloads both the parent and its now-visible stale descendant.
+	f.controller.toggle('alias');
+	await f.flush();
+	t.deepEqual([...f.calls].sort(), ['list:alias', 'list:alias/nested']);
+	t.deepEqual(
+		f.controller
+			.getState()
+			.directories['alias/nested'].listing?.entries.map(e => e.name),
+		['old.ts', 'fresh.ts'],
+	);
+});
+
 test('FILE-09 disposing stops listening and ignores late answers', async t => {
 	const f = fixture({'': listing('', [entry('a.ts')])});
 	const gate = deferred<IpcResult<FileListing>>();
@@ -446,4 +602,19 @@ test('FILE-09 disposing stops listening and ignores late answers', async t => {
 	gate.resolve(ok(listing('', [entry('late.ts')])));
 	await f.flush();
 	t.is(f.states.length, seen);
+});
+
+test('FILE-03 open and openInProject carry target line numbers and bump revision on repeat opens', async t => {
+	const f = fixture({'': listing('', [entry('a.ts')])});
+	f.previews.set('a.ts', ok(text('a.ts', 'one\ntwo\nthree')));
+	await f.controller.openInProject('p', 'a.ts', 2);
+	const first = f.controller.getState().preview;
+	t.is(first?.path, 'a.ts');
+	t.is(first?.line, 2);
+	t.truthy(first?.openRevision);
+
+	await f.controller.open('a.ts', 3);
+	const second = f.controller.getState().preview;
+	t.is(second?.line, 3);
+	t.not(second?.openRevision, first?.openRevision);
 });

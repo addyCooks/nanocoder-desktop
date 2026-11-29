@@ -29,9 +29,15 @@ export function useFiles(projectId: string | null, enabled: boolean) {
 			(path: string | null) => controller.current?.focus(path),
 			[],
 		),
-		open: useCallback((path: string) => {
-			void controller.current?.open(path);
+		open: useCallback((path: string, line?: number) => {
+			void controller.current?.open(path, line);
 		}, []),
+		openInProject: useCallback(
+			(targetProjectId: string, path: string, line?: number) => {
+				void controller.current?.openInProject(targetProjectId, path, line);
+			},
+			[],
+		),
 		closePreview: useCallback(() => controller.current?.closePreview(), []),
 		refresh: useCallback(() => {
 			void controller.current?.refresh();

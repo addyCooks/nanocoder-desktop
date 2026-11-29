@@ -157,7 +157,7 @@ export function Workbench({
 								attachReason={attachReason}
 								message={null}
 								onAttach={onAttachFile}
-								onOpenEditor={path => void editor(path)}
+								onOpenEditor={(path, line) => void editor(path, line)}
 								onReveal={path => void reveal(path)}
 								onClose={files.closePreview}
 							/>

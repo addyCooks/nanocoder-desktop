@@ -494,3 +494,29 @@ test('GIT-09 a file the last turn did not touch never asks for agent lines', asy
 	t.deepEqual(f.calls, ['diff:b.ts:false']);
 	t.is(f.controller.getState().diff?.note, null);
 });
+
+test('FILE-03 openInProject opens a changed file in review with a target line and clears it on manual selection, filter hide or clearSelection', async t => {
+	const f = fixture();
+	f.set(ok(status([entry('src/app.ts', {unstaged: 'modified'})])));
+	await f.controller.openInProject('p', 'src/app.ts', false, 12);
+	t.deepEqual(f.controller.getState().selected, {
+		path: 'src/app.ts',
+		staged: false,
+	});
+	t.is(f.controller.getState().targetLine?.line, 12);
+	// Background refresh keeps the active target line.
+	await f.controller.refresh();
+	t.is(f.controller.getState().targetLine?.line, 12);
+	// Explicit selection without a line clears the old target line.
+	await f.controller.show('src/app.ts', false);
+	t.is(f.controller.getState().targetLine, null);
+	// Hiding the selected entry through a filter clears the target line too.
+	await f.controller.openInProject('p', 'src/app.ts', false, 12);
+	t.is(f.controller.getState().targetLine?.line, 12);
+	f.controller.setFilter('staged');
+	t.is(f.controller.getState().targetLine, null);
+	// Clearing selection clears the target line.
+	await f.controller.openInProject('p', 'src/app.ts', false, 12);
+	f.controller.clearSelection();
+	t.is(f.controller.getState().targetLine, null);
+});

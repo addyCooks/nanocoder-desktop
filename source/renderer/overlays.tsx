@@ -134,6 +134,7 @@ export function OverlayProvider({
 	onClosed,
 	onOpenChange,
 	onFind,
+	onQuickOpen,
 	renderDialog,
 	children,
 }: {
@@ -147,6 +148,8 @@ export function OverlayProvider({
 	onOpenChange?(open: boolean): void;
 	// Returns true when it took the find shortcut, which then keeps its default.
 	onFind?(event: KeyboardEvent, dialogOpen: boolean): boolean;
+	// Returns true when it took the quick-open shortcut, leaving terminal input untouched otherwise.
+	onQuickOpen?(event: KeyboardEvent, dialogOpen: boolean): boolean;
 	renderDialog(request: DialogRequest, api: DialogApi): React.ReactNode;
 	children: React.ReactNode;
 }) {
@@ -157,7 +160,13 @@ export function OverlayProvider({
 	const [themeError, setThemeError] = useState('');
 	const [activeTheme, setActiveTheme] = useState<'dark' | 'light'>('dark');
 	const dialog = useRef<HTMLDialogElement>(null);
-	const latestHooks = useRef({canClose, onClosed, onOpenChange, onFind});
+	const latestHooks = useRef({
+		canClose,
+		onClosed,
+		onOpenChange,
+		onFind,
+		onQuickOpen,
+	});
 	const returnFocus = useRef<(() => void) | null>(null);
 	const closingFocus = useRef<Element | null>(null);
 	const notifications = useRef<ReturnType<typeof toastQueue> | null>(null);
@@ -281,7 +290,13 @@ export function OverlayProvider({
 
 	useLayoutEffect(() => {
 		latestActions.current = actions;
-		latestHooks.current = {canClose, onClosed, onOpenChange, onFind};
+		latestHooks.current = {
+			canClose,
+			onClosed,
+			onOpenChange,
+			onFind,
+			onQuickOpen,
+		};
 	});
 
 	useLayoutEffect(() => {
@@ -331,6 +346,14 @@ export function OverlayProvider({
 				if (!dialog.current?.open) runNewThread();
 			} else if (modifier && !event.altKey && !event.shiftKey && key === 'f') {
 				if (latestHooks.current.onFind?.(event, dialog.current?.open === true))
+					event.preventDefault();
+			} else if (modifier && !event.altKey && !event.shiftKey && key === 'p') {
+				if (
+					latestHooks.current.onQuickOpen?.(
+						event,
+						dialog.current?.open === true,
+					)
+				)
 					event.preventDefault();
 			} else if (
 				event.key === '?' &&
@@ -599,6 +622,10 @@ export function OverlayProvider({
 							<ShortcutRow
 								label="find in conversation or open diff"
 								keys={<kbd>{`${modifier}F`}</kbd>}
+							/>
+							<ShortcutRow
+								label="go to file"
+								keys={<kbd>{`${modifier}P`}</kbd>}
 							/>
 							<ShortcutRow label="send message" keys={<kbd>Enter</kbd>} />
 							<ShortcutRow

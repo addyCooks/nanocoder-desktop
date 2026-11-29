@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {isAbsolute, join, relative} from 'node:path';
 import {createInterface} from 'node:readline';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const mode = existsSync('.fake-nanocoder')
 	? readFileSync('.fake-nanocoder', 'utf8').trim()
@@ -430,6 +430,55 @@ async function filesFixture(id, params) {
 		} else if (block.type === 'text') {
 			say(sessionId, `comment received: ${block.text}\n`);
 		}
+	}
+	const readMatch = /read (\S+?)(?::(\d+))?(?:\s|$)/u.exec(typed);
+	if (readMatch) {
+		const target = readMatch[1];
+		const line = readMatch[2] ? Number(readMatch[2]) : undefined;
+		notify('session/update', {
+			sessionId,
+			update: {
+				sessionUpdate: 'tool_call',
+				toolCallId: `read-${Date.now()}`,
+				title: `read_file: ${target}`,
+				kind: 'read',
+				status: 'completed',
+				locations: [
+					{
+						path: join(process.cwd(), target),
+						...(line !== undefined ? {line} : {}),
+					},
+					{path: '/outside/nope.txt', line: 1},
+				],
+			},
+		});
+	}
+	const planMatch = /plan (\S+?)(?::(\d+))?(?:\s|$)/u.exec(typed);
+	if (planMatch) {
+		const target = planMatch[1];
+		const line = planMatch[2] ? `#L${planMatch[2]}` : '';
+		notify('session/update', {
+			sessionId,
+			update: {
+				sessionUpdate: 'plan_update',
+				plan: {
+					planId: 'plan-local',
+					type: 'file',
+					uri: `${pathToFileURL(join(process.cwd(), target)).href}${line}`,
+				},
+			},
+		});
+		notify('session/update', {
+			sessionId,
+			update: {
+				sessionUpdate: 'plan_update',
+				plan: {
+					planId: 'plan-remote',
+					type: 'file',
+					uri: 'https://example.com/plan.md',
+				},
+			},
+		});
 	}
 	const edit = /edit (\S+)/u.exec(typed)?.[1];
 	if (edit) {

@@ -446,3 +446,68 @@ test('a delegated run title is findable through its progress line', t => {
 	);
 	t.true(html.includes('data-find-id="tool:d:0:tool-title:0"'));
 });
+
+test('FILE-03 only main-annotated project locations and plan file URIs render as open buttons', t => {
+	const html = renderToStaticMarkup(
+		createElement(ConversationStream, {
+			transcript: {
+				...emptyTranscript,
+				items: [
+					{
+						kind: 'tool',
+						id: 't1',
+						title: 'read',
+						status: 'completed',
+						details: {
+							locations: [
+								{
+									path: '/project/src/app.ts',
+									line: 14,
+									projectFile: {path: 'src/app.ts', line: 14},
+								},
+								{
+									path: '/outside/secret.txt',
+									line: 2,
+								},
+							],
+						},
+					},
+					{
+						kind: 'plan',
+						content: {
+							kind: 'file',
+							uri: 'file:///project/docs/plan.md#L7',
+							projectFile: {path: 'docs/plan.md', line: 7},
+						},
+					},
+					{
+						kind: 'plan',
+						content: {
+							kind: 'file',
+							uri: 'https://example.com/plan.md',
+						},
+					},
+				],
+			},
+			running: false,
+			onOpenFile() {},
+		}),
+	);
+	t.true(
+		html.includes(
+			'aria-label="open src/app.ts at line 14">src/app.ts:14</button>',
+		),
+	);
+	t.true(
+		html.includes(
+			'aria-label="open docs/plan.md at line 7">docs/plan.md:7</button>',
+		),
+	);
+	t.false(html.includes('open /outside/secret.txt'));
+	t.true(html.includes('>/outside/secret.txt:2</p>'));
+	t.true(
+		html.includes(
+			'plan file not opened: <code>https://example.com/plan.md</code>',
+		),
+	);
+});

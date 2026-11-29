@@ -12,4 +12,10 @@ export const FILE_LIMITS = {
 	acpReadMilliseconds: 5_000,
 	pathBytes: 4_096,
 	segmentBytes: 255,
+	searchQueryChars: 256,
+	searchResults: 200,
+	searchVisitedEntries: 50_000,
+	searchVisitedDirectories: 5_000,
+	searchMaxDepth: 32,
+	searchMilliseconds: 2_000,
 } as const;

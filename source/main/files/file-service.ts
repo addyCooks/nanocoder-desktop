@@ -1,5 +1,5 @@
-import type {Dirent} from 'node:fs';
-import {lstat, opendir, stat} from 'node:fs/promises';
+import {constants, type Dirent, type Stats} from 'node:fs';
+import {type FileHandle, lstat, open, opendir, stat} from 'node:fs/promises';
 import path from 'node:path';
 import {decodeText} from '@/main/files/encoding';
 import {FILE_LIMITS} from '@/main/files/limits';
@@ -18,6 +18,9 @@ import type {
 	FileEntry,
 	FileListing,
 	FilePreview,
+	FileSearchEntry,
+	FileSearchResult,
+	FileSearchTruncationReason,
 	PreviewReason,
 } from '@/shared/files';
 import type {ProjectInfo} from '@/shared/ipc';
@@ -30,6 +33,25 @@ const collator = new Intl.Collator('en', {
 });
 const compare = (a: string, b: string) =>
 	collator.compare(a, b) || (a < b ? -1 : a > b ? 1 : 0);
+const isSkippedSearchSegment = (segment: string): boolean => {
+	const lower = segment.toLowerCase();
+	return lower === '.git' || lower === 'node_modules';
+};
+const sameIdentity = (a: Stats, b: Stats): boolean => {
+	if (!a.ino || !b.ino) return true;
+	return a.dev === b.dev && a.ino === b.ino;
+};
+
+export interface SearchLimits {
+	queryChars: number;
+	results: number;
+	directoryEntries: number;
+	directoryScanEntries: number;
+	visitedEntries: number;
+	visitedDirectories: number;
+	maxDepth: number;
+	milliseconds: number;
+}
 
 export interface FileServiceOptions {
 	project(projectId: string): ProjectInfo | undefined;
@@ -42,8 +64,11 @@ export interface FileServiceOptions {
 	opened?(projectId: string, root: string): void;
 	watch?(projectId: string): 'active' | 'limited';
 	now?(): number;
-	// Whose file name rules apply. Tests set it to run the Windows rules on every platform.
+	// Platform-specific path rules and directory enumeration strategy. Tests use
+	// this to exercise the non-Linux path-based fallback on every platform.
 	platform?: NodeJS.Platform;
+	// Overrides for unit testing search bounds without huge fixtures or sleeps.
+	searchLimits?: Partial<SearchLimits>;
 }
 
 export interface Located {
@@ -159,6 +184,282 @@ export class FileService {
 			notShown: Math.max(0, names.length - kept.length),
 			incomplete,
 			watch: this.options.watch?.(request.projectId) ?? 'active',
+		};
+	}
+
+	async search(request: {
+		projectId: string;
+		query: string;
+	}): Promise<FileSearchResult> {
+		const limits: SearchLimits = {
+			queryChars: FILE_LIMITS.searchQueryChars,
+			results: FILE_LIMITS.searchResults,
+			directoryEntries: FILE_LIMITS.listEntries,
+			directoryScanEntries: FILE_LIMITS.scanEntries,
+			visitedEntries: FILE_LIMITS.searchVisitedEntries,
+			visitedDirectories: FILE_LIMITS.searchVisitedDirectories,
+			maxDepth: FILE_LIMITS.searchMaxDepth,
+			milliseconds: FILE_LIMITS.searchMilliseconds,
+			...this.options.searchLimits,
+		};
+		if (typeof request.query !== 'string' || request.query.includes('\u0000'))
+			throw new IpcFailure('VALIDATION', 'That search query is not valid');
+		if (request.query.length > limits.queryChars)
+			throw new IpcFailure('LIMIT', 'That search query is too long');
+
+		const root = await authorisedRoot(this.options.project(request.projectId));
+		const now = this.options.now ?? Date.now;
+		const started = now();
+		const platform = this.options.platform ?? process.platform;
+		const needle = request.query.trim().toLocaleLowerCase();
+
+		const queue: Array<{real: string; relative: string; depth: number}> = [
+			{real: root, relative: '', depth: 0},
+		];
+		const visitedDirs = new Set<string>([root]);
+		const seenPaths = new Set<string>();
+		const reasons = new Set<FileSearchTruncationReason>();
+		const entries: FileSearchEntry[] = [];
+		let visitedEntries = 0;
+		let visitedDirectories = 0;
+		let stopAll = false;
+
+		const recordFile = (rel: string, name: string): boolean => {
+			if (needle && !rel.toLocaleLowerCase().includes(needle)) return false;
+			if (seenPaths.has(rel)) return false;
+			if (entries.length >= limits.results) {
+				reasons.add('result-limit');
+				return true;
+			}
+			seenPaths.add(rel);
+			entries.push({path: rel, name});
+			return false;
+		};
+
+		const enqueueDirectory = (real: string, depth: number): void => {
+			if (!contains(root, real)) return;
+			const parts = path.relative(root, real).split(path.sep).filter(Boolean);
+			if (parts.some(isSkippedSearchSegment)) return;
+			const rel = parts.join('/');
+			if (Buffer.byteLength(rel, 'utf8') > FILE_LIMITS.pathBytes) return;
+			const effectiveDepth = Math.max(depth, parts.length);
+			if (effectiveDepth > limits.maxDepth) {
+				reasons.add('depth-limit');
+				return;
+			}
+			if (visitedDirs.has(real)) return;
+			visitedDirs.add(real);
+			queue.push({real, relative: rel, depth: effectiveDepth});
+		};
+
+		while (queue.length > 0 && !stopAll) {
+			if (now() - started > limits.milliseconds) {
+				reasons.add('time-limit');
+				break;
+			}
+			if (visitedDirectories >= limits.visitedDirectories) {
+				reasons.add('directory-cap');
+				break;
+			}
+			visitedDirectories++;
+			const current = queue.shift() as {
+				real: string;
+				relative: string;
+				depth: number;
+			};
+			// Revalidate queued directories before enumerating them.
+			const candidate = current.relative
+				? path.join(root, ...current.relative.split('/'))
+				: root;
+			let verifiedReal: string;
+			try {
+				verifiedReal = await canonicalPath(candidate);
+			} catch {
+				continue;
+			}
+			if (!contains(root, verifiedReal)) continue;
+			const verifiedParts = path
+				.relative(root, verifiedReal)
+				.split(path.sep)
+				.filter(Boolean);
+			if (verifiedParts.some(isSkippedSearchSegment)) continue;
+			const verifiedDepth = Math.max(current.depth, verifiedParts.length);
+			if (verifiedDepth > limits.maxDepth) {
+				reasons.add('depth-limit');
+				continue;
+			}
+			if (verifiedReal !== current.real && visitedDirs.has(verifiedReal))
+				continue;
+			visitedDirs.add(verifiedReal);
+			let before: Stats;
+			try {
+				before = await lstat(verifiedReal);
+			} catch {
+				continue;
+			}
+			if (before.isSymbolicLink() || !before.isDirectory()) continue;
+			const verifiedRel = verifiedParts.join('/');
+
+			const raw: Dirent[] = [];
+			let dirHandle: FileHandle | null = null;
+			let directory: Awaited<ReturnType<typeof opendir>> | null = null;
+			let timedOut = false;
+			let valid = true;
+			try {
+				if (platform === 'linux') {
+					// Bind opendir to the verified O_NOFOLLOW + O_DIRECTORY handle on Linux
+					// and verify containment directly through /proc/self/fd before reading.
+					dirHandle = await open(
+						verifiedReal,
+						constants.O_RDONLY |
+							(constants.O_NOFOLLOW ?? 0) |
+							(constants.O_DIRECTORY ?? 0),
+					);
+					const fdPath = `/proc/self/fd/${dirHandle.fd}`;
+					const openedStat = await dirHandle.stat();
+					const openedReal = await canonicalPath(fdPath);
+					const openedParts = path
+						.relative(root, openedReal)
+						.split(path.sep)
+						.filter(Boolean);
+					if (
+						!openedStat.isDirectory() ||
+						!sameIdentity(before, openedStat) ||
+						!contains(root, openedReal) ||
+						openedParts.some(isSkippedSearchSegment)
+					) {
+						valid = false;
+					} else if (openedParts.length > limits.maxDepth) {
+						reasons.add('depth-limit');
+						valid = false;
+					} else {
+						directory = await opendir(fdPath);
+					}
+				} else {
+					directory = await opendir(verifiedReal);
+					const postOpenReal = await canonicalPath(candidate);
+					const postOpenStat = await lstat(verifiedReal);
+					if (
+						postOpenReal !== verifiedReal ||
+						!contains(root, postOpenReal) ||
+						postOpenStat.isSymbolicLink() ||
+						!postOpenStat.isDirectory() ||
+						!sameIdentity(before, postOpenStat)
+					) {
+						valid = false;
+					}
+				}
+				if (valid && directory) {
+					let scanned = 0;
+					let closedEarly = false;
+					try {
+						for await (const item of directory) {
+							if (now() - started > limits.milliseconds) {
+								reasons.add('time-limit');
+								timedOut = true;
+								stopAll = true;
+								closedEarly = true;
+								break;
+							}
+							if (++visitedEntries > limits.visitedEntries) {
+								reasons.add('entry-limit');
+								stopAll = true;
+								closedEarly = true;
+								break;
+							}
+							if (isSkippedSearchSegment(item.name)) continue;
+							if (++scanned > limits.directoryScanEntries) {
+								reasons.add('directory-cap');
+								closedEarly = true;
+								break;
+							}
+							raw.push(item);
+						}
+					} catch {
+						closedEarly = true;
+					}
+					if (closedEarly) await directory.close().catch(() => undefined);
+					directory = null;
+					if (platform !== 'linux') {
+						const postReadReal = await canonicalPath(candidate);
+						const postReadStat = await lstat(verifiedReal);
+						if (
+							postReadReal !== verifiedReal ||
+							!contains(root, postReadReal) ||
+							postReadStat.isSymbolicLink() ||
+							!postReadStat.isDirectory() ||
+							!sameIdentity(before, postReadStat)
+						)
+							valid = false;
+					}
+				}
+			} catch {
+				valid = false;
+			} finally {
+				if (directory) await directory.close().catch(() => undefined);
+				if (dirHandle) await dirHandle.close().catch(() => undefined);
+			}
+			if (!valid) continue;
+			if (timedOut) break;
+
+			raw.sort(
+				(a, b) =>
+					Number(a.isDirectory()) - Number(b.isDirectory()) ||
+					compare(a.name, b.name),
+			);
+			if (raw.length > limits.directoryEntries) reasons.add('directory-cap');
+			const kept = raw.slice(0, limits.directoryEntries);
+
+			for (const item of kept) {
+				if (now() - started > limits.milliseconds) {
+					reasons.add('time-limit');
+					stopAll = true;
+					break;
+				}
+				if (platform === 'win32' && windowsRefusesName(item.name)) continue;
+				if (Buffer.byteLength(item.name, 'utf8') > FILE_LIMITS.segmentBytes)
+					continue;
+				const rel = verifiedRel ? `${verifiedRel}/${item.name}` : item.name;
+				if (Buffer.byteLength(rel, 'utf8') > FILE_LIMITS.pathBytes) continue;
+				const full = path.join(verifiedReal, item.name);
+				let real = full;
+				let info: Dirent | Stats = item;
+				// Path-based enumeration supplies candidates only. Check each target's actual type and location.
+				if (platform !== 'linux' || !(item.isFile() || item.isDirectory())) {
+					try {
+						real = await canonicalPath(full);
+						if (!contains(root, real)) continue;
+						const segments = path.relative(root, real).split(path.sep);
+						if (segments.some(isSkippedSearchSegment)) continue;
+						info = await lstat(real);
+					} catch {
+						continue;
+					}
+				}
+
+				if (info.isDirectory()) {
+					if (!stopAll) enqueueDirectory(real, verifiedDepth + 1);
+				} else if (info.isFile() && recordFile(rel, item.name)) {
+					stopAll = true;
+					break;
+				}
+			}
+		}
+
+		if (needle) {
+			const rank = (entry: FileSearchEntry): number => {
+				const name = entry.name.toLocaleLowerCase();
+				if (name === needle) return 0;
+				if (name.startsWith(needle)) return 1;
+				if (name.includes(needle)) return 2;
+				return 3;
+			};
+			entries.sort((a, b) => rank(a) - rank(b) || compare(a.path, b.path));
+		}
+
+		return {
+			entries,
+			reasons: [...reasons],
 		};
 	}
 

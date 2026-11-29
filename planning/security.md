@@ -140,7 +140,8 @@ Applies to the file service, the Git service and ACP reads (`SEC-03`). Status: D
 4. **Compare per volume.** Case sensitivity is a property of the volume, not the operating system: default macOS and Windows volumes are case-insensitive, Linux usually is not, and any of them can mount the other kind. Compare accordingly, and normalise Unicode before comparing.
 5. **Do not follow links out.** A symlink or junction inside the root that resolves outside it is listed as a link with an "outside project" marker and is never followed, previewed or served over ACP.
 6. **Re-check after opening.** Between the check and the open, a path component could be swapped for a link. After opening, confirm the opened file is the one that was checked (same device and inode, or the platform equivalent). Unverified: whether Node exposes enough on Windows to do this for every case; if not, record it as a residual risk, since an attacker who can rewrite the project already controls its content.
-7. **Bound the work.** Enforce `SEC-04` limits during resolution as well as reading.
+7. **Bound the work.** Enforce `SEC-04` limits during resolution as well as reading. Recursive path search (`files:search`) re-canonicalises every directory before opening it, skips `.git`, `node_modules` and links outside the root, deduplicates directories by canonical real path, and caps query length (256 chars), results (200), visited directories (5,000), visited entries (50,000), depth (32) and wall time (2 seconds), reporting every hit limit explicitly.
+8. **Annotate transcript references in main only.** Tool call locations and `file://` plan URIs from Nanocoder are checked against the canonical project root in main (rejecting `.` / `..` segments before normalisation, non-`file://` schemes, `.git` and outside links). Only valid project-relative paths reach the renderer as openable controls; the renderer never resolves arbitrary paths from message prose.
 
 ## Trusted process launch
 

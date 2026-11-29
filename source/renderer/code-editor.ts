@@ -1,8 +1,41 @@
 import {HighlightStyle, syntaxHighlighting} from '@codemirror/language';
-import {EditorState} from '@codemirror/state';
-import {EditorView, lineNumbers} from '@codemirror/view';
+import {EditorState, StateEffect, StateField} from '@codemirror/state';
+import {
+	Decoration,
+	type DecorationSet,
+	EditorView,
+	lineNumbers,
+} from '@codemirror/view';
 import {tags} from '@lezer/highlight';
 import {languageKey, loadLanguage} from '@/renderer/code-languages';
+
+const setTargetLine = StateEffect.define<number | null>();
+const targetLineDecoration = Decoration.line({class: 'cm-target-line'});
+
+export function clampLine(line: number, totalLines: number): number {
+	const safeTotal = Math.max(1, totalLines);
+	if (!Number.isSafeInteger(line) || line < 1) return 1;
+	return Math.min(line, safeTotal);
+}
+
+const targetLineField = StateField.define<DecorationSet>({
+	create() {
+		return Decoration.none;
+	},
+	update(value, tr) {
+		for (const effect of tr.effects) {
+			if (effect.is(setTargetLine)) {
+				if (effect.value === null) return Decoration.none;
+				const line = tr.state.doc.line(
+					clampLine(effect.value, tr.state.doc.lines),
+				);
+				return Decoration.set([targetLineDecoration.range(line.from)]);
+			}
+		}
+		return value;
+	},
+	provide: field => EditorView.decorations.from(field),
+});
 
 // Colours come from the design tokens, so both themes work without a second
 // stylesheet (DESIGN.md owns the palette; nothing is chosen here).
@@ -60,9 +93,11 @@ const theme = EditorView.theme({
 		outlineOffset: '-2px',
 	},
 	'.cm-activeLine, .cm-activeLineGutter': {backgroundColor: 'transparent'},
+	'.cm-target-line': {backgroundColor: 'var(--colors-primary-soft)'},
 });
 
 export interface CodeViewHandle {
+	goToLine(line: number | undefined): void;
 	destroy(): void;
 }
 
@@ -71,7 +106,13 @@ export interface CodeViewHandle {
 // <style> element, which the app's Content Security Policy forbids.
 export async function mountCodeView(
 	host: HTMLElement,
-	options: {text: string; path: string; highlight: boolean; label: string},
+	options: {
+		text: string;
+		path: string;
+		highlight: boolean;
+		label: string;
+		line?: number;
+	},
 ): Promise<CodeViewHandle> {
 	const shadow = host.shadowRoot ?? host.attachShadow({mode: 'open'});
 	shadow.replaceChildren();
@@ -88,6 +129,7 @@ export async function mountCodeView(
 			extensions: [
 				lineNumbers(),
 				theme,
+				targetLineField,
 				EditorState.readOnly.of(true),
 				EditorView.editable.of(false),
 				EditorView.contentAttributes.of({
@@ -101,5 +143,20 @@ export async function mountCodeView(
 			],
 		}),
 	});
-	return {destroy: () => view.destroy()};
+	const goToLine = (line: number | undefined) => {
+		if (line === undefined || !Number.isSafeInteger(line) || line < 1) {
+			view.dispatch({effects: setTargetLine.of(null)});
+			return;
+		}
+		const target = clampLine(line, view.state.doc.lines);
+		const info = view.state.doc.line(target);
+		view.dispatch({
+			effects: [
+				setTargetLine.of(target),
+				EditorView.scrollIntoView(info.from, {y: 'center'}),
+			],
+		});
+	};
+	if (options.line !== undefined) goToLine(options.line);
+	return {goToLine, destroy: () => view.destroy()};
 }

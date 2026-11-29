@@ -39,6 +39,7 @@ Suggestion (not discussed). Defaults, each configurable in code and covered by `
 | Highlighting size | 256 KiB | Plain text preview without highlighting. |
 | Binary detection | A NUL byte in the first 8 KiB, the same rule Git uses | Metadata only. |
 | ACP read size (`fs/read_text_file`) | 1 MiB, or the line range asked for | `LIMIT` error returned to Nanocoder. |
+| Quick-open file search (`files:search`) | 200 results, 2,000 entries per directory, 50,000 scanned entries, 5,000 directories, depth 32, 2 s | Returns partial matches with explicit truncation reasons; skips `.git`, links outside the root and Windows-forbidden names, and never reads file contents or builds a persistent index. |
 
 ### Listing order
 
@@ -60,7 +61,14 @@ Directories first, then files, each sorted by name with a locale-aware, case-ins
 - One recursive watch per open project where the platform supports it, otherwise a watch per expanded directory.
 - Events are coalesced for 300 ms before the tree and Git status refresh (Suggestion (not discussed)).
 - Changes inside `.git` are ignored by the tree, but changes to `.git/HEAD` and `.git/index` trigger a Git status refresh (`GIT-06`).
-- Manual refresh re-lists every expanded directory and drops entries that no longer exist.
+- Collapsed cached folders affected by watcher events or an overflow are marked stale without re-listing while closed, and reload when re-expanded.
+- Manual refresh re-lists every expanded directory, marks collapsed cached folders stale and drops entries that no longer exist.
+
+### Transcript references and file picker
+
+- The main process resolves structured ACP tool locations and `file://` plan URIs against the canonical project root before sending them to the renderer, refusing outside paths, `.git`, symlinks leaving the root, directories and invalid line numbers. Unrecognised references remain plain text.
+- Activating a recognised transcript reference revalidates against the current project and opens the Review diff when the path is in the current change list, or the File preview scrolled to the requested line otherwise.
+- `Cmd/Ctrl+P` (and the command palette's "go to file" action) opens a bounded project file picker backed by `files:search`, restores focus on `Escape` and stays inactive while the terminal owns input.
 
 ### Keyboard model
 

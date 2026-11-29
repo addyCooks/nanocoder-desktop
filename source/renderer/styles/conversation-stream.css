@@ -194,6 +194,29 @@ details[open] > summary .stream-disclosure::before {
 	font-size: var(--typography-meta-font-size);
 }
 
+.stream-file-link {
+	padding: 0;
+	border: 0;
+	border-radius: var(--rounded-sm);
+	background: transparent;
+	color: var(--colors-primary);
+	font: inherit;
+	text-align: left;
+	text-decoration: underline;
+	text-underline-offset: 2px;
+	cursor: pointer;
+	overflow-wrap: anywhere;
+}
+
+.stream-file-link:hover {
+	color: var(--colors-on-surface);
+}
+
+.stream-file-link:focus-visible {
+	outline: 2px solid var(--colors-primary);
+	outline-offset: 1px;
+}
+
 .stream-tool-details pre,
 .stream-markdown pre {
 	max-width: 100%;

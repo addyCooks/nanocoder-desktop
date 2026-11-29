@@ -55,7 +55,7 @@ flowchart TB
 | Main process | Electron main | Privileged | Owns windows, IPC handlers, every service below, and the database. The only place that touches the filesystem, Git, processes or the network on the desktop's behalf. |
 | Trusted renderer | Sandboxed renderer process | Trusted code, untrusted input | Renders state and sends user intents. Has no Node, no filesystem access and no direct IPC beyond the preload API (`SEC-01`, `SEC-15`). |
 | Typed preload | Preload script with context isolation | Bridge | Exposes one narrow, typed API object through `contextBridge`. Never exposes `ipcRenderer` itself (`SEC-02`). |
-| File service | Main | Privileged | Canonicalises paths, lists directories lazily, reads previews within limits, watches for changes, answers ACP `fs/read_text_file` (`FILE-`, `SEC-03`, `SEC-04`, `ACP-11`). |
+| File service | Main | Privileged | Canonicalises paths, lists directories lazily, runs bounded on-demand recursive path search (`files:search`), reads previews within limits, watches for changes, answers ACP `fs/read_text_file` (`FILE-`, `SEC-03`, `SEC-04`, `ACP-11`). |
 | Git service | Main | Privileged | Runs the system `git` with argument arrays, parses NUL-delimited output, produces status and diffs (`GIT-`, `SEC-06`). |
 | PTY service | Main, or a utility process (Suggestion (not discussed)) | Privileged | Hosts the single project terminal (`TERM-`). A native PTY module that crashes should not take the main process down, which is why a utility process is worth measuring. |
 | Browser view | `WebContentsView` in its own renderer | Untrusted | Renders local previews and, when enabled, public pages. No Node, no preload, no desktop IPC, its own persistent partition (`BRW-01`, `SEC-12`). |
@@ -182,7 +182,7 @@ From the [whitepaper, Sources of truth][wp-truth] (Decided), with the reading ru
 | Data | Source of truth | Desktop rule |
 |---|---|---|
 | Model conversation and continuation | Nanocoder session file | Rendered from ACP replay. Never copied into SQLite (`DATA-04`). |
-| Current file contents | Filesystem | Read on demand through the file service. Never cached to disk. |
+| Current file contents and path search | Filesystem | Read and walked on demand through the file service within explicit bounds (`DEC-52`). Never cached or indexed to disk. |
 | Change status and review | Git repository and index | Recomputed from `git`. Agent events only label which files a turn touched. |
 | Navigation, recent and archive state, touched-file summaries, subagent-run projections, UI state | Desktop SQLite | Owned by the desktop. Losing it loses navigation, not history (`DATA-08`). |
 | Browser cookies, storage, cache, history | Browser partition | Owned by Electron's session storage for that partition. Cleared from settings (`BRW-08`). |

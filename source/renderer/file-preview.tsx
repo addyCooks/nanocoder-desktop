@@ -35,7 +35,7 @@ export function FilePreview({
 	attachReason: string | null;
 	message: string | null;
 	onAttach(path: string): void;
-	onOpenEditor(path: string): void;
+	onOpenEditor(path: string, line?: number): void;
 	onReveal(path: string): void;
 	onClose(): void;
 }): React.ReactElement {
@@ -63,7 +63,7 @@ export function FilePreview({
 					>
 						attach to chat
 					</Button>
-					<Button onClick={() => onOpenEditor(preview.path)}>
+					<Button onClick={() => onOpenEditor(preview.path, preview.line)}>
 						open in editor
 					</Button>
 					<Button onClick={() => onReveal(preview.path)}>reveal</Button>
@@ -84,6 +84,7 @@ export function FilePreview({
 				<>
 					<p className="file-preview-meta">
 						{formatSize(value.size)} · {ENCODINGS[value.encoding]}
+						{preview.line !== undefined && ` · line ${preview.line}`}
 						{!value.highlight && ' · no highlighting (large file)'}
 					</p>
 					<CodeView
@@ -91,6 +92,8 @@ export function FilePreview({
 						path={value.path}
 						highlight={value.highlight}
 						label={`contents of ${displayName(value.path)}`}
+						line={preview.line}
+						revision={preview.openRevision}
 					/>
 				</>
 			)}

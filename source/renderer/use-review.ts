@@ -61,9 +61,25 @@ export function useReview(
 			(view: ReviewView) => controller.current?.setView(view),
 			[],
 		),
-		show: useCallback((path: string, staged: boolean) => {
-			void controller.current?.show(path, staged);
+		show: useCallback((path: string, staged: boolean, line?: number) => {
+			void controller.current?.show(path, staged, line);
 		}, []),
+		openInProject: useCallback(
+			(
+				targetProjectId: string,
+				path: string,
+				staged: boolean,
+				line?: number,
+			) => {
+				void controller.current?.openInProject(
+					targetProjectId,
+					path,
+					staged,
+					line,
+				);
+			},
+			[],
+		),
 		clear: useCallback(() => controller.current?.clearSelection(), []),
 		refresh: useCallback(() => {
 			void controller.current?.refresh();

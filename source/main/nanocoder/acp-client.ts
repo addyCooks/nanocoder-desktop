@@ -600,7 +600,8 @@ export async function connectNanocoder(
 			if (replayed.failed || disposed || replay !== replayed)
 				throw failedToResume();
 			history = replayed.updates.flatMap(
-				update => toTurnEvent(update, {history: true}) ?? [],
+				update =>
+					toTurnEvent(update, {history: true, projectRoot: options.root}) ?? [],
 			);
 		} catch (error) {
 			lease?.release();

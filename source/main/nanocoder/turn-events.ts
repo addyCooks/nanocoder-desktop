@@ -6,6 +6,11 @@ import type {
 	ToolCallUpdate,
 } from '@agentclientprotocol/sdk';
 import {
+	type LocationResolverOptions,
+	resolveProjectLocation,
+	resolveProjectPlanUri,
+} from '@/main/nanocoder/project-location';
+import {
 	delegationDisplay,
 	permissionSource,
 } from '@/main/nanocoder/subagent-display';
@@ -56,6 +61,8 @@ function displayValue(value: unknown): string {
 
 function toolDetails(
 	update: ToolCall | ToolCallUpdate,
+	projectRoot?: string,
+	locationOptions?: LocationResolverOptions,
 ): StreamToolDetails | undefined {
 	const details: StreamToolDetails = {};
 	if (update.content)
@@ -72,10 +79,19 @@ function toolDetails(
 			}
 		});
 	if (update.locations)
-		details.locations = update.locations.slice(0, 64).map(location => ({
-			path: bounded(location.path),
-			...(typeof location.line === 'number' ? {line: location.line} : {}),
-		}));
+		details.locations = update.locations.slice(0, 64).map(location => {
+			const projectFile = resolveProjectLocation(
+				projectRoot,
+				location.path,
+				location.line,
+				locationOptions,
+			);
+			return {
+				path: bounded(location.path),
+				...(typeof location.line === 'number' ? {line: location.line} : {}),
+				...(projectFile ? {projectFile} : {}),
+			};
+		});
 	if (update.rawInput !== undefined)
 		details.input = displayValue(update.rawInput);
 	if (update.rawOutput !== undefined)
@@ -92,6 +108,8 @@ function ignoreUnsupported(_update: never): undefined {
 function mapUpdate(
 	update: SessionNotification['update'],
 	history: boolean,
+	projectRoot?: string,
+	locationOptions?: LocationResolverOptions,
 ): TurnEvent | undefined {
 	switch (update.sessionUpdate) {
 		case 'available_commands_update':
@@ -123,7 +141,7 @@ function mapUpdate(
 		}
 		case 'tool_call':
 		case 'tool_call_update': {
-			const details = toolDetails(update);
+			const details = toolDetails(update, projectRoot, locationOptions);
 			const delegation = delegationDisplay(update, history);
 			return {
 				type: 'tool',
@@ -148,6 +166,10 @@ function mapUpdate(
 			};
 		case 'plan_update': {
 			const {plan} = update;
+			const projectFile =
+				plan.type === 'file'
+					? resolveProjectPlanUri(projectRoot, plan.uri, locationOptions)
+					: undefined;
 			return {
 				type: 'plan',
 				id: plan.planId,
@@ -156,7 +178,11 @@ function mapUpdate(
 						? {kind: 'items', entries: planEntries(plan.entries)}
 						: plan.type === 'markdown'
 							? {kind: 'markdown', text: bounded(plan.content)}
-							: {kind: 'file', uri: bounded(plan.uri)},
+							: {
+									kind: 'file',
+									uri: bounded(plan.uri),
+									...(projectFile ? {projectFile} : {}),
+								},
 			};
 		}
 		case 'plan_removed':
@@ -294,10 +320,17 @@ export function toTurnEvent(
 	{
 		history = false,
 		onMalformed,
-	}: {history?: boolean; onMalformed?: MetadataWarning} = {},
+		projectRoot,
+		locationOptions,
+	}: {
+		history?: boolean;
+		onMalformed?: MetadataWarning;
+		projectRoot?: string;
+		locationOptions?: LocationResolverOptions;
+	} = {},
 ): TurnEvent | undefined {
 	const metadata = parseTurnMetadata(update._meta, onMalformed);
-	const event = mapUpdate(update, history);
+	const event = mapUpdate(update, history, projectRoot, locationOptions);
 	if (!metadata) return event;
 	return event ? {...event, metadata} : {type: 'metadata', metadata};
 }

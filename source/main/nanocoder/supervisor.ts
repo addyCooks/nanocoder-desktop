@@ -569,7 +569,9 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 					entry.lastActivityAt = this.clock.now();
 					if (entry.activeTurn?.sessionId === notification.sessionId)
 						entry.activeTurn.questions.observe(notification);
-					const event = toTurnEvent(notification.update);
+					const event = toTurnEvent(notification.update, {
+						projectRoot: entry.project.canonicalRoot,
+					});
 					if (event) this.turn(entry, notification.sessionId, event);
 				},
 				onTitleChanged: change => {

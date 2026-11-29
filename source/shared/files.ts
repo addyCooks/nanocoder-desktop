@@ -3,12 +3,30 @@ import type {ReviewMark} from '@/shared/review';
 
 export const FILES_CHANNELS = {
 	list: 'files:list',
+	search: 'files:search',
 	preview: 'files:preview',
 	openInEditor: 'files:open-in-editor',
 	reveal: 'files:reveal',
 	// Pushed from main to the renderer.
 	event: 'files:event',
 } as const;
+
+export type FileSearchTruncationReason =
+	| 'result-limit'
+	| 'directory-cap'
+	| 'entry-limit'
+	| 'depth-limit'
+	| 'time-limit';
+
+export interface FileSearchEntry {
+	path: string;
+	name: string;
+}
+
+export interface FileSearchResult {
+	entries: FileSearchEntry[];
+	reasons: FileSearchTruncationReason[];
+}
 
 export interface FileEntry {
 	name: string;
@@ -77,6 +95,7 @@ export type FilesEvent =
 
 export interface FilesRequests {
 	list: {projectId: string; path: string};
+	search: {projectId: string; query: string};
 	preview: {projectId: string; path: string};
 	openInEditor: {projectId: string; path: string; line?: number};
 	reveal: {projectId: string; path: string};
@@ -84,6 +103,7 @@ export interface FilesRequests {
 
 export interface FilesValues {
 	list: FileListing;
+	search: FileSearchResult;
 	preview: FilePreview;
 	openInEditor: {editor: 'system' | 'code' | 'cursor' | 'zed'};
 	reveal: null;

@@ -37,10 +37,18 @@ Each is one constant in `source/main/files/limits.ts` or `source/main/git/git-se
 | Diff size | 1 MiB | `too-large` with `open in editor` |
 | Diff rows addressable | 5,000 | Parsing still covers the bounded 1 MiB diff to count omitted rows. Only the capped model is selectable; the viewport, eight rows of overscan per side and at most two keyboard pins are mounted |
 | Attachments per message | 20 | The renderer ignores further ones and the prompt schema in `source/main/ipc/workspace.ts` refuses more |
+| File picker query length | 256 chars | Refused by `files:search` IPC validation |
+| File picker results | 200 | Marked incomplete with `result-limit` reason |
+| File picker directories visited | 5,000 | Walk stops; marked incomplete with `directory-cap` reason |
+| File picker entries visited | 50,000 | Walk stops; marked incomplete with `entry-limit` reason |
+| File picker depth | 32 | Deeper folders are skipped; marked incomplete with `depth-limit` reason |
+| File picker time | 2 seconds | Walk stops; marked incomplete with `time-limit` reason |
 
-## Browsing and preview
+## Browsing, search and navigation
 
-- A listing is one folder: folders first, then names compared with a fixed `en` collator that ignores case, so the order is the same on every platform.
+- A listing is one folder: folders first, then names compared with a fixed `en` collator that ignores case, so the order is the same on every platform. Collapsed folders whose contents changed while collapsed are marked stale and reloaded on re-expand so listings stay current.
+- Go to file (`Cmd/Ctrl+P` outside the terminal, or from the command palette) runs a bounded on-demand recursive walk in main (`files:search`) over regular files inside the canonical project root. It skips `.git`, `node_modules` (direct and via symlinks) and links resolving outside the root, deduplicates visited directories by canonical real path and enforces the depth cap against the canonical relative path. Linux binds `opendir` to an `O_NOFOLLOW | O_DIRECTORY` handle. On macOS and Windows, Node exposes path-based enumeration with no way to check the opened `Dir` handle. Main checks the directory path and identity before and after enumeration, then checks the canonical path and type of each candidate before returning or descending into it. Concurrent directory changes can still affect which results the walk finds. The picker shows an explicit notice whenever any limit truncates the search. No index is written to disk.
+- Main annotates recognised in-project tool call locations and `file://` plan links with canonical project-relative paths and optional 1-based line numbers (`DEC-52`). Activating an annotated file in the transcript opens the workbench: if the file has a current change in Review, Review opens on that file (and scrolls to the requested new-side line when present in the capped diff, with an explicit fallback notice otherwise); otherwise Files opens its preview and highlights and scrolls to the line. Plain text mentions and outside paths remain inert text.
 - Entries carry their state: normal, link inside, link outside, unreadable, ignored. On Windows a name the system cannot open (a device name such as `CON`, or a trailing dot or space) is listed as unreadable, and opening it says why. Git marks (`M`, `A`, `D`, `R`, `U`, `!`) are shown with words for assistive technology, and a folder shows `M` when something inside it changed.
 - Text is detected as UTF-8, UTF-8 with a byte order mark, or UTF-16 with a byte order mark. Anything else is reported as an unsupported encoding and left untouched on disk. Names that can reorder or hide text (control and bidirectional characters) are shown with visible escapes.
 - The tree is a WAI-ARIA tree: one row in the tab order, arrow keys move and expand, Enter opens, Shift+Enter attaches.

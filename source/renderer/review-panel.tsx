@@ -9,6 +9,7 @@ import {
 import {
 	type DiffRow,
 	diffKey,
+	diffRowForLine,
 	parseDiff,
 	selectLines,
 } from '@/renderer/diff-parse';
@@ -108,6 +109,7 @@ function findHighlights(
 
 function DiffView({
 	diff,
+	loading,
 	agent,
 	commentReason,
 	interaction,
@@ -115,8 +117,10 @@ function DiffView({
 	onComment,
 	onOpenEditor,
 	findRef,
+	targetLine,
 }: {
 	diff: Extract<ReviewDiff, {kind: 'text'}>;
+	loading: boolean;
 	agent: boolean;
 	commentReason: string | null;
 	interaction: ReviewInteraction;
@@ -124,6 +128,7 @@ function DiffView({
 	onComment(comment: CommentAttachment): void;
 	onOpenEditor(path: string, line?: number): void;
 	findRef: React.Ref<DiffFindHandle>;
+	targetLine?: {line: number; revision: number} | null;
 }): React.ReactElement {
 	const rows = React.useMemo(() => parseDiff(diff.diff), [diff.diff]);
 	const shown = React.useMemo(() => rows.slice(0, MAX_DIFF_ROWS), [rows]);
@@ -134,7 +139,11 @@ function DiffView({
 	const [window, setWindow] = React.useState(() =>
 		diffWindow(shown.length, 0, 0),
 	);
-	const [contentWidth, setContentWidth] = React.useState(0);
+	const [viewportHeight, setViewportHeight] = React.useState(0);
+	const [contentWidth, setContentWidth] = React.useState<{
+		fingerprint: string;
+		width: number;
+	}>({fingerprint: '', width: 0});
 	const nodes = React.useRef(new Map<number, HTMLElement>());
 	const pending = React.useRef<number | null>(null);
 	const findInput = React.useRef<HTMLInputElement | null>(null);
@@ -179,7 +188,12 @@ function DiffView({
 	React.useLayoutEffect(() => {
 		const element = scroller.current;
 		if (!element) return;
-		const measure = () => updateWindow(element.scrollTop, element.clientHeight);
+		const measure = () => {
+			setViewportHeight(current =>
+				current === element.clientHeight ? current : element.clientHeight,
+			);
+			updateWindow(element.scrollTop, element.clientHeight);
+		};
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(element);
@@ -193,7 +207,14 @@ function DiffView({
 			if (disposed) return;
 			const style = getComputedStyle(element);
 			const context = document.createElement('canvas').getContext('2d');
-			if (!context) return;
+			if (!context) {
+				setContentWidth(current =>
+					current.fingerprint === fingerprint && current.width === 0
+						? current
+						: {fingerprint, width: 0},
+				);
+				return;
+			}
 			context.font = `${style.fontSize} ${style.fontFamily}`;
 			const gutter = context.measureText('0'.repeat(12)).width + 36;
 			let width = 0;
@@ -202,21 +223,31 @@ function DiffView({
 					width,
 					context.measureText(row.text.replace(/\t/gu, '        ')).width,
 				);
-			setContentWidth(Math.ceil(width + gutter));
+			const nextWidth = Math.ceil(width + gutter);
+			setContentWidth(current =>
+				current.fingerprint === fingerprint && current.width === nextWidth
+					? current
+					: {fingerprint, width: nextWidth},
+			);
 		};
 		measure();
 		void document.fonts.ready.then(measure);
 		return () => {
 			disposed = true;
 		};
-	}, [shown]);
+	}, [shown, fingerprint]);
 	const activeCursor =
 		cursor && interaction.cursorFingerprint === fingerprint ? cursor : null;
-	const [focusedIndex, setFocusedIndex] = React.useState<number | null>(null);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: row coordinates belong to this exact diff
-	React.useEffect(() => {
-		setFocusedIndex(null);
-	}, [fingerprint]);
+	const [focused, setFocused] = React.useState<{
+		fingerprint: string;
+		index: number | null;
+	}>({fingerprint, index: null});
+	const focusedIndex =
+		focused.fingerprint === fingerprint ? focused.index : null;
+	const setFocusedIndex = React.useCallback(
+		(index: number | null) => setFocused({fingerprint, index}),
+		[fingerprint],
+	);
 	React.useLayoutEffect(() => {
 		if (pending.current === null) return;
 		nodes.current.get(pending.current)?.focus();
@@ -262,6 +293,11 @@ function DiffView({
 		pending.current = index;
 		scrollToRow(index);
 	};
+	const targetRow =
+		targetLine && !loading ? diffRowForLine(shown, targetLine.line) : -1;
+	const missingTargetLine =
+		targetLine && !loading && targetRow < 0 ? targetLine.line : null;
+	const navigatedRevision = React.useRef<number | null>(null);
 	const showFind = React.useCallback(
 		(opener: HTMLElement | null) => {
 			if (!find.open) {
@@ -344,6 +380,41 @@ function DiffView({
 			element.scrollLeft = Math.max(0, element.scrollLeft + delta);
 		}
 	}, [activeMatch, window.start, window.end]);
+	// Runs after Find scrolling and width measurement so an explicit transcript
+	// jump is not overridden by an open Find match or clipped by a new scrollbar.
+	React.useLayoutEffect(() => {
+		if (
+			!targetLine ||
+			loading ||
+			targetLine.revision === navigatedRevision.current
+		)
+			return;
+		if (targetRow < 0) {
+			navigatedRevision.current = targetLine.revision;
+			return;
+		}
+		const element = scroller.current;
+		if (
+			!element ||
+			viewportHeight <= 0 ||
+			element.clientHeight <= 0 ||
+			contentWidth.fingerprint !== fingerprint
+		)
+			return;
+		navigatedRevision.current = targetLine.revision;
+		pendingHorizontalReveal.current = null;
+		setFocusedIndex(targetRow);
+		scrollToRow(targetRow);
+	}, [
+		targetLine,
+		loading,
+		targetRow,
+		viewportHeight,
+		contentWidth.fingerprint,
+		fingerprint,
+		scrollToRow,
+		setFocusedIndex,
+	]);
 	const orderedMounted = mountedDiffRows(
 		window,
 		activeCursor?.cursor,
@@ -384,12 +455,19 @@ function DiffView({
 					find
 				</Button>
 				<Button
-					onClick={() => onOpenEditor(diff.path, selection?.startLine)}
+					onClick={() =>
+						onOpenEditor(diff.path, selection?.startLine ?? targetLine?.line)
+					}
 					title="open this file in your editor"
 				>
 					open in editor
 				</Button>
 			</header>
+			{missingTargetLine !== null && (
+				<p className="files-hint" role="status">
+					line {missingTargetLine} is outside the displayed diff.
+				</p>
+			)}
 			<p className="files-hint">
 				{keyHint(
 					'↑↓ move · ⇧↑↓ extend · click and shift-click select · esc clears',
@@ -438,7 +516,10 @@ function DiffView({
 			>
 				<div
 					className="diff-spacer"
-					style={{height: window.totalHeight, minWidth: contentWidth}}
+					style={{
+						height: shown.length * DIFF_ROW_HEIGHT,
+						minWidth: contentWidth.width,
+					}}
 				>
 					{orderedMounted.map(index => {
 						const row = shown[index];
@@ -844,6 +925,7 @@ export function ReviewPanel({
 							key={interactionKey(interactionIdentity)}
 							findRef={diffFind}
 							diff={state.diff.value}
+							loading={state.diff.status === 'loading'}
 							agent={agentView}
 							commentReason={commentReason}
 							interaction={interactionFor(
@@ -854,14 +936,25 @@ export function ReviewPanel({
 							onInteraction={next => onInteraction(interactionIdentity, next)}
 							onComment={onComment}
 							onOpenEditor={onOpenEditor}
+							targetLine={state.targetLine}
 						/>
 					)}
 					{state.diff?.value && state.diff.value.kind !== 'text' && (
 						<div className="preview-metadata" role="status">
 							<p>{state.diff.value.reason}</p>
+							{state.diff.status === 'ready' && state.targetLine && (
+								<p className="files-hint">
+									line {state.targetLine.line} is outside the displayed diff.
+								</p>
+							)}
 							{state.diff.value.kind === 'too-large' && (
 								<Button
-									onClick={() => onOpenEditor(state.diff?.value?.path ?? '')}
+									onClick={() =>
+										onOpenEditor(
+											state.diff?.value?.path ?? '',
+											state.targetLine?.line,
+										)
+									}
 								>
 									open in editor
 								</Button>
