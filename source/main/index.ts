@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {app, BrowserWindow, dialog, net, protocol, session} from 'electron';
+import {resolveAppIconPath, setDevelopmentDockIcon} from '@/main/app-icon';
 import {isBrowserSession} from '@/main/browser/electron-view';
 import {createExitGuard} from '@/main/exit-guard';
 import {createExitPrompt} from '@/main/exit-prompt';
@@ -34,6 +35,11 @@ const smokeResult = process.argv
 	.find(arg => arg.startsWith('--smoke-result='))
 	?.slice('--smoke-result='.length);
 const hiddenWindows = hiddenTestWindows(app.isPackaged, process.argv);
+const appIconPath = resolveAppIconPath({
+	isPackaged: app.isPackaged,
+	resourcesPath: process.resourcesPath,
+	mainDirectory: import.meta.dirname,
+});
 const rendererRoot = path.join(import.meta.dirname, '../renderer');
 const preloadPath = path.join(import.meta.dirname, '../preload/index.cjs');
 const allowedOrigins = devServerUrl
@@ -179,6 +185,9 @@ function createWindow(): void {
 		// Below about 560px the header actions leave the window.
 		minWidth: 640,
 		show: false,
+		...(process.platform === 'linux' || process.platform === 'win32'
+			? {icon: appIconPath}
+			: {}),
 		webPreferences: {
 			preload: preloadPath,
 			sandbox: true,
@@ -219,6 +228,12 @@ void app
 	.whenReady()
 	.then(async () => {
 		if (!primaryInstance || windowRequests.stopped) return;
+		setDevelopmentDockIcon(
+			app.dock,
+			appIconPath,
+			app.isPackaged,
+			hiddenWindows,
+		);
 		const store = await desktopStoreFactory.open({
 			databasePath: path.join(app.getPath('userData'), 'desktop.sqlite'),
 			driver: createNodeSqliteDriver(),

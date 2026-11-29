@@ -24,6 +24,8 @@ electronFuses:
   loadBrowserProcessSpecificV8Snapshot: false
   grantFileProtocolExtraPrivileges: false
 extraResources:
+  - from: build/icon.png
+    to: app-icon.png
   # Beside the app where a user can open it, as well as inside the archive (REL-06).
   - from: THIRD-PARTY-NOTICES.txt
     to: THIRD-PARTY-NOTICES.txt
@@ -38,15 +40,18 @@ asarUnpack:
 npmRebuild: true
 buildDependenciesFromSource: true
 mac:
+  icon: build/icon.icns
   category: public.app-category.developer-tools
   # electron-updater needs the .zip.
   target:
     - dmg
     - zip
 win:
+  icon: build/icon.ico
   target:
     - nsis
 linux:
+  icon: build/icons
   category: Development
   executableName: nanocoder-desktop
   syncDesktopName: true

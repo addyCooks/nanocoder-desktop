@@ -163,6 +163,7 @@ Details are in [`planning/architecture.md`](planning/architecture.md); the secur
 | `scripts/node-sidecar.json` | The pinned Node sidecar: exact version and SHA-256 per platform (`DEC-38`) |
 | `scripts/fetch-node-sidecar.mjs`, `scripts/measure-runtime.mjs` | Download and verify the sidecar; measure both runtimes (phase G.6) |
 | `electron.vite.config.ts`, `electron-builder.yml` | Build and packaging |
+| `build/icon.png`, `build/icon.icns`, `build/icon.ico`, `build/icons/` | The 1024px app icon and its macOS, Windows and Linux packaging variants. Linux and Windows windows use the source PNG, copied to `resources/app-icon.png` in packaged builds. The development Dock icon follows the hidden-launch guard. |
 | `.github/workflows/desktop-checks.yml` | Local CI jobs beside the shared `pr-checks` |
 
 ## Development Commands
