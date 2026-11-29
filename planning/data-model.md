@@ -3,7 +3,7 @@
 What the desktop stores in SQLite, how it migrates, and what it never stores.
 
 - Status: Draft
-- Last updated: 2026-11-24
+- Last updated: 2026-11-29
 - Drafted by: @akramcodez
 
 ## Principle
@@ -116,6 +116,8 @@ Phase 1.1 implements this in [`source/main/store/`](../source/main/store/), behi
 - `004-thread-execution-identities.ts` adds the three structural identity tables above. Thread/project removal cascades them. It does not change migrations 001 to 003 or store conversation content.
 - `005-browser-profiles.ts` rebuilds the `setting` table with the two browser profile keys added to its allowed list and copies every existing row across.
 - `006-browser-agent-settings.ts` rebuilds the `setting` table the same way to allow `nanocoderBrowserEnabled`, the phase 3.10 switch for Nanocoder's own browser tool, and `browserAllowedSites`, the main-only list of at most 200 web origins the user always allows the agent to use (`DEC-50`). A database without them reads the switch as off and the list as empty (`DEC-48`).
+- `007-session-retention.ts` adds the main-only pinned marker on `thread` and the `nanocoder_retention` table holding the limits Nanocoder reports (`CHAT-23`, `DEC-45`).
+- `008-workspace-settings.ts` (issue #71) rebuilds the `setting` table with `browserDefaultUrl` (defaults to `null`, requires a trimmed `http://` or `https://` web address of at most 2,048 characters with no control characters or embedded credentials, passing `checkPage(..., {publicSites: true})`) and `terminalAutoStart` (boolean, defaults to `false`). Existing rows are preserved.
 - An existing database gets an online SQLite backup before the first pending migration, including committed WAL changes. Backups are named `desktop.sqlite.backup-<uuid>`. A backup failure stops the upgrade. `STORE_TOO_NEW` refuses a newer version without replacing or upgrading it.
 - Startup checks schema compatibility before `PRAGMA integrity_check`, in one read transaction. An identifiable newer marker or ledger is always refused, even when integrity fails. Recoverable corruption or an invalid supported migration record closes the connection, then moves the database into `desktop.sqlite.corrupt-<uuid>/` and starts fresh. Closing SQLite can checkpoint committed WAL data into the database and remove WAL/SHM files; quarantine preserves committed data, not a byte-for-byte forensic snapshot. Files still present after close are moved too. Quarantines and backups are not automatically deleted. After a quarantine the store reports the folder, `getAppInfo` carries it as `recoveredDatabase`, and the welcome page tells the user that the saved data was set aside and where, and that the threads can be imported again from the project's saved sessions (`ACP-18`). A later start with a healthy database shows no notice.
 - The database directory is canonicalised. Existing database and sidecar symlinks, hard links and non-files are refused. New database and backup files are created with owner-only permissions where the platform supports them.

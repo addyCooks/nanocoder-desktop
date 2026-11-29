@@ -28,6 +28,7 @@ import {
 import {createNodeSqliteDriver} from '@/main/store/node-sqlite';
 import {repositories} from '@/main/store/repositories';
 import type {ThreadHistoryPatch} from '@/main/store/thread-execution-identities';
+import {settingsPatch} from '@/main/store/validation';
 import {
 	createThreadHistoryObserver,
 	type ReplayObservation,
@@ -550,18 +551,18 @@ test('title metadata refuses cross-project targets and non-allowlisted fields (C
 	t.false(store.threads.getTitleManuallySet(owner.id, saved.id));
 });
 
-test('CHAT-08 current schema independently pins version seven, migration ids and the exact metadata tables', async t => {
+test('CHAT-08 current schema independently pins version eight, migration ids and the exact metadata tables', async t => {
 	const f = fixture(t);
 	(await f.open()).close();
 	const db = f.driver.open(f.filename);
 	t.teardown(() => db.close());
-	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 7);
+	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 8);
 	t.deepEqual(
 		db
 			.prepare('SELECT version FROM schema_migration ORDER BY version')
 			.all()
 			.map(row => row.version),
-		[1, 2, 3, 4, 5, 6, 7],
+		[1, 2, 3, 4, 5, 6, 7, 8],
 	);
 	t.deepEqual(
 		db
@@ -851,6 +852,8 @@ test('settings and bounded UI state persist across close and reopen', async t =>
 		browserAssignments: {},
 		nanocoderBrowserEnabled: false,
 		browserAllowedSites: [],
+		browserDefaultUrl: null,
+		terminalAutoStart: false,
 	});
 	const settings = store.updateSettings({
 		publicBrowsingEnabled: true,
@@ -1660,6 +1663,167 @@ test('DEC-50 the always-allowed sites are a bounded list of distinct web origins
 		'https://docs.example.com',
 		'http://intranet.test:8080',
 	]);
+});
+
+test('issue 71 a version seven database keeps its settings when the setting table learns the workspace keys, which start empty and off', async t => {
+	const f = fixture(t);
+	const database = f.driver.open(f.filename);
+	try {
+		for (const migration of migrations.slice(0, 7))
+			transaction(database, () => {
+				database.exec(migration.sql);
+				database
+					.prepare('INSERT INTO schema_migration VALUES (?, ?)')
+					.run(migration.version, '2026-11-20T12:00:00.000Z');
+				database.exec(`PRAGMA user_version = ${migration.version}`);
+			});
+		const insert = database.prepare('INSERT INTO setting VALUES (?, ?)');
+		insert.run('theme', '"light"');
+		insert.run('publicBrowsingEnabled', 'true');
+		insert.run('nanocoderBrowserEnabled', 'true');
+		insert.run('browserAllowedSites', '["https://docs.example.com"]');
+		t.throws(() => insert.run('browserDefaultUrl', 'null'));
+		t.throws(() => insert.run('terminalAutoStart', 'false'));
+	} finally {
+		database.close();
+	}
+	const store = await f.open();
+	t.like(store.getSettings(), {
+		theme: 'light',
+		publicBrowsingEnabled: true,
+		nanocoderBrowserEnabled: true,
+		browserAllowedSites: ['https://docs.example.com'],
+		browserDefaultUrl: null,
+		terminalAutoStart: false,
+	});
+	t.like(
+		store.updateSettings({
+			browserDefaultUrl: 'http://localhost:3000/',
+			terminalAutoStart: true,
+		}),
+		{browserDefaultUrl: 'http://localhost:3000/', terminalAutoStart: true},
+	);
+	store.close();
+	t.true(readdirSync(f.root).some(name => name.includes('.backup')));
+	const database8 = f.driver.open(f.filename);
+	t.teardown(() => database8.close());
+	t.is(schemaVersion(database8), 8);
+	t.throws(() =>
+		database8.prepare('INSERT INTO setting VALUES (?, ?)').run('apiKey', '""'),
+	);
+});
+
+test('issue 71 the browser default address and terminal auto start persist across reopen and can be cleared', async t => {
+	const f = fixture(t);
+	let store = await f.open();
+	for (const url of [
+		'http://localhost:3000/',
+		'http://127.0.0.1:5173/app?tab=1#top',
+		'http://[::1]:8080/',
+		'https://docs.example.com/guide',
+		`http://localhost:3000/${'a'.repeat(2_048 - 22)}`,
+	]) {
+		t.is(store.updateSettings({browserDefaultUrl: url}).browserDefaultUrl, url);
+		store.close();
+		store = await f.open();
+		t.is(store.getSettings().browserDefaultUrl, url);
+	}
+	// A saved public address stays readable after public sites are turned off.
+	store.updateSettings({browserDefaultUrl: 'https://docs.example.com/guide'});
+	t.is(
+		store.updateSettings({publicBrowsingEnabled: false}).browserDefaultUrl,
+		'https://docs.example.com/guide',
+	);
+	t.is(store.updateSettings({browserDefaultUrl: null}).browserDefaultUrl, null);
+	t.true(store.updateSettings({terminalAutoStart: true}).terminalAutoStart);
+	store.close();
+	store = await f.open();
+	t.like(store.getSettings(), {
+		browserDefaultUrl: null,
+		terminalAutoStart: true,
+	});
+	t.false(store.updateSettings({terminalAutoStart: false}).terminalAutoStart);
+	store.close();
+	t.false((await f.open()).getSettings().terminalAutoStart);
+});
+
+test('issue 71 the browser default address is only null or a web address without credentials or control characters, and auto start only a boolean (SEC-10)', async t => {
+	const f = fixture(t);
+	const store = await f.open();
+	store.updateSettings({browserDefaultUrl: 'http://localhost:3000/'});
+	const before = store.getSettings();
+	for (const browserDefaultUrl of [
+		'file:///etc/passwd',
+		'javascript:alert(1)',
+		'data:text/html,x',
+		'ftp://example.com',
+		'chrome://settings',
+		'about:blank',
+		'app://index.html',
+		'http://user:pass@localhost:3000',
+		'https://user@example.com/',
+		'http://localhost:3000/\n',
+		'\u0000http://localhost:3000/',
+		'http://localhost:3000/\u007f',
+		'localhost:3000',
+		'not a url',
+		'',
+		`http://localhost:3000/${'a'.repeat(2_048 - 21)}`,
+		3000,
+		true,
+		undefined,
+		['http://localhost:3000/'],
+		{url: 'http://localhost:3000/'},
+	])
+		t.throws(
+			() => store.updateSettings({browserDefaultUrl} as never),
+			{code: 'VALIDATION'},
+			String(JSON.stringify(browserDefaultUrl)).slice(0, 60),
+		);
+	for (const terminalAutoStart of ['yes', 'true', 1, 0, null, undefined, {}])
+		t.throws(() => store.updateSettings({terminalAutoStart} as never), {
+			code: 'VALIDATION',
+		});
+	for (const key of ['browserDefaultURL', 'terminalAutoStartCommand', 'shell'])
+		t.throws(() => store.updateSettings({[key]: 'x'} as never), {
+			code: 'VALIDATION',
+		});
+	t.deepEqual(store.getSettings(), before);
+	store.close();
+	t.deepEqual((await f.open()).getSettings(), before);
+});
+
+test('issue 71 the renderer settings patch takes the workspace keys and still refuses every main-only key', t => {
+	t.true(
+		settingsPatch.safeParse({
+			browserDefaultUrl: 'http://localhost:3000/',
+			terminalAutoStart: true,
+		}).success,
+	);
+	t.true(settingsPatch.safeParse({browserDefaultUrl: null}).success);
+	for (const patch of [
+		{browserProfiles: []},
+		{browserAssignments: {}},
+		{browserAllowedSites: ['https://docs.example.com']},
+		{nanocoderOverridePath: null},
+		{nanocoderOverridePath: '/untrusted/cli.js'},
+		{browserDefaultUrl: 'file:///etc/passwd'},
+		{terminalAutoStart: 'yes'},
+		{unknownKey: true},
+	])
+		t.false(settingsPatch.safeParse(patch).success, JSON.stringify(patch));
+});
+
+test('issue 71 a stored default address that is not a web address is refused on read, never returned', async t => {
+	const f = fixture(t);
+	(await f.open()).close();
+	const database = f.driver.open(f.filename);
+	database
+		.prepare('INSERT INTO setting VALUES (?, ?)')
+		.run('browserDefaultUrl', '"file:///etc/passwd"');
+	database.close();
+	const store = await f.open();
+	t.throws(() => store.getSettings(), {code: 'VALIDATION'});
 });
 
 test('CHAT-23 a thread records whether its session is pinned, and only active threads with an unpinned saved session are listed for the retention warning', async t => {

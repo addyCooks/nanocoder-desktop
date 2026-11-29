@@ -43,6 +43,14 @@ const sameBounds = (
 		left.width === right.width &&
 		left.height === right.height);
 
+type BrowserSettingsPatch = Partial<
+	Pick<DesktopSettings, 'publicBrowsingEnabled' | 'nanocoderBrowserEnabled'>
+>;
+
+export type BrowserSettingsWriter = (
+	patch: BrowserSettingsPatch,
+) => Promise<IpcResult<DesktopSettings>>;
+
 export class BrowserController {
 	private state: BrowserState = {
 		projectId: null,
@@ -63,10 +71,29 @@ export class BrowserController {
 	constructor(
 		private readonly bridge: BrowserBridge,
 		private readonly changed: (state: BrowserState) => void,
+		private readonly saveExternalSettings?: BrowserSettingsWriter,
 	) {
 		this.unsubscribe = bridge.browser.onEvent(event => {
 			if (event.type !== 'snapshot') return;
 			this.apply(event.snapshot);
+		});
+	}
+
+	syncSettings(
+		settings: Pick<
+			DesktopSettings,
+			'publicBrowsingEnabled' | 'nanocoderBrowserEnabled'
+		>,
+	): void {
+		if (this.disposed) return;
+		if (
+			this.state.publicSites === settings.publicBrowsingEnabled &&
+			this.state.nanocoderBrowser === settings.nanocoderBrowserEnabled
+		)
+			return;
+		this.update({
+			publicSites: settings.publicBrowsingEnabled,
+			nanocoderBrowser: settings.nanocoderBrowserEnabled,
 		});
 	}
 
@@ -89,7 +116,9 @@ export class BrowserController {
 		try {
 			const [snapshot, settings, profiles] = await Promise.all([
 				this.bridge.browser.get({projectId}),
-				this.bridge.getSettings({}).catch(() => undefined),
+				this.saveExternalSettings
+					? Promise.resolve(undefined)
+					: this.bridge.getSettings({}).catch(() => undefined),
 				this.bridge.browser.profiles({projectId}).catch(() => undefined),
 			]);
 			if (!this.current(epoch)) return;
@@ -224,21 +253,24 @@ export class BrowserController {
 		return this.saveSetting({nanocoderBrowserEnabled: enabled});
 	}
 
-	private async saveSetting(
-		patch: Parameters<BrowserBridge['updateSettings']>[0]['patch'],
-	): Promise<boolean> {
+	private async saveSetting(patch: BrowserSettingsPatch): Promise<boolean> {
 		if (this.disposed) return false;
 		try {
-			const result = await this.bridge.updateSettings({patch});
+			const result = this.saveExternalSettings
+				? await this.saveExternalSettings(patch)
+				: await this.bridge.updateSettings({patch});
 			if (this.disposed) return false;
 			if (!result.ok) {
 				this.update({error: result.error.message});
 				return false;
 			}
-			this.update({
-				publicSites: result.value.publicBrowsingEnabled,
-				nanocoderBrowser: result.value.nanocoderBrowserEnabled,
-			});
+			// When settings live in a shared controller, syncSettings carries the
+			// authoritative state so a delayed reply cannot roll back a newer write.
+			if (!this.saveExternalSettings)
+				this.update({
+					publicSites: result.value.publicBrowsingEnabled,
+					nanocoderBrowser: result.value.nanocoderBrowserEnabled,
+				});
 			return true;
 		} catch {
 			if (!this.disposed)

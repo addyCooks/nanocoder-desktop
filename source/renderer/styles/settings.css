@@ -1,0 +1,291 @@
+/* The shared dialog is palette width; settings needs room for its section rail. */
+.overlay-dialog:has(.dialog-shell--settings) {
+	width: min(820px, calc(100vw - 48px));
+}
+
+.dialog-shell--settings {
+	max-height: calc(100dvh - 48px);
+}
+
+.dialog-shell--settings .dialog-body {
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.settings-layout {
+	display: grid;
+	grid-template-columns: 168px minmax(0, 1fr);
+	gap: var(--spacing-xxl);
+	width: 100%;
+	min-width: 0;
+	min-height: 0;
+}
+
+.settings-nav {
+	display: flex;
+	flex-direction: column;
+	gap: var(--spacing-xxs);
+	min-width: 0;
+	padding-right: var(--spacing-xl);
+	border-right: 1px solid var(--colors-stroke-soft);
+}
+
+.settings-tab {
+	box-sizing: border-box;
+	width: 100%;
+	padding: var(--spacing-sm) var(--spacing-lg);
+	border: 1px solid transparent;
+	border-radius: var(--rounded-md);
+	background: transparent;
+	color: var(--colors-on-surface-muted);
+	font: inherit;
+	font-size: var(--typography-tab-font-size);
+	font-weight: 400;
+	line-height: var(--typography-tab-line-height);
+	text-align: left;
+	cursor: pointer;
+}
+
+.settings-tab:hover {
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface);
+}
+
+.settings-tab[aria-selected="true"] {
+	background: var(--colors-primary-soft);
+	color: var(--colors-on-surface);
+}
+
+.settings-tab:focus-visible,
+.settings-option:focus-visible,
+.settings-body:focus-visible,
+.settings-input:focus-visible,
+.settings-check input:focus-visible {
+	outline: 2px solid var(--colors-primary);
+	outline-offset: 1px;
+}
+
+.settings-body {
+	box-sizing: border-box;
+	min-width: 0;
+	height: min(480px, calc(100dvh - 48px - 67px - 62px - 20px));
+	padding: var(--spacing-xxs) var(--spacing-md) var(--spacing-xxs)
+		var(--spacing-xxs);
+	overflow-x: hidden;
+	overflow-y: auto;
+	scroll-behavior: smooth;
+	color: var(--colors-on-surface);
+	font-size: var(--typography-body-sm-font-size);
+	line-height: var(--typography-body-sm-line-height);
+	overflow-wrap: anywhere;
+}
+
+.settings-body > * + * {
+	margin-top: var(--spacing-xl);
+}
+
+.settings-body h3,
+.settings-group h4 {
+	margin-bottom: 0;
+	font-weight: 400;
+}
+
+.settings-body h3 {
+	margin-top: 0;
+	color: var(--colors-on-surface);
+	font-size: var(--typography-body-md-font-size);
+	line-height: 1.6;
+}
+
+.settings-group {
+	display: grid;
+	gap: var(--spacing-md);
+	padding-top: var(--spacing-xl);
+	border-top: 1px solid var(--colors-stroke-soft);
+}
+
+.settings-group h4 {
+	margin-top: 0;
+	color: var(--colors-on-surface-muted);
+	font-size: var(--typography-label-inline-font-size);
+	letter-spacing: var(--typography-label-inline-letter-spacing);
+	line-height: var(--typography-label-inline-line-height);
+}
+
+.settings-note,
+.settings-callout,
+.settings-alert {
+	margin-bottom: 0;
+	font-size: var(--typography-body-sm-font-size);
+	line-height: var(--typography-body-sm-line-height);
+}
+
+.settings-group > .settings-note,
+.settings-group > .settings-callout,
+.settings-group > .settings-alert {
+	margin-top: 0;
+}
+
+.settings-note {
+	color: var(--colors-on-surface-muted);
+}
+
+.settings-callout,
+.settings-alert {
+	padding: var(--spacing-md) var(--spacing-lg);
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface);
+	color: var(--colors-on-surface);
+}
+
+.settings-alert {
+	border-color: var(--colors-error);
+}
+
+.settings-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--spacing-sm) var(--spacing-md);
+	min-width: 0;
+	margin-bottom: 0;
+}
+
+.settings-input {
+	box-sizing: border-box;
+	flex: 1 1 200px;
+	min-width: 0;
+	min-height: 32px;
+	padding: var(--spacing-xs) var(--spacing-lg);
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface);
+	color: var(--colors-on-surface);
+	font: inherit;
+}
+
+.settings-input::placeholder {
+	color: var(--colors-on-surface-muted);
+	opacity: 1;
+}
+
+.settings-input[aria-invalid="true"] {
+	border-color: var(--colors-error);
+}
+
+.settings-check {
+	display: flex;
+	align-items: baseline;
+	gap: var(--spacing-md);
+	margin-bottom: 0;
+	color: var(--colors-on-surface);
+	cursor: pointer;
+}
+
+.settings-check input {
+	flex: none;
+	margin: 0;
+	accent-color: var(--colors-primary);
+}
+
+.settings-options {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing-md);
+}
+
+.settings-option {
+	min-height: 32px;
+	padding: var(--spacing-xs) var(--spacing-xl);
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface-muted);
+	font: inherit;
+	font-size: var(--typography-meta-font-size);
+	font-weight: 400;
+	cursor: pointer;
+}
+
+.settings-option:hover {
+	color: var(--colors-on-surface);
+}
+
+.settings-option[aria-checked="true"] {
+	border-color: var(--colors-primary);
+	background: var(--colors-primary-soft);
+	color: var(--colors-on-surface);
+}
+
+.settings-list {
+	display: grid;
+	gap: var(--spacing-sm);
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	color: var(--colors-on-surface);
+}
+
+.settings-list .settings-row {
+	justify-content: space-between;
+}
+
+.settings-value {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.settings-facts {
+	display: grid;
+	margin-bottom: 0;
+}
+
+.settings-facts > div {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: var(--spacing-xs) var(--spacing-xl);
+	padding: var(--spacing-md) 0;
+}
+
+.settings-facts > div + div {
+	border-top: 1px solid var(--colors-stroke-soft);
+}
+
+.settings-facts dt {
+	color: var(--colors-on-surface-muted);
+}
+
+.settings-facts dd {
+	margin: 0;
+	color: var(--colors-on-surface);
+}
+
+@media (max-width: 640px) {
+	.settings-layout {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
+		gap: var(--spacing-lg);
+	}
+
+	.settings-nav {
+		flex-direction: row;
+		flex-wrap: wrap;
+		padding-right: 0;
+		padding-bottom: var(--spacing-lg);
+		border-right: 0;
+		border-bottom: 1px solid var(--colors-stroke-soft);
+	}
+
+	.settings-tab {
+		width: auto;
+	}
+
+	.settings-body {
+		height: min(420px, calc(100dvh - 48px - 67px - 62px - 20px - 96px));
+		min-height: 120px;
+	}
+}

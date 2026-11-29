@@ -1,24 +1,62 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {
 	BrowserController,
+	type BrowserSettingsWriter,
 	type BrowserState,
 } from '@/renderer/browser-controller';
 import type {BrowserBounds, BrowserNavigation} from '@/shared/browser';
+import type {DesktopSettings} from '@/shared/ipc';
 
-export function useBrowser(projectId: string | null) {
+interface UseBrowserOptions {
+	settings?: Pick<
+		DesktopSettings,
+		'publicBrowsingEnabled' | 'nanocoderBrowserEnabled'
+	>;
+	updateSettings?: BrowserSettingsWriter;
+}
+
+export function useBrowser(
+	projectId: string | null,
+	options?: UseBrowserOptions,
+) {
 	const [state, setState] = useState<BrowserState | null>(null);
 	const controller = useRef<BrowserController | null>(null);
+	const updateSettings = useRef(options?.updateSettings);
+	updateSettings.current = options?.updateSettings;
+	const managedSettings = Boolean(options?.updateSettings);
 	useEffect(() => {
-		const model = new BrowserController(window.desktop, setState);
+		const model = new BrowserController(
+			window.desktop,
+			setState,
+			managedSettings
+				? patch =>
+						updateSettings.current
+							? updateSettings.current(patch)
+							: window.desktop.updateSettings({patch})
+				: undefined,
+		);
 		controller.current = model;
 		return () => {
 			model.dispose();
 			if (controller.current === model) controller.current = null;
 		};
-	}, []);
+	}, [managedSettings]);
 	useEffect(() => {
 		void controller.current?.select(projectId);
 	}, [projectId]);
+	const publicBrowsingEnabled = options?.settings?.publicBrowsingEnabled;
+	const nanocoderBrowserEnabled = options?.settings?.nanocoderBrowserEnabled;
+	useEffect(() => {
+		if (
+			publicBrowsingEnabled === undefined ||
+			nanocoderBrowserEnabled === undefined
+		)
+			return;
+		controller.current?.syncSettings({
+			publicBrowsingEnabled,
+			nanocoderBrowserEnabled,
+		});
+	}, [publicBrowsingEnabled, nanocoderBrowserEnabled]);
 	const current = state?.projectId === projectId ? state : null;
 	return {
 		snapshot: current?.snapshot ?? null,
@@ -53,12 +91,10 @@ export function useBrowser(projectId: string | null) {
 		},
 		createProfile: (name: string) =>
 			controller.current?.createProfile(name) ?? Promise.resolve(false),
-		deleteProfile: (id: string) => {
-			void controller.current?.deleteProfile(id);
-		},
-		clearData: (profile: string) => {
-			void controller.current?.clearData(profile);
-		},
+		deleteProfile: (id: string) =>
+			controller.current?.deleteProfile(id) ?? Promise.resolve(false),
+		clearData: (profile: string) =>
+			controller.current?.clearData(profile) ?? Promise.resolve(false),
 		openExternal: () => {
 			void controller.current?.openExternal();
 		},

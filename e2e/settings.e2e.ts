@@ -1,0 +1,510 @@
+import {
+	copyFileSync,
+	mkdirSync,
+	mkdtempSync,
+	realpathSync,
+	rmSync,
+	writeFileSync,
+} from 'node:fs';
+import {createServer, type Server} from 'node:http';
+import type {AddressInfo} from 'node:net';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {
+	type ElectronApplication,
+	expect,
+	type Page,
+	test,
+} from '@playwright/test';
+import type {DesktopApi} from '@/shared/desktop-api';
+import {electron} from './qa/electron';
+import {qaEnvironment} from './qa/environment';
+import {visibleTextContrast} from './qa/ui-contrast';
+
+const PUBLIC_HOST = 'settings-public.test';
+const paletteKey = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
+
+let work: string;
+let app: ElectronApplication;
+let page: Page;
+let server: Server;
+let port: number;
+let localUrl: string;
+let publicUrl: string;
+
+async function openSettingsFromFooter() {
+	const trigger = page.getByRole('button', {name: 'settings', exact: true});
+	await trigger.focus();
+	await trigger.click();
+	const dialog = page.getByRole('dialog', {name: 'settings', exact: true});
+	await expect(dialog).toBeVisible();
+	return {trigger, dialog};
+}
+
+let projectId = '';
+let serverHits = 0;
+
+test.beforeAll(async () => {
+	server = createServer((_request, response) => {
+		serverHits += 1;
+		response.writeHead(200, {'Content-Type': 'text/html'});
+		response.end('<!doctype html><title>Settings preview</title><p>ok</p>');
+	});
+	await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+	port = (server.address() as AddressInfo).port;
+	localUrl = `http://127.0.0.1:${port}/`;
+	publicUrl = `http://${PUBLIC_HOST}:${port}/`;
+
+	work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'nd-settings-')));
+	mkdirSync(path.join(work, 'project'));
+	mkdirSync(path.join(work, 'nanocoder/dist'), {recursive: true});
+	writeFileSync(
+		path.join(work, 'nanocoder/package.json'),
+		JSON.stringify({
+			name: '@nanocollective/nanocoder',
+			version: '9.9.9',
+			type: 'module',
+			bin: {nanocoder: 'dist/cli.js'},
+		}),
+	);
+	copyFileSync(
+		path.resolve(
+			import.meta.dirname,
+			'../source/main/nanocoder/fixtures/fake-nanocoder.mjs',
+		),
+		path.join(work, 'nanocoder/dist/cli.js'),
+	);
+	app = await electron.launch({
+		args: [
+			'.',
+			`--user-data-dir=${path.join(work, 'profile')}`,
+			`--host-resolver-rules=MAP ${PUBLIC_HOST} 127.0.0.1`,
+		],
+		env: qaEnvironment(process.env, {
+			cliPath: path.join(work, 'nanocoder/dist/cli.js'),
+			nodePath: process.execPath,
+		}),
+	});
+	page = await app.firstWindow();
+	await app.evaluate(
+		({dialog}, root) => {
+			dialog.showOpenDialog = (async () => ({
+				canceled: false,
+				filePaths: [root],
+			})) as typeof dialog.showOpenDialog;
+		},
+		path.join(work, 'project'),
+	);
+	const added = await page.evaluate(() =>
+		(window as unknown as {desktop: DesktopApi}).desktop.addProject({}),
+	);
+	if (!added.ok || added.value.status !== 'selected')
+		throw new Error('Project was not added');
+	projectId = added.value.project.id;
+	const opened = await page.evaluate(
+		id =>
+			(window as unknown as {desktop: DesktopApi}).desktop.openProject({
+				projectId: id,
+			}),
+		projectId,
+	);
+	expect(opened).toMatchObject({ok: true, value: {status: 'opened'}});
+	await expect(
+		page.getByRole('button', {name: 'open browser', exact: true}),
+	).toBeVisible();
+});
+
+test.afterAll(async () => {
+	await app?.close();
+	await new Promise<void>(resolve => server?.close(() => resolve()));
+	if (work) rmSync(work, {recursive: true, force: true});
+});
+
+test('settings opens from the sidebar footer and palette, traps focus and returns it on Escape', async () => {
+	const {trigger, dialog} = await openSettingsFromFooter();
+	const appearanceTab = dialog.getByRole('tab', {
+		name: 'appearance',
+		exact: true,
+	});
+	await appearanceTab.focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(
+		dialog.getByRole('tab', {name: 'browser', exact: true}),
+	).toBeFocused();
+	await page.keyboard.press('End');
+	await expect(
+		dialog.getByRole('tab', {name: 'shortcuts', exact: true}),
+	).toBeFocused();
+	await page.keyboard.press('Home');
+	await expect(appearanceTab).toBeFocused();
+
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(trigger).toBeFocused();
+
+	const paletteTrigger = page.getByRole('button', {
+		name: 'command palette',
+		exact: true,
+	});
+	await paletteTrigger.focus();
+	await page.keyboard.press(paletteKey);
+	const palette = page.getByRole('dialog', {
+		name: 'command palette',
+		exact: true,
+	});
+	await palette.getByRole('combobox').fill('settings');
+	await page.keyboard.press('Enter');
+	await expect(dialog).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeHidden();
+	await expect(paletteTrigger).toBeFocused();
+});
+
+test('appearance supports dark, light and live system theme in sync with header and palette', async () => {
+	await page.emulateMedia({colorScheme: 'dark'});
+	const {dialog} = await openSettingsFromFooter();
+	const systemRadio = dialog.getByRole('radio', {name: 'system', exact: true});
+	await systemRadio.click();
+	await expect(systemRadio).toHaveAttribute('aria-checked', 'true');
+	await expect(dialog).toContainText(
+		'stored choice: system · effective theme: dark',
+	);
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+
+	// Live OS theme change while system is chosen updates immediately without reload.
+	await page.emulateMedia({colorScheme: 'light'});
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	await expect(dialog).toContainText(
+		'stored choice: system · effective theme: light',
+	);
+	await page.keyboard.press('Escape');
+
+	// Live OS theme change while command palette is already open updates its theme action.
+	await page.emulateMedia({colorScheme: 'dark'});
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await page.keyboard.press(paletteKey);
+	const palette = page.getByRole('dialog', {
+		name: 'command palette',
+		exact: true,
+	});
+	await expect(palette).toBeVisible();
+	await palette.getByRole('combobox').fill('switch to');
+	await expect(palette).toContainText(
+		'switch to light theme (currently system (dark))',
+	);
+	await page.emulateMedia({colorScheme: 'light'});
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+	await expect(palette).toContainText(
+		'switch to dark theme (currently system (light))',
+	);
+	await page.keyboard.press('Escape');
+	await expect(palette).toBeHidden();
+
+	const themeButton = page.locator('.theme-toggle');
+	await expect(themeButton).toHaveAttribute('data-theme-choice', 'system');
+	await expect(themeButton).toHaveAttribute(
+		'aria-label',
+		'switch to dark theme',
+	);
+
+	// Header toggle overrides system and syncs back into Settings.
+	await themeButton.click();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+	await expect(themeButton).toHaveAttribute('data-theme-choice', 'dark');
+	const reopened = await openSettingsFromFooter();
+	await expect(
+		reopened.dialog.getByRole('radio', {name: 'dark', exact: true}),
+	).toHaveAttribute('aria-checked', 'true');
+	await page.keyboard.press('Escape');
+	await page.emulateMedia({colorScheme: 'dark'});
+});
+
+test('browser settings enforce origin policy, show RISK-12 wording and sync with BrowserPanel', async () => {
+	const {dialog} = await openSettingsFromFooter();
+	await dialog.getByRole('tab', {name: 'browser', exact: true}).click();
+
+	// Required RISK-12 wording is visible beside the browser controls.
+	await expect(dialog).toContainText(
+		"public browsing controls the desktop's in-app browser only. when Nanocoder's own browser is enabled, Nanocoder can still reach public sites under its own approval policy.",
+	);
+
+	// Disallowed schemes are refused cleanly.
+	const addressInput = dialog.getByRole('textbox', {
+		name: 'default browser address',
+		exact: true,
+	});
+	await addressInput.fill('file:///etc/passwd');
+	await dialog.getByRole('button', {name: 'save', exact: true}).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+
+	// Localhost default address opens cleanly when the empty browser tab opens.
+	await addressInput.fill(localUrl);
+	await dialog.getByRole('button', {name: 'save', exact: true}).click();
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	const browserPanel = page.getByRole('tabpanel', {
+		name: 'browser',
+		exact: true,
+	});
+	await expect(browserPanel).toBeVisible();
+	await expect(
+		browserPanel.getByRole('textbox', {name: 'address', exact: true}),
+	).toHaveValue(localUrl);
+	await expect(
+		browserPanel.getByRole('button', {name: 'reload', exact: true}),
+	).toBeVisible();
+
+	// Clearing profile data from Settings leaves the cleared profile closed (no auto-navigation)
+	// and preserves keyboard focus across confirmation transitions.
+	const clearDialog = await openSettingsFromFooter();
+	await clearDialog.dialog
+		.getByRole('tab', {name: 'browser', exact: true})
+		.click();
+	const clearDataButton = clearDialog.dialog.getByRole('button', {
+		name: 'clear data',
+		exact: true,
+	});
+	await expect(clearDataButton).toBeEnabled();
+	await clearDataButton.focus();
+	await expect(clearDataButton).toBeFocused();
+	await page.keyboard.press('Enter');
+	const cancelClear = clearDialog.dialog.getByRole('button', {
+		name: 'cancel',
+		exact: true,
+	});
+	await expect(cancelClear).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(clearDataButton).toBeFocused();
+
+	const hitsBeforeClear = serverHits;
+	await page.keyboard.press('Enter');
+	await expect(cancelClear).toBeFocused();
+	await clearDialog.dialog
+		.getByRole('button', {name: 'clear', exact: true})
+		.click();
+	await expect(clearDataButton).toBeFocused();
+
+	// Add, select and remove a named profile by keyboard, verifying focus moves to cancel then surviving button.
+	await clearDialog.dialog
+		.getByRole('textbox', {name: 'new profile name', exact: true})
+		.fill('QA profile');
+	await clearDialog.dialog
+		.getByRole('button', {name: 'add profile', exact: true})
+		.click();
+	await clearDialog.dialog
+		.getByRole('combobox', {name: 'browser profile', exact: true})
+		.click();
+	await clearDialog.dialog
+		.getByRole('option', {name: 'QA profile', exact: true})
+		.click();
+	const removeProfileButton = clearDialog.dialog.getByRole('button', {
+		name: 'remove profile',
+		exact: true,
+	});
+	await expect(removeProfileButton).toBeEnabled();
+	await removeProfileButton.focus();
+	await expect(removeProfileButton).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(cancelClear).toBeFocused();
+	await clearDialog.dialog
+		.getByRole('button', {name: 'remove', exact: true})
+		.click();
+	await expect(removeProfileButton).toBeHidden();
+	await expect(clearDataButton).toBeFocused();
+	await page.keyboard.press('Escape');
+
+	// Browser remains closed after clearing profile data and sent zero requests to the server.
+	await expect(browserPanel).toContainText('no page open');
+	expect(serverHits).toBe(hitsBeforeClear);
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+
+	// Toggling public sites syncs immediately between Settings and BrowserPanel.
+	const reopened = await openSettingsFromFooter();
+	await reopened.dialog
+		.getByRole('tab', {name: 'browser', exact: true})
+		.click();
+	const publicSitesToggle = reopened.dialog.getByRole('checkbox', {
+		name: 'allow public sites',
+		exact: true,
+	});
+	await publicSitesToggle.click();
+	await expect(publicSitesToggle).toBeChecked();
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	const panelPublicSites = browserPanel.getByRole('checkbox', {
+		name: 'allow public sites',
+	});
+	await expect(panelPublicSites).toBeChecked();
+	// Turn public sites back off from BrowserPanel and verify Settings sees it.
+	await panelPublicSites.click();
+	await expect(panelPublicSites).not.toBeChecked();
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+
+	// Close the localhost page so the public default address runs against an empty browser tab.
+	const closed = await page.evaluate(
+		id =>
+			(window as unknown as {desktop: DesktopApi}).desktop.browser.close({
+				projectId: id,
+			}),
+		projectId,
+	);
+	expect(closed.ok).toBe(true);
+
+	// Public default address grants no new origin access while public sites are off.
+	const afterSync = await openSettingsFromFooter();
+	await afterSync.dialog
+		.getByRole('tab', {name: 'browser', exact: true})
+		.click();
+	await expect(
+		afterSync.dialog.getByRole('checkbox', {
+			name: 'allow public sites',
+			exact: true,
+		}),
+	).not.toBeChecked();
+	const input2 = afterSync.dialog.getByRole('textbox', {
+		name: 'default browser address',
+		exact: true,
+	});
+	await input2.fill(publicUrl);
+	await afterSync.dialog
+		.getByRole('button', {name: 'save', exact: true})
+		.click();
+	await expect(afterSync.dialog).toContainText(
+		'public sites are currently off, so this default address will stay blocked',
+	);
+	await page.keyboard.press('Escape');
+
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await expect(
+		browserPanel.getByText(/is a public site, and public sites are off/),
+	).toBeVisible();
+	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+
+	const cleanup = await openSettingsFromFooter();
+	await cleanup.dialog.getByRole('tab', {name: 'browser', exact: true}).click();
+	await cleanup.dialog
+		.getByRole('button', {name: 'clear default browser address', exact: true})
+		.click();
+	await page.keyboard.press('Escape');
+});
+
+test('sessions is strictly read-only and shortcuts renders the shared bindings', async () => {
+	const {dialog} = await openSettingsFromFooter();
+	await dialog.getByRole('tab', {name: 'sessions', exact: true}).click();
+	const sessionsPanel = dialog.getByRole('tabpanel');
+	await expect(sessionsPanel).toContainText("Nanocoder's own session settings");
+	await expect(sessionsPanel).toContainText(
+		'Nanocoder Desktop does not edit Nanocoder configuration',
+	);
+	await expect(sessionsPanel.locator('input, select, textarea')).toHaveCount(0);
+
+	await dialog.getByRole('tab', {name: 'shortcuts', exact: true}).click();
+	const shortcutsPanel = dialog.getByRole('tabpanel');
+	await expect(shortcutsPanel.locator('.shortcut-list')).toContainText(
+		'command palette',
+	);
+	await expect(shortcutsPanel.locator('.shortcut-list')).toContainText(
+		'find in conversation or open diff',
+	);
+	await expect(shortcutsPanel).toContainText(
+		'custom shortcut editing is planned in a follow-up',
+	);
+	await page.keyboard.press('Escape');
+});
+
+test('terminal auto-start defaults off and starts only through the drawer lifecycle when enabled', async () => {
+	// Defaults off: opening the drawer leaves the shell stopped.
+	const terminalButton = page.getByRole('button', {
+		name: 'open terminal',
+		exact: true,
+	});
+	await terminalButton.click();
+	const panel = page.getByRole('region', {name: /terminal/i});
+	await expect(panel).toBeVisible();
+	await expect(
+		panel.getByRole('button', {name: 'start terminal', exact: true}),
+	).toBeVisible();
+	await terminalButton.click();
+	await expect(panel).toBeHidden();
+
+	// Enable auto-start in Settings.
+	const {dialog} = await openSettingsFromFooter();
+	await dialog.getByRole('tab', {name: 'terminal', exact: true}).click();
+	const autoStart = dialog.getByRole('checkbox', {
+		name: 'start terminal automatically when the drawer opens',
+		exact: true,
+	});
+	await expect(autoStart).not.toBeChecked();
+	await autoStart.click();
+	await expect(autoStart).toBeChecked();
+	await page.keyboard.press('Escape');
+
+	// Reopening the drawer starts the shell automatically.
+	await terminalButton.click();
+	await expect(
+		panel.getByRole('button', {name: 'stop', exact: true}),
+	).toBeEnabled({timeout: 10_000});
+
+	// Clicking stop keeps it stopped while the drawer remains open.
+	await panel.getByRole('button', {name: 'stop', exact: true}).click();
+	await expect(
+		panel.getByRole('button', {name: 'start terminal', exact: true}),
+	).toBeVisible({timeout: 10_000});
+
+	// Reopening the drawer while a shell is already running and clicking stop must not restart it.
+	await panel
+		.getByRole('button', {name: 'start terminal', exact: true})
+		.click();
+	await expect(
+		panel.getByRole('button', {name: 'stop', exact: true}),
+	).toBeEnabled({timeout: 10_000});
+	await terminalButton.click();
+	await expect(panel).toBeHidden();
+	await terminalButton.click();
+	await expect(
+		panel.getByRole('button', {name: 'stop', exact: true}),
+	).toBeEnabled({timeout: 10_000});
+	await panel.getByRole('button', {name: 'stop', exact: true}).click();
+	await expect(
+		panel.getByRole('button', {name: 'start terminal', exact: true}),
+	).toBeVisible({timeout: 10_000});
+	await terminalButton.click();
+
+	// Clean up setting back to default off.
+	const reset = await openSettingsFromFooter();
+	await reset.dialog.getByRole('tab', {name: 'terminal', exact: true}).click();
+	const resetAutoStart = reset.dialog.getByRole('checkbox', {
+		name: 'start terminal automatically when the drawer opens',
+		exact: true,
+	});
+	await resetAutoStart.click();
+	await expect(resetAutoStart).not.toBeChecked();
+	await page.keyboard.press('Escape');
+});
+
+test('settings dialog passes contrast and responsive layout checks in dark and light themes', async () => {
+	await page.emulateMedia({reducedMotion: 'reduce'});
+	const {dialog} = await openSettingsFromFooter();
+	for (const theme of ['dark', 'light'] as const) {
+		await dialog.getByRole('tab', {name: 'appearance', exact: true}).click();
+		await dialog.getByRole('radio', {name: theme, exact: true}).click();
+		await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+		for (const width of [1240, 840]) {
+			await page.setViewportSize({width, height: 800});
+			expect(
+				await page.evaluate(
+					() => document.documentElement.scrollWidth <= window.innerWidth,
+				),
+			).toBe(true);
+			expect(await visibleTextContrast(page, theme)).toEqual([]);
+		}
+		await dialog.getByRole('tab', {name: 'browser', exact: true}).click();
+		expect(await visibleTextContrast(page, theme)).toEqual([]);
+	}
+	await dialog.getByRole('tab', {name: 'appearance', exact: true}).click();
+	await dialog.getByRole('radio', {name: 'dark', exact: true}).click();
+	await page.keyboard.press('Escape');
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+});

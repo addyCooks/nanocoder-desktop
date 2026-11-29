@@ -3,7 +3,7 @@
 Implementation notes for U.0 and U.1 from [work list #17](https://github.com/Nano-Collective/nanocoder-desktop/issues/17).
 
 - Status: Draft
-- Last updated: 2026-10-31
+- Last updated: 2026-11-29
 
 Visual decisions remain in [`DESIGN.md`](../DESIGN.md). The user approved revision 4 as designer on 31 October 2026 (`DEC-40`), including its token and local-logo update. The foundations style the technical-gate renderer, now composed inside the [U.2 app shell](app-shell.md).
 
@@ -22,7 +22,7 @@ document.documentElement.dataset.theme = 'light';
 document.documentElement.dataset.theme = 'dark';
 ```
 
-No main-process test hook or IPC is needed. The switch is transient, and reload returns to dark. Persistent theme settings belong to the later settings UI.
+Theme preference persists in the main-owned settings store (`dark`, `light` or `system`). When `system` is stored, the renderer subscribes to `prefers-color-scheme: light` changes and keeps the header toggle, command palette and settings dialog synchronised on both the stored choice and the effective theme.
 
 For fake-fixture-only visual QA, use the hidden Electron wrapper in `e2e/qa/electron.ts`, temporary profiles and both themes at 1240, 1020 and 840px. Capture under `.qa/`, never real content. Port 9333 is not needed. Routine checks never take native focus or show a Dock icon.
 

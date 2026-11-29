@@ -40,6 +40,8 @@ const defaultSettings: DesktopSettings = {
 	// Off by default, so desktop sessions have one browser, under the desktop's rules (DEC-48).
 	nanocoderBrowserEnabled: false,
 	browserAllowedSites: [],
+	browserDefaultUrl: null,
+	terminalAutoStart: false,
 };
 const defaultUiState: UiState = {
 	window: {width: 1020, height: 720, x: null, y: null, maximised: false},

@@ -11,6 +11,7 @@ import '@/renderer/styles/composer.css';
 import '@/renderer/styles/conversation-stream.css';
 import '@/renderer/styles/find-bar.css';
 import '@/renderer/styles/overlays.css';
+import '@/renderer/styles/settings.css';
 import '@/renderer/styles/projects.css';
 import '@/renderer/styles/threads.css';
 import '@/renderer/styles/panels.css';

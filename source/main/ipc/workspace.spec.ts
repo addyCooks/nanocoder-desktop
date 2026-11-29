@@ -1,4 +1,5 @@
 import test from 'ava';
+import {checkPage} from '@/main/browser/origin';
 import {
 	handleRequest,
 	IpcFailure,
@@ -7,6 +8,7 @@ import {
 import {registerWorkspaceHandlers} from '@/main/ipc/workspace';
 import type {WorkspaceServices} from '@/main/ipc/workspace-services';
 import {APP_ORIGIN} from '@/main/security';
+import {addressToUrl} from '@/shared/browser-address';
 import {
 	CHANNELS,
 	type IpcResult,
@@ -385,6 +387,86 @@ test('thread inputs are bounded and cannot grant trust or confirm deletion', asy
 		t.false(result.ok);
 		if (!result.ok) t.is(result.error.code, 'VALIDATION');
 	}
+});
+
+test('issue 71 settings:update passes a valid default address, auto start and system theme to the store unchanged', async t => {
+	const seen: unknown[] = [];
+	const request = registered({
+		store: {
+			updateSettings: (patch: unknown) => {
+				seen.push(patch);
+				return null;
+			},
+		},
+	} as unknown as WorkspaceServices);
+	const patches = [
+		{browserDefaultUrl: 'http://localhost:3000/'},
+		{browserDefaultUrl: 'https://docs.example.com/guide'},
+		{browserDefaultUrl: null},
+		{terminalAutoStart: true},
+		{terminalAutoStart: false},
+		{theme: 'system'},
+		{
+			browserDefaultUrl: 'http://127.0.0.1:5173/',
+			terminalAutoStart: true,
+			theme: 'system',
+		},
+	];
+	for (const patch of patches) {
+		t.true(
+			(await request('updateSettings', {patch})).ok,
+			JSON.stringify(patch),
+		);
+		if (typeof patch.browserDefaultUrl === 'string') {
+			const navigated = addressToUrl(patch.browserDefaultUrl);
+			t.is(navigated, patch.browserDefaultUrl);
+			t.true(checkPage(navigated, {publicSites: true}).allowed);
+		}
+	}
+	t.deepEqual(seen, patches);
+});
+
+test('issue 71 settings:update refuses other schemes, credentials, bad types and main-only keys before reaching the store (SEC-10)', async t => {
+	let calls = 0;
+	const request = registered({
+		store: {
+			updateSettings: () => {
+				calls++;
+				return null;
+			},
+		},
+	} as unknown as WorkspaceServices);
+	for (const patch of [
+		{browserDefaultUrl: 'file:///etc/passwd'},
+		{browserDefaultUrl: 'javascript:alert(1)'},
+		{browserDefaultUrl: 'data:text/html,x'},
+		{browserDefaultUrl: 'ftp://example.com'},
+		{browserDefaultUrl: 'chrome://settings'},
+		{browserDefaultUrl: 'https:localhost'},
+		{browserDefaultUrl: 'http:127.0.0.1'},
+		{browserDefaultUrl: ' http://localhost:3000/'},
+		{browserDefaultUrl: 'http://user:pass@localhost:3000'},
+		{browserDefaultUrl: 'http://localhost:3000/\n'},
+		{browserDefaultUrl: `http://localhost:3000/${'a'.repeat(2_048)}`},
+		{browserDefaultUrl: ''},
+		{browserDefaultUrl: 3000},
+		{browserDefaultUrl: {url: 'http://localhost:3000/'}},
+		{terminalAutoStart: 'yes'},
+		{terminalAutoStart: 1},
+		{terminalAutoStart: null},
+		{browserProfiles: []},
+		{browserAssignments: {}},
+		{browserAllowedSites: ['https://docs.example.com']},
+		{nanocoderOverridePath: '/untrusted/cli.js'},
+		{nanocoderOverridePath: null},
+		{terminalCommand: 'rm -rf /'},
+		{terminalAutoStart: true, browserAllowedSites: []},
+	]) {
+		const result = await request('updateSettings', {patch});
+		t.false(result.ok, JSON.stringify(patch).slice(0, 80));
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(calls, 0);
 });
 
 const chosen: ProjectInfo = {

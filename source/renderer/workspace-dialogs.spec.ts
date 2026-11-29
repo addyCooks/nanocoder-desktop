@@ -9,6 +9,7 @@ import {
 import {DiagnosticsDialogBody} from '@/renderer/diagnostics-dialog';
 import type {WorkspaceDialog} from '@/renderer/overlay-model';
 import {RuntimeDialogBody} from '@/renderer/runtime-dialog';
+import {defaultWorkspaceSettings} from '@/renderer/settings-controller';
 import {WorkspaceDialogs} from '@/renderer/workspace-dialogs';
 import type {
 	CapabilityGates,
@@ -102,6 +103,32 @@ function dialogs(kind: WorkspaceDialog) {
 			onUnarchive() {},
 		},
 		diagnostics: null,
+		filePicker: {projectId: null, onSelect() {}},
+		settings: {
+			settings: defaultWorkspaceSettings,
+			saving: false,
+			error: null,
+			effectiveTheme: 'dark' as const,
+			onChangeTheme() {},
+			onUpdateSettings() {},
+			browser: {
+				projectId: null,
+				snapshot: null,
+				profiles: null,
+				pending: false,
+				error: null,
+				setProfile() {},
+				createProfile() {},
+				deleteProfile() {},
+				clearData() {},
+				setAgentPaused() {},
+				interruptAgent() {},
+				forgetSite() {},
+			},
+			gates,
+			retention: null,
+			mac: false,
+		},
 	};
 }
 
@@ -314,4 +341,10 @@ test('each workspace dialog titles itself in the shared shell', t => {
 		),
 		'',
 	);
+	const settingsHtml = renderToStaticMarkup(
+		createElement(WorkspaceDialogs, dialogs('settings')),
+	);
+	t.true(settingsHtml.includes('class="dialog-shell dialog-shell--settings"'));
+	t.true(settingsHtml.includes('>settings</h2>'));
+	t.true(settingsHtml.includes('aria-label="close settings"'));
 });

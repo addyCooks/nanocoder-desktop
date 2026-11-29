@@ -459,6 +459,7 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 				rail.locator('.sidebar-link', {hasText: 'import sessions'}),
 				page.getByRole('button', {name: 'runtime details', exact: true}),
 				page.getByRole('button', {name: 'keyboard shortcuts', exact: true}),
+				page.getByRole('button', {name: 'settings', exact: true}),
 				page.getByRole('button', {name: 'thread actions', exact: true}),
 				page.getByRole('button', {name: 'open project files', exact: true}),
 				page.getByRole('button', {name: 'open browser', exact: true}),

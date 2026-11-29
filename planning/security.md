@@ -3,7 +3,7 @@
 The threat model, trust boundaries and security rules for Nanocoder Desktop, including the browser-to-agent boundary and signing.
 
 - Status: Draft
-- Last updated: 2026-11-24
+- Last updated: 2026-11-29
 - Drafted by: @akramcodez
 
 ## Why this matters here
@@ -100,6 +100,15 @@ flowchart LR
 ## Clipboard writes
 
 Issue #67 adds one write-only `clipboard:write-text` IPC method for message and fenced-code copy actions. It accepts a strict object containing only a non-empty string of at most 1,000,000 code units, and `SEC-02` checks the trusted app main frame before parsing it. Main writes through Electron's clipboard API and returns a generic failure without logging copied text or the underlying error. There is no renderer clipboard-read bridge. The UI invokes the method from explicit copy controls; IPC validates the sender and payload but does not prove a user gesture. Copied content, scroll offsets and renderer-only row identities are never persisted or logged by the desktop.
+
+## Workspace settings boundaries
+
+Issue #71 adds a renderer Settings dialog over the existing `settings:get` and `settings:update` IPC channels (migration `008`):
+
+- `browserDefaultUrl` is validated at the store and IPC boundary to be `null` or a trimmed `http://` or `https://` address with no control characters or credentials. Opening it goes through the normal `browser:open` IPC path and `origin.ts` (`SEC-10`, `BRW-03`), so a saved public address grants no public-browsing access while public sites are off, and clearing or switching a profile never triggers navigation.
+- The Browser section shows the `RISK-12` scope wording beside the public-sites and Nanocoder browser switches so desktop-only policy boundaries remain explicit (`DEC-48`).
+- `terminalAutoStart` defaults to `false` and starts a shell only through the existing terminal drawer lifecycle for an active, trusted project whose canonical root is available (`SEC-17`, `TERM-01`). It never launches a shell at startup, on project open or after an explicit stop.
+- The Sessions section is strictly read-only (`DEC-45`) and never edits Nanocoder configuration files.
 
 ## Browser-to-agent trust boundary
 

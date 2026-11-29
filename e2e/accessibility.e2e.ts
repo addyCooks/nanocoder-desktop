@@ -279,6 +279,7 @@ test('A11Y-02 the tab index rule reports a positive tab index when one is presen
 for (const opener of [
 	'command palette',
 	'keyboard shortcuts',
+	'settings',
 	'switch project',
 	'thread actions',
 ]) {

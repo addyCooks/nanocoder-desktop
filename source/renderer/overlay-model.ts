@@ -39,6 +39,7 @@ export const workspaceDialogLabels = {
 	archives: 'archived threads',
 	diagnostics: 'review captured diagnostics',
 	'file-picker': 'go to file',
+	settings: 'settings',
 } as const;
 
 export type WorkspaceDialog = keyof typeof workspaceDialogLabels;

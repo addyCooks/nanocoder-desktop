@@ -65,11 +65,14 @@ test('a runtime error shows its message and a check-again button in the footer',
 	);
 });
 
-test('runtime and shortcut buttons render only when their owner passes a callback (A-29)', t => {
+test('runtime, shortcut and settings buttons render only when their owner passes a callback (A-29)', t => {
 	t.true(render().includes('aria-label="runtime details"'));
 	t.false(render({onOpenRuntime: undefined}).includes('runtime details'));
 	t.false(render().includes('aria-label="keyboard shortcuts"'));
-	const html = render({onOpenShortcuts: () => {}});
+	t.false(render().includes('aria-label="settings"'));
+	const html = render({onOpenShortcuts: () => {}, onOpenSettings: () => {}});
 	t.true(html.includes('aria-label="keyboard shortcuts"'));
 	t.regex(html, /footer-icon-button"[^>]*><svg[^>]*lucide-keyboard/);
+	t.true(html.includes('aria-label="settings"'));
+	t.regex(html, /footer-icon-button"[^>]*><svg[^>]*lucide-settings/);
 });

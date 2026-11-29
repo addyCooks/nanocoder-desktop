@@ -30,6 +30,13 @@ import {
 	type Toast,
 	toastQueue,
 } from '@/renderer/overlay-model';
+import {ShortcutsList} from '@/renderer/shortcuts-list';
+import {
+	describeTheme,
+	type EffectiveTheme,
+	nextToggleTheme,
+	type ThemeChoice,
+} from '@/renderer/theme';
 import {Button} from '@/renderer/ui';
 
 export interface OverlayHandle {
@@ -38,24 +45,31 @@ export interface OverlayHandle {
 	close(): void;
 	closeIf(request: OverlayRequest): void;
 	notify(message: string): void;
+	selectTheme(theme: ThemeChoice): Promise<boolean>;
 }
 
 const OverlayContext = createContext<{
 	open(request: OverlayRequest): void;
 	shortcut: string;
-	theme: 'dark' | 'light';
+	theme: EffectiveTheme;
+	themeChoice: ThemeChoice;
 	toggleTheme(): void;
 } | null>(null);
 
 export function ThemeButton() {
 	const overlays = useContext(OverlayContext);
 	if (!overlays) return null;
-	const next = overlays.theme === 'dark' ? 'light' : 'dark';
+	const next = nextToggleTheme(overlays.theme);
+	const title =
+		overlays.themeChoice === 'system'
+			? `theme: ${describeTheme(overlays.themeChoice, overlays.theme)} · switch to ${next} theme`
+			: `switch to ${next} theme`;
 	return (
 		<Button
 			className="theme-toggle"
 			aria-label={`switch to ${next} theme`}
-			title={`switch to ${next} theme`}
+			title={title}
+			data-theme-choice={overlays.themeChoice}
 			onClick={overlays.toggleTheme}
 		>
 			<Icon name={next === 'light' ? 'sun' : 'moon'} size={16} />
@@ -116,20 +130,14 @@ function Notifications({
 	);
 }
 
-function ShortcutRow({label, keys}: {label: string; keys: React.ReactNode}) {
-	return (
-		<div>
-			<dt>{label}</dt>
-			<dd>{keys}</dd>
-		</div>
-	);
-}
-
 export function OverlayProvider({
 	ref,
 	actions,
 	threads = [],
 	pendingApprovalCount = 0,
+	themeChoice = 'dark',
+	effectiveTheme = 'dark',
+	onSelectTheme,
 	canClose = () => true,
 	onClosed,
 	onOpenChange,
@@ -142,6 +150,9 @@ export function OverlayProvider({
 	actions: PaletteAction[];
 	threads?: PaletteThread[];
 	pendingApprovalCount?: number;
+	themeChoice?: ThemeChoice;
+	effectiveTheme?: EffectiveTheme;
+	onSelectTheme?(theme: ThemeChoice): Promise<EffectiveTheme | null>;
 	// A dismissal or replacement is refused when this returns false; the dialog stays open.
 	canClose?(request: OverlayRequest): boolean;
 	onClosed?(request: OverlayRequest): void;
@@ -158,7 +169,6 @@ export function OverlayProvider({
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [toast, setToast] = useState<Toast | null>(null);
 	const [themeError, setThemeError] = useState('');
-	const [activeTheme, setActiveTheme] = useState<'dark' | 'light'>('dark');
 	const dialog = useRef<HTMLDialogElement>(null);
 	const latestHooks = useRef({
 		canClose,
@@ -166,11 +176,11 @@ export function OverlayProvider({
 		onOpenChange,
 		onFind,
 		onQuickOpen,
+		onSelectTheme,
 	});
 	const returnFocus = useRef<(() => void) | null>(null);
 	const closingFocus = useRef<Element | null>(null);
 	const notifications = useRef<ReturnType<typeof toastQueue> | null>(null);
-	const themeChanged = useRef(false);
 	const latestActions = useRef(actions);
 	const [rules] = useState(() =>
 		overlayRules({
@@ -209,30 +219,30 @@ export function OverlayProvider({
 		return () => queue.dispose();
 	}, []);
 
-	useEffect(() => {
-		let live = true;
-		void window.desktop.getSettings({}).then(result => {
-			if (!live || themeChanged.current || !result.ok) return;
-			const theme = result.value.theme;
-			const resolved =
-				theme === 'system'
-					? window.matchMedia('(prefers-color-scheme: light)').matches
-						? 'light'
-						: 'dark'
-					: theme;
-			document.documentElement.dataset.theme = resolved;
-			setActiveTheme(resolved);
-		});
-		return () => {
-			live = false;
-		};
-	}, []);
+	const activeThemeRef = useRef(effectiveTheme);
+	activeThemeRef.current = effectiveTheme;
+	const activeThemeChoiceRef = useRef(themeChoice);
+	activeThemeChoiceRef.current = themeChoice;
+	const [paletteThemeOverride, setPaletteThemeOverride] = useState<{
+		forTheme: EffectiveTheme;
+		domTheme: EffectiveTheme;
+	} | null>(null);
 
 	useEffect(() => {
-		if (current === 'palette')
-			setActiveTheme(
-				document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
-			);
+		if (current !== 'palette' || activeThemeChoiceRef.current === 'system') {
+			setPaletteThemeOverride(null);
+			return;
+		}
+		const domTheme = document.documentElement.dataset.theme;
+		const currentEffective = activeThemeRef.current;
+		if (
+			(domTheme === 'light' || domTheme === 'dark') &&
+			domTheme !== currentEffective
+		) {
+			setPaletteThemeOverride({forTheme: currentEffective, domTheme});
+		} else {
+			setPaletteThemeOverride(null);
+		}
 	}, [current]);
 
 	const notify = useCallback((message: string) => {
@@ -272,21 +282,28 @@ export function OverlayProvider({
 
 	const api = useMemo<DialogApi>(() => ({open, close}), [open, close]);
 	const toggleTheme = useRef(() => {});
+	const selectThemeRef = useRef<(theme: ThemeChoice) => Promise<boolean>>(
+		async () => false,
+	);
+	const selectTheme = useCallback(
+		(theme: ThemeChoice) => selectThemeRef.current(theme),
+		[],
+	);
 	const context = useMemo(
 		() => ({
 			open,
 			shortcut,
-			theme: activeTheme,
+			theme: effectiveTheme,
+			themeChoice,
 			toggleTheme: () => toggleTheme.current(),
 		}),
-		[open, shortcut, activeTheme],
+		[open, shortcut, effectiveTheme, themeChoice],
 	);
-	useImperativeHandle(ref, () => ({open, close, closeIf, notify}), [
-		open,
-		close,
-		closeIf,
-		notify,
-	]);
+	useImperativeHandle(
+		ref,
+		() => ({open, close, closeIf, notify, selectTheme}),
+		[open, close, closeIf, notify, selectTheme],
+	);
 
 	useLayoutEffect(() => {
 		latestActions.current = actions;
@@ -296,6 +313,7 @@ export function OverlayProvider({
 			onOpenChange,
 			onFind,
 			onQuickOpen,
+			onSelectTheme,
 		};
 	});
 
@@ -370,31 +388,42 @@ export function OverlayProvider({
 		return () => document.removeEventListener('keydown', keydown);
 	}, [close, mac, open, runNewThread]);
 
-	const changeTheme = async (theme: 'dark' | 'light') => {
-		themeChanged.current = true;
+	const changeTheme = async (theme: ThemeChoice): Promise<boolean> => {
 		setThemeError('');
-		const result = await window.desktop.updateSettings({patch: {theme}});
-		if (!result.ok) {
+		const resolved = (await latestHooks.current.onSelectTheme?.(theme)) ?? null;
+		if (!resolved) {
 			setThemeError('theme could not be saved. try again.');
 			notifications.current?.push('theme could not be saved. try again.');
-			return;
+			return false;
 		}
-		document.documentElement.dataset.theme = theme;
-		setActiveTheme(theme);
-		notifications.current?.push(`switched to ${theme} theme`);
+		notifications.current?.push(
+			theme === 'system'
+				? `switched to system theme (${resolved})`
+				: `switched to ${theme} theme`,
+		);
+		return true;
 	};
+	selectThemeRef.current = changeTheme;
+	const paletteEffectiveTheme =
+		paletteThemeOverride && paletteThemeOverride.forTheme === effectiveTheme
+			? paletteThemeOverride.domTheme
+			: effectiveTheme;
+	const nextTheme = nextToggleTheme(paletteEffectiveTheme);
 	toggleTheme.current = () => {
-		void changeTheme(activeTheme === 'dark' ? 'light' : 'dark');
+		void changeTheme(nextToggleTheme(effectiveTheme));
 	};
 	const commands: PaletteAction[] = [
 		...actions,
 		{
-			id: `theme-${activeTheme === 'dark' ? 'light' : 'dark'}`,
-			label: `switch to ${activeTheme === 'dark' ? 'light' : 'dark'} theme`,
+			id: `theme-${nextTheme}`,
+			label:
+				themeChoice === 'system'
+					? `switch to ${nextTheme} theme (currently ${describeTheme(themeChoice, paletteEffectiveTheme)})`
+					: `switch to ${nextTheme} theme`,
 			glyph: '◐',
 			keywords: 'appearance colour',
 			run: () => {
-				void changeTheme(activeTheme === 'dark' ? 'light' : 'dark');
+				void changeTheme(nextTheme);
 			},
 		},
 		{
@@ -430,7 +459,6 @@ export function OverlayProvider({
 		runAction(action);
 		if (!action.opensDialog) closeIf('palette');
 	};
-	const modifier = commandModifier(navigator.platform);
 
 	return (
 		<OverlayContext value={context}>
@@ -607,40 +635,7 @@ export function OverlayProvider({
 						onClose={close}
 						footer={<Button onClick={close}>close</Button>}
 					>
-						<p className="dialog-note">
-							actions remain available as labelled buttons.
-						</p>
-						<dl className="shortcut-list">
-							<ShortcutRow
-								label="command palette"
-								keys={<kbd>{shortcut}</kbd>}
-							/>
-							<ShortcutRow
-								label="new thread"
-								keys={<kbd>{`${modifier}N`}</kbd>}
-							/>
-							<ShortcutRow
-								label="find in conversation or open diff"
-								keys={<kbd>{`${modifier}F`}</kbd>}
-							/>
-							<ShortcutRow
-								label="go to file"
-								keys={<kbd>{`${modifier}P`}</kbd>}
-							/>
-							<ShortcutRow label="send message" keys={<kbd>Enter</kbd>} />
-							<ShortcutRow
-								label="insert a newline"
-								keys={<kbd>Shift+Enter</kbd>}
-							/>
-							<ShortcutRow
-								label="close a menu or dialog"
-								keys={<kbd>Esc</kbd>}
-							/>
-							<ShortcutRow
-								label="approval, while its request has focus"
-								keys={<kbd>1-9 (offered options only)</kbd>}
-							/>
-						</dl>
+						<ShortcutsList mac={mac} />
 					</DialogShell>
 				)}
 				{current !== null &&

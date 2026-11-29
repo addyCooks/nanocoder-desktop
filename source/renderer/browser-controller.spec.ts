@@ -3,6 +3,7 @@ import {
 	BrowserController,
 	type BrowserState,
 } from '@/renderer/browser-controller';
+import {SettingsController} from '@/renderer/settings-controller';
 import type {
 	BrowserApi,
 	BrowserBounds,
@@ -160,6 +161,7 @@ function fixture(
 	const states: BrowserState[] = [];
 	const controller = new BrowserController(bridge, state => states.push(state));
 	return {
+		bridge,
 		controller,
 		calls,
 		boundsSent,
@@ -386,4 +388,117 @@ test('BRW-14 agent controls do nothing without a project', async t => {
 	t.false(await f.controller.interruptAgent());
 	t.false(await f.controller.forgetSite('https://docs.example.com'));
 	t.deepEqual(f.calls, []);
+});
+
+test('browser controller routes writes through external settings and ignores delayed project-load reads', async t => {
+	const f = fixture();
+	let resolveProfiles: (() => void) | null = null;
+	let stored: DesktopSettings = {
+		publicBrowsingEnabled: false,
+		defaultMode: 'normal',
+		editor: 'system',
+		theme: 'dark',
+		nanocoderOverridePath: null,
+		nanocoderBrowserEnabled: false,
+		browserDefaultUrl: null,
+		terminalAutoStart: true,
+		browserAllowedSites: [],
+		browserProfiles: [],
+	};
+	const settingsController = new SettingsController({
+		getSettings: async () => ({ok: true, value: stored}),
+		updateSettings: async ({patch}) => {
+			stored = {...stored, ...patch};
+			return {ok: true, value: stored};
+		},
+	});
+	await settingsController.load();
+	f.bridge.getSettings = async () => {
+		throw new Error(
+			'managed browser controller must not read settings directly',
+		);
+	};
+	f.bridge.browser.profiles = () =>
+		new Promise(resolve => {
+			resolveProfiles = () =>
+				resolve({ok: true, value: {current: 'project', profiles: []}});
+		});
+	const synced = new BrowserController(
+		f.bridge,
+		() => {},
+		patch => settingsController.update(patch),
+	);
+	const stopSync = settingsController.subscribe(() =>
+		synced.syncSettings(settingsController.snapshot().settings),
+	);
+	const selecting = synced.select('one');
+	// Save newer settings while browser.profiles is still pending.
+	await settingsController.update({theme: 'light', terminalAutoStart: false});
+	resolveProfiles?.();
+	await selecting;
+	t.is(settingsController.snapshot().settings.theme, 'light');
+	t.false(settingsController.snapshot().settings.terminalAutoStart);
+
+	// Browser toggles write through the shared settings controller.
+	t.true(await synced.setPublicSites(true));
+	t.true(settingsController.snapshot().settings.publicBrowsingEnabled);
+	t.true(synced.getState().publicSites);
+	stopSync();
+	synced.dispose();
+	synced.syncSettings({
+		publicBrowsingEnabled: false,
+		nanocoderBrowserEnabled: false,
+	});
+	t.true(synced.getState().publicSites);
+});
+
+test('a delayed browser settings reply does not overwrite newer shared settings', async t => {
+	const f = fixture();
+	const pendingWrites: Array<() => void> = [];
+	let stored: DesktopSettings = {
+		publicBrowsingEnabled: false,
+		defaultMode: 'normal',
+		editor: 'system',
+		theme: 'dark',
+		nanocoderOverridePath: null,
+		nanocoderBrowserEnabled: false,
+		browserDefaultUrl: null,
+		terminalAutoStart: false,
+		browserAllowedSites: [],
+		browserProfiles: [],
+	};
+	const settingsController = new SettingsController({
+		getSettings: async () => ({ok: true, value: stored}),
+		updateSettings: ({patch}) => {
+			const snapshot = {...stored, ...patch};
+			stored = snapshot;
+			return new Promise(resolve => {
+				pendingWrites.push(() => resolve({ok: true, value: snapshot}));
+			});
+		},
+	});
+	await settingsController.load();
+	const synced = new BrowserController(
+		f.bridge,
+		() => {},
+		patch => settingsController.update(patch),
+	);
+	const stopSync = settingsController.subscribe(() =>
+		synced.syncSettings(settingsController.snapshot().settings),
+	);
+	// Start enabling publicSites (reply 0 carries nanocoderBrowserEnabled: false).
+	const first = synced.setPublicSites(true);
+	// While reply 0 is still delayed, enable nanocoderBrowser (reply 1 carries both true).
+	const second = settingsController.update({nanocoderBrowserEnabled: true});
+	pendingWrites[1]?.();
+	await second;
+	t.true(synced.getState().nanocoderBrowser);
+	t.true(synced.getState().publicSites);
+	// Now the stale first reply arrives with nanocoderBrowserEnabled: false.
+	pendingWrites[0]?.();
+	await first;
+	t.true(synced.getState().nanocoderBrowser);
+	t.true(synced.getState().publicSites);
+	stopSync();
+	synced.dispose();
 });

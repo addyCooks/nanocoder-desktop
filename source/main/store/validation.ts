@@ -1,5 +1,6 @@
 import path from 'node:path';
 import {z} from 'zod';
+import {checkPage} from '@/main/browser/origin';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {subagentLabel} from '@/shared/subagents';
 
@@ -30,12 +31,27 @@ const absolutePath = z
 	.max(32_768)
 	.refine(value => !value.includes('\0') && path.isAbsolute(value));
 
+// A web address or nothing. Opening it still goes through the browser's origin policy (SEC-10).
+const browserDefaultUrl = z
+	.string()
+	.max(2_048)
+	.refine(
+		value =>
+			value === value.trim() &&
+			/^https?:\/\//i.test(value) &&
+			!/[\u0000-\u001f\u007f]/.test(value) &&
+			checkPage(value, {publicSites: true}).allowed,
+	)
+	.nullable();
+
 export const settingsPatch = z.strictObject({
 	publicBrowsingEnabled: z.boolean().optional(),
 	defaultMode: defaultMode.optional(),
 	editor: z.enum(['system', 'code', 'cursor', 'zed']).optional(),
 	theme: z.enum(['dark', 'light', 'system']).optional(),
 	nanocoderBrowserEnabled: z.boolean().optional(),
+	browserDefaultUrl: browserDefaultUrl.optional(),
+	terminalAutoStart: z.boolean().optional(),
 });
 
 const profileName = z

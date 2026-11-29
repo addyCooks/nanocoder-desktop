@@ -18,6 +18,7 @@ import {
 	Moon,
 	Plus,
 	RotateCw,
+	Settings,
 	Sun,
 	X,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ export const icons = {
 	plus: Plus,
 	reload: RotateCw,
 	send: ArrowUp,
+	settings: Settings,
 	sun: Sun,
 } satisfies Record<string, LucideIcon>;
 

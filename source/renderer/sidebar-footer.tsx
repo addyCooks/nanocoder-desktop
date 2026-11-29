@@ -14,6 +14,7 @@ interface SidebarFooterProps {
 	onCheckRuntime?(): void;
 	onOpenRuntime?(opener: HTMLElement): void;
 	onOpenShortcuts?(opener: HTMLElement): void;
+	onOpenSettings?(opener: HTMLElement): void;
 }
 
 function acpLine(acp: FooterAcpState): {
@@ -43,6 +44,7 @@ export function SidebarFooter({
 	onCheckRuntime,
 	onOpenRuntime,
 	onOpenShortcuts,
+	onOpenSettings,
 }: SidebarFooterProps): React.ReactElement {
 	const line = acpLine(acp);
 	return (
@@ -75,6 +77,17 @@ export function SidebarFooter({
 						onClick={event => onOpenShortcuts?.(event.currentTarget)}
 					>
 						<Icon name="keyboard" />
+					</Button>
+				)}
+				{onOpenSettings && (
+					<Button
+						className="footer-icon-button"
+						aria-label="settings"
+						aria-haspopup="dialog"
+						title="settings"
+						onClick={event => onOpenSettings?.(event.currentTarget)}
+					>
+						<Icon name="settings" />
 					</Button>
 				)}
 			</div>

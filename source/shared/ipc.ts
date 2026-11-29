@@ -291,6 +291,9 @@ export interface DesktopSettings {
 	nanocoderBrowserEnabled: boolean;
 	// Main-only: sites are added only by the user's answer to the agent's question (DEC-50).
 	browserAllowedSites: string[];
+	// The address a new browser tab starts on; opening it still passes the origin policy.
+	browserDefaultUrl: string | null;
+	terminalAutoStart: boolean;
 }
 
 // Runtime paths are chosen in main, not supplied by a renderer.
