@@ -42,7 +42,7 @@ jobs:
           fi
 
   unit:
-    name: Unit Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    name: Unit Tests (${{ matrix.os }}, Node ${{ matrix.node }}, ${{ matrix.part }})
     if: github.event_name != 'push'
     runs-on: ${{ matrix.os }}
     strategy:
@@ -50,6 +50,13 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest]
         node: ['22', '24']
+        part: ['1', '2']
+        # macOS runners queue for most of a run, so macOS runs in one part, and pull requests test it on Electron's Node 24 only.
+        exclude: ${{ fromJSON(github.event_name == 'pull_request' && '[{"os":"macos-latest","part":"2"},{"os":"macos-latest","node":"22"}]' || '[{"os":"macos-latest","part":"2"}]') }}
+    env:
+      # AVA splits the test files between the parts it finds in these variables.
+      CI_NODE_INDEX: ${{ matrix.os == 'windows-latest' && (matrix.part == '2' && '1' || '0') || '0' }}
+      CI_NODE_TOTAL: ${{ matrix.os == 'windows-latest' && '2' || '1' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
@@ -86,12 +93,12 @@ jobs:
 
   acp:
     name: ACP Integration (${{ matrix.os }})
-    if: github.event_name != 'push'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # Against Nanocoder main as an early warning: macOS runs it after merge, the bundled job below covers it on pull requests.
+        os: ${{ fromJSON(github.event_name == 'push' && '["macos-latest"]' || github.event_name == 'pull_request' && '["ubuntu-latest","windows-latest"]' || '["ubuntu-latest","macos-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
@@ -185,19 +192,12 @@ jobs:
     name: Package Smoke (${{ matrix.name }})
     needs: changes
     if: needs.changes.outputs.packaging == 'true'
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-latest","macOS arm64":"macos-latest","macOS x64":"macos-15-intel","Windows":"windows-latest"}')[matrix.name] }}
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Linux
-            os: ubuntu-latest
-          - name: macOS arm64
-            os: macos-latest
-          - name: macOS x64
-            os: macos-15-intel
-          - name: Windows
-            os: windows-latest
+        # The Intel build waits longest for a runner; it is checked after merge and in the release flow.
+        name: ${{ fromJSON(github.event_name == 'pull_request' && '["Linux","macOS arm64","Windows"]' || '["Linux","macOS arm64","macOS x64","Windows"]') }}
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
@@ -245,12 +245,22 @@ jobs:
         run: node scripts/smoke-installer.mjs
 
   e2e:
-    name: End to End (${{ matrix.os }})
+    name: End to End (${{ matrix.os }}, ${{ matrix.shard }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            shard: 1/1
+          - os: macos-latest
+            shard: 1/2
+          - os: macos-latest
+            shard: 2/2
+          - os: windows-latest
+            shard: 1/2
+          - os: windows-latest
+            shard: 2/2
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
 
@@ -274,6 +284,7 @@ jobs:
         env:
           NANOCODER_CLI: ''
           NANOCODER_E2E_VISIBLE: ''
+          SHARD: ${{ matrix.shard }}
         run: |
           mkdir -p .qa/e2e-ci
           cat > .qa/e2e-ci/playwright.config.ts <<'CONFIG'
@@ -300,9 +311,9 @@ jobs:
           export NANOCODER_DESKTOP_CLI="$sandbox/unavailable/dist/cli.js"
           mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$APPDATA" "$LOCALAPPDATA"
           if [ "$RUNNER_OS" = 'Linux' ]; then
-            xvfb-run -a pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts
+            xvfb-run -a pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts --shard "$SHARD"
           else
-            pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts
+            pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts --shard "$SHARD"
           fi 2>&1 | tee .qa/e2e-ci/playwright.log
 
       # Artifacts may quote checked-in fake test source, but contain no
@@ -311,7 +322,7 @@ jobs:
         if: failure() && steps.e2e.outcome == 'failure'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: e2e-failure-${{ matrix.os }}
+          name: e2e-failure-${{ matrix.os }}-${{ strategy.job-index }}
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: warn
