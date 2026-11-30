@@ -1,0 +1,122 @@
+.thread-details-trigger {
+	anchor-name: --thread-details-trigger;
+}
+
+.thread-details-dialog {
+	--details-width: min(300px, calc(100vw - 16px));
+	position: fixed;
+	position-anchor: --thread-details-trigger;
+	inset: auto;
+	top: calc(anchor(bottom) + 6px);
+	left: clamp(
+		8px,
+		calc(anchor(right) - var(--details-width)),
+		calc(100vw - var(--details-width) - 8px)
+	);
+	box-sizing: border-box;
+	width: var(--details-width);
+	max-height: calc(100dvh - 88px);
+	margin: 0;
+	padding: 12px 14px;
+	overflow-y: auto;
+	overflow-wrap: anywhere;
+	border: 1px solid var(--colors-stroke);
+	border-radius: 12px;
+	background: var(--colors-surface-elevated);
+	color: var(--colors-on-surface);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 16%);
+	font: inherit;
+	font-size: 13px;
+	line-height: 1.5;
+}
+
+.thread-details-dialog::backdrop {
+	background: transparent;
+}
+
+.thread-details-dialog header,
+.thread-details-row,
+.thread-details-agents summary,
+.thread-details-changes {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.thread-details-dialog .dialog-close {
+	margin-inline-start: auto;
+}
+
+.thread-details-dialog h3 {
+	margin: 0;
+	font: inherit;
+	font-weight: 600;
+}
+
+.thread-details-dialog p,
+.thread-details-dialog ul {
+	margin: 3px 0 0;
+}
+
+.thread-details-dialog ul {
+	padding-inline-start: 16px;
+}
+
+.thread-details-muted,
+.thread-details-count {
+	color: var(--colors-on-surface-muted);
+}
+
+.thread-details-changes {
+	width: 100%;
+	margin-top: 10px;
+	padding: 7px 8px;
+	border: 0;
+	border-radius: 6px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+
+.thread-details-changes:hover {
+	background: var(--colors-stroke);
+}
+
+.thread-details-count {
+	margin-inline-start: auto;
+}
+
+.thread-details-dialog header > svg,
+.thread-details-row svg,
+.thread-details-agents svg {
+	flex: none;
+	color: var(--colors-on-surface-muted);
+}
+
+.thread-details-dialog .thread-details-root {
+	margin-inline-start: 24px;
+	direction: rtl;
+	text-align: left;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 12px;
+}
+
+.thread-details-dialog .thread-details-row + .thread-details-row,
+.thread-details-agents {
+	margin-top: 10px;
+	padding-top: 10px;
+	border-top: 1px solid var(--colors-stroke);
+}
+
+.thread-details-agents summary {
+	min-height: 28px;
+	list-style: none;
+	cursor: pointer;
+}
+
+.thread-details-agents[open] summary > .ui-icon {
+	transform: rotate(90deg);
+}

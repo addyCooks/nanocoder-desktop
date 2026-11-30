@@ -1,3 +1,4 @@
+import {ChevronUp, ChevronDown} from 'lucide-react';
 import * as React from 'react';
 import {findKeyAction, findStatus} from '@/renderer/find-model';
 import {Icon} from '@/renderer/icons';
@@ -70,20 +71,31 @@ export function FindBar({
 					}
 				}}
 			/>
-			<p className="find-bar-status" role="status" aria-live="polite">
+			{query && (
+				<span className="find-bar-count" aria-hidden="true">
+					{Math.max(0, activeIndex + 1)}/{total}
+				</span>
+			)}
+			<p className="find-bar-status sr-only" role="status" aria-live="polite">
 				{findStatus(query, activeIndex, total, scopeLabel)}
 			</p>
 			<Button
 				aria-label="previous match"
+				title="previous match"
 				disabled={total === 0}
 				onClick={onPrevious}
 			>
-				previous
+				<ChevronUp className="ui-icon" size={16} aria-hidden="true" />
 			</Button>
-			<Button aria-label="next match" disabled={total === 0} onClick={onNext}>
-				next
+			<Button
+				aria-label="next match"
+				title="next match"
+				disabled={total === 0}
+				onClick={onNext}
+			>
+				<ChevronDown className="ui-icon" size={16} aria-hidden="true" />
 			</Button>
-			<Button aria-label="close find" onClick={onClose}>
+			<Button aria-label="close find" title="close find" onClick={onClose}>
 				<Icon name="close" />
 			</Button>
 		</div>

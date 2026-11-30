@@ -182,10 +182,10 @@ export interface ConnectOptions {
 
 export function describeExit(exit: Exit): string {
 	if (exit.signal) {
-		return `Nanocoder stopped before it was ready (signal ${exit.signal})`;
+		return `Nanocoder could not start (signal ${exit.signal})`;
 	}
 	if (exit.code !== null) {
-		return `Nanocoder stopped before it was ready (exit code ${exit.code})`;
+		return `Nanocoder could not start (exit code ${exit.code})`;
 	}
 	return 'Nanocoder could not start';
 }

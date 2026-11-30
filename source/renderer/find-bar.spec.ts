@@ -34,6 +34,7 @@ test('an open find bar names its input, scope and position', t => {
 	t.regex(html, /autocomplete="off"/i);
 	t.regex(html, /role="status"/);
 	t.regex(html, /aria-live="polite"/);
+	t.true(html.includes('2/3'));
 	t.true(html.includes('2 of 3 · open diff'));
 	t.false(html.includes('disabled'));
 });

@@ -13,6 +13,16 @@ import {
 	storeInteraction,
 } from '@/renderer/review-interaction';
 
+export type ReviewScrollPositions = Map<
+	string,
+	{
+		fingerprint: string;
+		top: number;
+		left: number;
+		targetRevision: number | null;
+	}
+>;
+
 export function useReview(
 	projectId: string | null,
 	enabled: boolean,
@@ -20,6 +30,7 @@ export function useReview(
 ) {
 	const [state, setState] = useState<ReviewState>(() => emptyReviewState(null));
 	const controller = useRef<ReviewController | null>(null);
+	const scrollPositions = useRef<ReviewScrollPositions>(new Map());
 	const [interactions, setInteractions] = useState<ReviewInteractions>({});
 	useEffect(() => {
 		const next = new ReviewController(
@@ -40,12 +51,12 @@ export function useReview(
 	useEffect(() => {
 		const current = controller.current;
 		if (!current) return;
-		current.setOpen(open);
-		if (enabled) current.select(projectId);
-		else if (current.getState().projectId !== projectId) current.select(null);
+		const retainProject = enabled || current.getState().projectId === projectId;
+		current.select(retainProject ? projectId : null, enabled && open);
 	}, [projectId, enabled, open]);
 	return {
 		state,
+		scrollPositions: scrollPositions.current,
 		interactions,
 		setInteraction: useCallback(
 			(identity: ReviewInteractionIdentity, next: ReviewInteraction) => {

@@ -1,3 +1,4 @@
+import {ExternalLink, FileText, Keyboard, RotateCw, Search} from 'lucide-react';
 import * as React from 'react';
 import {
 	type DiffFindTarget,
@@ -31,7 +32,7 @@ import {
 	setFindQuery,
 	stepFind,
 } from '@/renderer/find-model';
-import {focusReturn, keyHint} from '@/renderer/overlay-model';
+import {keyHint} from '@/renderer/overlay-model';
 import {
 	defaultSide,
 	describeEntry,
@@ -48,6 +49,7 @@ import {
 	reviewSelectionReason,
 } from '@/renderer/review-interaction';
 import {Button} from '@/renderer/ui';
+import type {ReviewScrollPositions} from '@/renderer/use-review';
 import {displayName} from '@/shared/files';
 import type {PromptAttachment} from '@/shared/ipc';
 import type {ReviewDiff, ReviewEntry} from '@/shared/review';
@@ -112,6 +114,8 @@ function DiffView({
 	loading,
 	agent,
 	commentReason,
+	scrollPositions,
+	scrollKey,
 	interaction,
 	onInteraction,
 	onComment,
@@ -123,6 +127,8 @@ function DiffView({
 	loading: boolean;
 	agent: boolean;
 	commentReason: string | null;
+	scrollPositions: ReviewScrollPositions;
+	scrollKey: string;
 	interaction: ReviewInteraction;
 	onInteraction(next: ReviewInteraction): void;
 	onComment(comment: CommentAttachment): void;
@@ -152,6 +158,8 @@ function DiffView({
 	const [findFocusRequest, setFindFocusRequest] = React.useState(0);
 	const [findFingerprint, setFindFingerprint] = React.useState(fingerprint);
 	const [find, setFind] = React.useState(closedFind);
+	const [showKeys, setShowKeys] = React.useState(false);
+	const keysId = React.useId();
 	if (findFingerprint !== fingerprint) {
 		setFindFingerprint(fingerprint);
 		// A refresh of the same file keeps an open find bar and searches the new rows.
@@ -171,10 +179,27 @@ function DiffView({
 	const activeMatch =
 		find.activeIndex >= 0 ? find.matches[find.activeIndex] : undefined;
 	const activeRow = activeMatch?.target.rowIndex;
+	// Keep Git's row indices for selection, Find and the truncation boundary.
+	// Header-only changes (for example a mode change) are content in their own right.
+	const firstBody = React.useMemo(
+		() => shown.findIndex(row => row.kind !== 'file' && row.kind !== 'hunk'),
+		[shown],
+	);
+	const headerCount = Math.max(0, firstBody);
+	const source = React.useRef<HTMLDetailsElement | null>(null);
+	const openedForFind = React.useRef(false);
+	const sourceRows = React.useMemo(
+		() => shown.slice(0, headerCount),
+		[shown, headerCount],
+	);
 	const scopeLabel = diffScopeLabel(rows.length, MAX_DIFF_ROWS);
 	const updateWindow = React.useCallback(
 		(top: number, height: number) => {
-			const next = diffWindow(shown.length, top, height);
+			const next = diffWindow(
+				shown.length,
+				top + headerCount * DIFF_ROW_HEIGHT,
+				height,
+			);
 			setWindow(current =>
 				next.start === current.start &&
 				next.end === current.end &&
@@ -183,7 +208,7 @@ function DiffView({
 					: next,
 			);
 		},
-		[shown.length],
+		[shown.length, headerCount],
 	);
 	React.useLayoutEffect(() => {
 		const element = scroller.current;
@@ -279,15 +304,15 @@ function DiffView({
 			const element = scroller.current;
 			if (!element) return;
 			const top = scrollTopForRow(
-				index,
+				index - headerCount,
 				element.scrollTop,
 				element.clientHeight,
-				shown.length,
+				shown.length - headerCount,
 			);
 			if (top !== element.scrollTop) element.scrollTop = top;
 			updateWindow(top, element.clientHeight);
 		},
-		[shown.length, updateWindow],
+		[shown.length, headerCount, updateWindow],
 	);
 	const focusRow = (index: number) => {
 		pending.current = index;
@@ -298,6 +323,36 @@ function DiffView({
 	const missingTargetLine =
 		targetLine && !loading && targetRow < 0 ? targetLine.line : null;
 	const navigatedRevision = React.useRef<number | null>(null);
+	React.useLayoutEffect(() => {
+		const element = scroller.current;
+		if (!element || contentWidth.fingerprint !== fingerprint) return;
+		const saved = scrollPositions.get(scrollKey);
+		const matches = saved?.fingerprint === fingerprint;
+		element.scrollTop = matches ? saved.top : 0;
+		element.scrollLeft = matches ? saved.left : 0;
+		navigatedRevision.current = matches ? saved.targetRevision : null;
+		updateWindow(element.scrollTop, element.clientHeight);
+		return () => {
+			scrollPositions.delete(scrollKey);
+			scrollPositions.set(scrollKey, {
+				fingerprint,
+				top: element.scrollTop,
+				left: element.scrollLeft,
+				targetRevision: navigatedRevision.current,
+			});
+			// Bound the number of exact diff texts retained for stale-position checks.
+			const oldest = scrollPositions.keys().next();
+			if (scrollPositions.size > 12 && !oldest.done)
+				scrollPositions.delete(oldest.value);
+		};
+	}, [
+		contentWidth.fingerprint,
+		fingerprint,
+		scrollPositions,
+		scrollKey,
+		updateWindow,
+	]);
+
 	const showFind = React.useCallback(
 		(opener: HTMLElement | null) => {
 			if (!find.open) {
@@ -317,8 +372,15 @@ function DiffView({
 		if (!find.open) return;
 		setFind(current => closeFind(current));
 		const fallback = nodes.current.get(tabbable) ?? scroller.current;
-		if (fallback && focusInDiff(diffRoot.current))
-			focusReturn(findOpener.current, fallback)();
+		const opener = findOpener.current;
+		if (focusInDiff(diffRoot.current)) {
+			const target =
+				opener?.isConnected && !opener.matches(':disabled') ? opener : fallback;
+			if (target?.matches('.diff-row')) {
+				target.scrollIntoView({block: 'nearest', inline: 'nearest'});
+			}
+			target?.focus({preventScroll: true});
+		}
 	}, [find.open, tabbable]);
 	const changeFindQuery = React.useCallback(
 		(query: string) => {
@@ -349,13 +411,34 @@ function DiffView({
 		findInput.current?.select();
 	}, [findFocusRequest]);
 	React.useLayoutEffect(() => {
+		const disclosure = source.current;
+		if (
+			activeMatch &&
+			activeMatch.target.rowIndex < headerCount &&
+			disclosure
+		) {
+			pendingHorizontalReveal.current = null;
+			if (!disclosure.open) {
+				openedForFind.current = true;
+				disclosure.open = true;
+			}
+			disclosure.querySelector('.find-hit--active')?.scrollIntoView({
+				block: 'nearest',
+				inline: 'nearest',
+			});
+			return;
+		}
+		if (openedForFind.current) {
+			if (disclosure) disclosure.open = false;
+			openedForFind.current = false;
+		}
 		if (!activeMatch) {
 			pendingHorizontalReveal.current = null;
 			return;
 		}
 		pendingHorizontalReveal.current = activeMatch.id;
 		scrollToRow(activeMatch.target.rowIndex);
-	}, [activeMatch, scrollToRow]);
+	}, [activeMatch, headerCount, scrollToRow]);
 	// Runs once per active-match navigation after the target row mounts, so
 	// manual horizontal panning is never undone by vertical scrolling.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: window changes mount the target row
@@ -438,29 +521,59 @@ function DiffView({
 				onClose={hideFind}
 			/>
 			<header className="diff-header">
-				<p className="diff-title">
-					{displayName(diff.path)} <span className="diff-side">({label})</span>
-					<span className="diff-counts">
-						<span className="diff-count diff-count--add">+{diff.added}</span>{' '}
-						<span className="diff-count diff-count--remove">
-							−{diff.removed}
-						</span>
-					</span>
-				</p>
+				{headerCount > 0 ? (
+					<details ref={source} className="diff-source">
+						<summary
+							onClick={() => {
+								openedForFind.current = false;
+							}}
+						>
+							{label} source
+						</summary>
+						<pre>
+							{sourceRows.map((row, index) => {
+								const hits = hitsByRow.get(index);
+								return (
+									<React.Fragment key={diffRowKey(index)}>
+										{index > 0 && '\n'}
+										{hits
+											? findHighlights(row.text, hits, find.activeId)
+											: row.text}
+									</React.Fragment>
+								);
+							})}
+						</pre>
+					</details>
+				) : (
+					<span className="diff-side">{label}</span>
+				)}
 				<Button
-					className="find-open"
+					className="find-open review-tool"
+					aria-label="find"
 					onClick={event => showFind(event.currentTarget)}
 					title="find in this diff"
 				>
-					find
+					<Search size={15} aria-hidden="true" />
+				</Button>
+				<Button
+					className="review-tool"
+					aria-label="diff shortcuts"
+					title="diff shortcuts"
+					aria-controls={keysId}
+					aria-expanded={showKeys}
+					onClick={() => setShowKeys(open => !open)}
+				>
+					<Keyboard size={15} aria-hidden="true" />
 				</Button>
 				<Button
 					onClick={() =>
 						onOpenEditor(diff.path, selection?.startLine ?? targetLine?.line)
 					}
+					className="review-tool"
+					aria-label="open in editor"
 					title="open this file in your editor"
 				>
-					open in editor
+					<ExternalLink size={15} aria-hidden="true" />
 				</Button>
 			</header>
 			{missingTargetLine !== null && (
@@ -468,7 +581,7 @@ function DiffView({
 					line {missingTargetLine} is outside the displayed diff.
 				</p>
 			)}
-			<p className="files-hint">
+			<p id={keysId} className="files-hint" hidden={!showKeys}>
 				{keyHint(
 					'↑↓ move · ⇧↑↓ extend · click and shift-click select · esc clears',
 				)}
@@ -517,13 +630,13 @@ function DiffView({
 				<div
 					className="diff-spacer"
 					style={{
-						height: shown.length * DIFF_ROW_HEIGHT,
+						height: (shown.length - headerCount) * DIFF_ROW_HEIGHT,
 						minWidth: contentWidth.width,
 					}}
 				>
 					{orderedMounted.map(index => {
 						const row = shown[index];
-						if (!row) return null;
+						if (!row || index < headerCount) return null;
 						const hits = hitsByRow.get(index);
 						return (
 							<div
@@ -538,8 +651,8 @@ function DiffView({
 									row.selectable ? index >= low && index <= high : undefined
 								}
 								aria-disabled={row.selectable ? undefined : true}
-								aria-posinset={index + 1}
-								aria-setsize={shown.length}
+								aria-posinset={index - headerCount + 1}
+								aria-setsize={shown.length - headerCount}
 								tabIndex={index === tabbable ? 0 : -1}
 								data-find-active={activeRow === index ? 'true' : undefined}
 								className={`diff-row diff-row--${row.kind}${
@@ -548,7 +661,7 @@ function DiffView({
 										: ''
 								}`}
 								style={{
-									transform: `translateY(${index * DIFF_ROW_HEIGHT}px)`,
+									transform: `translateY(${(index - headerCount) * DIFF_ROW_HEIGHT}px)`,
 									height: DIFF_ROW_HEIGHT,
 									lineHeight: `${DIFF_ROW_HEIGHT}px`,
 								}}
@@ -689,6 +802,7 @@ export function ReviewPanel({
 	onRefresh,
 	onComment,
 	onOpenEditor,
+	scrollPositions,
 	interactions,
 	onInteraction,
 }: {
@@ -702,6 +816,7 @@ export function ReviewPanel({
 	onRefresh(): void;
 	onComment(comment: CommentAttachment): void;
 	onOpenEditor(path: string, line?: number): void;
+	scrollPositions: ReviewScrollPositions;
 	interactions: ReviewInteractions;
 	onInteraction(
 		identity: Parameters<typeof interactionKey>[0],
@@ -760,51 +875,166 @@ export function ReviewPanel({
 		current.staged !== 'none' &&
 		(current.unstaged !== 'none' || current.untracked);
 	const turn = value.turn;
-	return (
-		<div className="review-panel">
-			<p className="review-meta">
-				{value.branch ?? 'detached HEAD'}
-				{value.head ? ` · ${value.head.slice(0, 7)}` : ' · no commits yet'} ·
-				git {value.git.version}
-			</p>
-			{state.status === 'error' && <p role="alert">{state.error}</p>}
-			<div className="review-filters" role="group" aria-label="filter changes">
-				{FILTERS.map(filter => (
+	const selectedDiff = selected && (
+		<section id="selected-file-diff" className="review-diff" aria-label="diff">
+			{offerView && (
+				<div
+					className="review-sides"
+					role="group"
+					aria-label="how much of this file to show"
+				>
 					<Button
-						key={filter.id}
-						aria-pressed={state.filter === filter.id}
-						onClick={() => onFilter(filter.id)}
+						aria-pressed={state.view === 'agent'}
+						onClick={() => onView('agent')}
 					>
-						{filter.label}
+						agent changes
 					</Button>
-				))}
-				<Button onClick={onRefresh}>refresh</Button>
-			</div>
-			{turn && (
-				<p className="files-hint review-turn">
-					{turn.running
-						? 'a turn is running. files it edits are labelled when it finishes editing them.'
-						: turn.touched.length
-							? `the last turn edited ${turn.touched.length} file${turn.touched.length === 1 ? '' : 's'}. changes made by shell commands are shown by Git but not labelled.`
-							: 'the last turn did not edit files through a tool call. changes made by shell commands are shown by Git but not labelled.'}
+					<Button
+						aria-pressed={state.view === 'all'}
+						onClick={() => onView('all')}
+					>
+						every change
+					</Button>
+				</div>
+			)}
+			{state.view === 'agent' && state.diff?.note && (
+				<p className="files-hint" role="status">
+					{state.diff.note}
 				</p>
 			)}
-			{turn && turn.commits.length > 0 && (
-				<section
-					className="review-commits"
-					aria-label="commits made during the last turn"
+			{both && (
+				<div
+					className="review-sides"
+					role="group"
+					aria-label="which changes to show"
 				>
-					<h3>commits made during the last turn</h3>
-					<ul>
-						{turn.commits.map(commit => (
-							<li key={commit.hash}>
-								<code>{commit.hash.slice(0, 7)}</code>{' '}
-								{displayName(commit.subject)}
-							</li>
-						))}
-					</ul>
-				</section>
+					<Button
+						aria-pressed={!selected.staged}
+						onClick={() => onShow(selected.path, false)}
+					>
+						unstaged
+					</Button>
+					<Button
+						aria-pressed={selected.staged}
+						onClick={() => onShow(selected.path, true)}
+					>
+						staged
+					</Button>
+				</div>
 			)}
+			{state.diff?.status === 'loading' && !state.diff.value && (
+				<p role="status">reading the diff…</p>
+			)}
+			{state.diff?.status === 'error' && <p role="alert">{state.diff.error}</p>}
+			{state.diff?.value?.kind === 'text' && interactionIdentity && (
+				<DiffView
+					key={interactionKey(interactionIdentity)}
+					scrollPositions={scrollPositions}
+					scrollKey={interactionKey(interactionIdentity)}
+					findRef={diffFind}
+					diff={state.diff.value}
+					loading={state.diff.status === 'loading'}
+					agent={agentView}
+					commentReason={commentReason}
+					interaction={interactionFor(
+						interactions,
+						interactionIdentity,
+						state.diff.value.diff,
+					)}
+					onInteraction={next => onInteraction(interactionIdentity, next)}
+					onComment={onComment}
+					onOpenEditor={onOpenEditor}
+					targetLine={state.targetLine}
+				/>
+			)}
+			{state.diff?.value && state.diff.value.kind !== 'text' && (
+				<div className="preview-metadata" role="status">
+					<p>{state.diff.value.reason}</p>
+					{state.diff.status === 'ready' && state.targetLine && (
+						<p className="files-hint">
+							line {state.targetLine.line} is outside the displayed diff.
+						</p>
+					)}
+					{state.diff.value.kind === 'too-large' && (
+						<Button
+							onClick={() =>
+								onOpenEditor(
+									state.diff?.value?.path ?? '',
+									state.targetLine?.line,
+								)
+							}
+						>
+							open in editor
+						</Button>
+					)}
+				</div>
+			)}
+			<Button onClick={onClear}>close diff</Button>
+		</section>
+	);
+	return (
+		<div className="review-panel">
+			{state.status === 'error' && <p role="alert">{state.error}</p>}
+			<div className="review-filters" role="group" aria-label="filter changes">
+				<select
+					aria-label="filter changes"
+					value={state.filter}
+					onChange={event =>
+						onFilter(event.currentTarget.value as ReviewFilter)
+					}
+				>
+					{FILTERS.map(filter => (
+						<option key={filter.id} value={filter.id}>
+							{filter.label}
+						</option>
+					))}
+				</select>
+				<Button
+					className="review-tool"
+					onClick={onRefresh}
+					aria-label="refresh"
+					title="refresh changes"
+				>
+					<RotateCw size={15} aria-hidden="true" />
+				</Button>
+				<details className="review-source">
+					<summary>review source</summary>
+					<div className="review-source-body">
+						<p className="review-meta">
+							{value.branch ?? 'detached HEAD'}
+							{value.head
+								? ` · ${value.head.slice(0, 7)}`
+								: ' · no commits yet'}{' '}
+							· git {value.git.version}
+						</p>
+						{turn && (
+							<p className="files-hint review-turn">
+								{turn.running
+									? 'a turn is running. files it edits are labelled when it finishes editing them.'
+									: turn.touched.length
+										? `the last turn edited ${turn.touched.length} file${turn.touched.length === 1 ? '' : 's'}. changes made by shell commands are shown by Git but not labelled.`
+										: 'the last turn did not edit files through a tool call. changes made by shell commands are shown by Git but not labelled.'}
+							</p>
+						)}
+						{turn && turn.commits.length > 0 && (
+							<section
+								className="review-commits"
+								aria-label="commits made during the last turn"
+							>
+								<h3>commits made during the last turn</h3>
+								<ul>
+									{turn.commits.map(commit => (
+										<li key={commit.hash}>
+											<code>{commit.hash.slice(0, 7)}</code>{' '}
+											{displayName(commit.subject)}
+										</li>
+									))}
+								</ul>
+							</section>
+						)}
+					</div>
+				</details>
+			</div>
 			{entries.length === 0 ? (
 				<p role="status" className="files-hint">
 					{value.entries.length === 0
@@ -813,156 +1043,85 @@ export function ReviewPanel({
 				</p>
 			) : (
 				<ul className="review-list" aria-label="changed files">
-					{entries.map((entry, index) => (
-						<li key={entry.path}>
-							<button
-								type="button"
-								className="review-entry"
-								aria-pressed={selected?.path === entry.path}
-								tabIndex={
-									selected
-										? selected.path === entry.path
-											? 0
-											: -1
-										: index === 0
-											? 0
-											: -1
-								}
-								onKeyDown={event => {
-									if (event.altKey || event.ctrlKey || event.metaKey) return;
-									const next =
-										event.key === 'ArrowDown'
-											? Math.min(entries.length - 1, index + 1)
-											: event.key === 'ArrowUp'
-												? Math.max(0, index - 1)
-												: event.key === 'Home'
-													? 0
-													: event.key === 'End'
-														? entries.length - 1
-														: -1;
-									if (next < 0) return;
-									event.preventDefault();
-									if (next === index) return;
-									const target = entries[next];
-									const buttons =
-										event.currentTarget.parentElement?.parentElement?.querySelectorAll<HTMLButtonElement>(
-											'.review-entry',
-										);
-									buttons?.[next]?.focus();
-									onShow(target.path, defaultSide(target, state.filter));
-								}}
-								onClick={() =>
-									onShow(entry.path, defaultSide(entry, state.filter))
-								}
-							>
-								<span className="review-path">{displayName(entry.path)}</span>
-								<span className="review-state">{describeEntry(entry)}</span>
-							</button>
-						</li>
-					))}
+					{entries.map((entry, index) => {
+						const expanded = selected?.path === entry.path;
+						const side = expanded
+							? selected.staged
+							: defaultSide(entry, state.filter);
+						const rowCounts = side ? entry.stagedCounts : entry.unstagedCounts;
+						const loaded = expanded ? state.diff?.value : null;
+						const counts = loaded
+							? loaded.kind === 'text'
+								? loaded
+								: null
+							: rowCounts;
+						return (
+							<li key={entry.path}>
+								<button
+									type="button"
+									className="review-entry"
+									aria-expanded={expanded}
+									aria-controls={expanded ? 'selected-file-diff' : undefined}
+									tabIndex={
+										selected
+											? selected.path === entry.path
+												? 0
+												: -1
+											: index === 0
+												? 0
+												: -1
+									}
+									onKeyDown={event => {
+										if (event.altKey || event.ctrlKey || event.metaKey) return;
+										const next =
+											event.key === 'ArrowDown'
+												? Math.min(entries.length - 1, index + 1)
+												: event.key === 'ArrowUp'
+													? Math.max(0, index - 1)
+													: event.key === 'Home'
+														? 0
+														: event.key === 'End'
+															? entries.length - 1
+															: -1;
+										if (next < 0) return;
+										event.preventDefault();
+										if (next === index) return;
+										const target = entries[next];
+										const buttons =
+											event.currentTarget.parentElement?.parentElement?.querySelectorAll<HTMLButtonElement>(
+												'.review-entry',
+											);
+										buttons?.[next]?.focus();
+										onShow(target.path, defaultSide(target, state.filter));
+									}}
+									onClick={() =>
+										onShow(entry.path, defaultSide(entry, state.filter))
+									}
+								>
+									<FileText size={14} aria-hidden="true" />
+									<span className="review-path" title={displayName(entry.path)}>
+										<bdi>{displayName(entry.path)}</bdi>
+									</span>
+									<span className="review-state">{describeEntry(entry)}</span>
+									{counts && (
+										<span className="diff-counts">
+											<span className="diff-count--add">+{counts.added}</span>{' '}
+											<span className="diff-count--remove">
+												−{counts.removed}
+											</span>
+										</span>
+									)}
+								</button>
+								{expanded && selectedDiff}
+							</li>
+						);
+					})}
 				</ul>
 			)}
 			{value.notShown > 0 && (
 				<p className="files-hint" role="status">
 					{value.notShown.toLocaleString('en')} more changed files not shown.
 				</p>
-			)}
-			{selected && (
-				<section className="review-diff" aria-label="diff">
-					{offerView && (
-						<div
-							className="review-sides"
-							role="group"
-							aria-label="how much of this file to show"
-						>
-							<Button
-								aria-pressed={state.view === 'agent'}
-								onClick={() => onView('agent')}
-							>
-								agent changes
-							</Button>
-							<Button
-								aria-pressed={state.view === 'all'}
-								onClick={() => onView('all')}
-							>
-								every change
-							</Button>
-						</div>
-					)}
-					{state.view === 'agent' && state.diff?.note && (
-						<p className="files-hint" role="status">
-							{state.diff.note}
-						</p>
-					)}
-					{both && (
-						<div
-							className="review-sides"
-							role="group"
-							aria-label="which changes to show"
-						>
-							<Button
-								aria-pressed={!selected.staged}
-								onClick={() => onShow(selected.path, false)}
-							>
-								unstaged
-							</Button>
-							<Button
-								aria-pressed={selected.staged}
-								onClick={() => onShow(selected.path, true)}
-							>
-								staged
-							</Button>
-						</div>
-					)}
-					{state.diff?.status === 'loading' && !state.diff.value && (
-						<p role="status">reading the diff…</p>
-					)}
-					{state.diff?.status === 'error' && (
-						<p role="alert">{state.diff.error}</p>
-					)}
-					{state.diff?.value?.kind === 'text' && interactionIdentity && (
-						<DiffView
-							key={interactionKey(interactionIdentity)}
-							findRef={diffFind}
-							diff={state.diff.value}
-							loading={state.diff.status === 'loading'}
-							agent={agentView}
-							commentReason={commentReason}
-							interaction={interactionFor(
-								interactions,
-								interactionIdentity,
-								state.diff.value.diff,
-							)}
-							onInteraction={next => onInteraction(interactionIdentity, next)}
-							onComment={onComment}
-							onOpenEditor={onOpenEditor}
-							targetLine={state.targetLine}
-						/>
-					)}
-					{state.diff?.value && state.diff.value.kind !== 'text' && (
-						<div className="preview-metadata" role="status">
-							<p>{state.diff.value.reason}</p>
-							{state.diff.status === 'ready' && state.targetLine && (
-								<p className="files-hint">
-									line {state.targetLine.line} is outside the displayed diff.
-								</p>
-							)}
-							{state.diff.value.kind === 'too-large' && (
-								<Button
-									onClick={() =>
-										onOpenEditor(
-											state.diff?.value?.path ?? '',
-											state.targetLine?.line,
-										)
-									}
-								>
-									open in editor
-								</Button>
-							)}
-						</div>
-					)}
-					<Button onClick={onClear}>close diff</Button>
-				</section>
 			)}
 		</div>
 	);

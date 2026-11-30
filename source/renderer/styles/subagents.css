@@ -2,10 +2,7 @@
 	display: grid;
 	gap: 8px;
 	min-width: 0;
-	padding: 15px;
-	border: 0;
-	border-radius: 10px;
-	background: var(--components-subagent-card-background-color);
+	padding: 8px 12px;
 	color: var(--colors-on-surface);
 	font-size: 13px;
 	line-height: 24px;

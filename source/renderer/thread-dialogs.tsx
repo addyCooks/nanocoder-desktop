@@ -1,13 +1,12 @@
 import * as React from 'react';
 import {DialogShell} from '@/renderer/dialog-shell';
+import {Icon} from '@/renderer/icons';
 import type {DialogApi, ThreadDialog} from '@/renderer/overlay-model';
 import {threadMenuReasons} from '@/renderer/thread-actions';
 import {Button} from '@/renderer/ui';
-import type {ProjectInfo, ThreadInfo} from '@/shared/ipc';
+import type {ThreadInfo} from '@/shared/ipc';
 
 export interface ThreadDialogActions {
-	create(): Promise<boolean>;
-	setDraft(draft: string): void;
 	open(threadId: string): Promise<boolean>;
 	rename(threadId: string, title: string): Promise<boolean>;
 	archive(threadId: string, archived: boolean): Promise<boolean>;
@@ -17,9 +16,7 @@ export interface ThreadDialogActions {
 
 export interface ThreadDialogData {
 	threads: readonly ThreadInfo[];
-	projectId: string | null;
 	projectName: string;
-	defaultMode?: ProjectInfo['defaultMode'];
 	pending: boolean;
 	projectBusy: boolean;
 	renameDisabledReason?: string;
@@ -50,59 +47,122 @@ function reasonsFor(thread: ThreadInfo, data: ThreadDialogData) {
 
 function ThreadMenuDialog({thread, data, api}: BodyProps) {
 	const reasons = reasonsFor(thread, data);
-	const note = reasons.shared ?? reasons.rename ?? reasons.deleteHistory;
+	const reasonId = React.useId();
+	const menu = React.useRef<HTMLDivElement>(null);
+	const focusedCommand = React.useRef<HTMLButtonElement>(null);
+	React.useLayoutEffect(() => {
+		const previous = focusedCommand.current;
+		if (!previous || (previous.isConnected && !previous.disabled)) return;
+		const active = document.activeElement;
+		if (
+			active === previous ||
+			active === document.body ||
+			active === menu.current?.closest('dialog')
+		)
+			menu.current
+				?.querySelector<HTMLButtonElement>('button:not(:disabled)')
+				?.focus();
+	});
+	const commands = [
+		{
+			label: 'rename…',
+			icon: 'rename',
+			reason: reasons.rename,
+			run: () => api.open({kind: 'rename', threadId: thread.id}),
+		},
+		{
+			label: 'archive thread…',
+			icon: 'archive',
+			reason: reasons.archive,
+			run: () => api.open({kind: 'archive', threadId: thread.id}),
+		},
+		{
+			label: 'remove from desktop…',
+			icon: 'remove',
+			reason: reasons.remove,
+			run: () => api.open({kind: 'remove', threadId: thread.id}),
+		},
+		{
+			label: 'delete Nanocoder history…',
+			icon: 'delete',
+			reason: reasons.deleteHistory,
+			run: () => {
+				api.close();
+				void data.actions.deleteHistory(thread.id);
+			},
+		},
+	] as const;
+	const first = commands.find(command => !command.reason);
 	return (
-		<DialogShell
-			className="dialog-shell--thread-menu"
-			title="thread actions"
-			closeLabel="close thread actions"
-			onClose={api.close}
+		<div
+			ref={menu}
+			className="dialog-shell dialog-shell--thread-menu"
+			onFocusCapture={event => {
+				if (event.target instanceof HTMLButtonElement)
+					focusedCommand.current = event.target;
+			}}
+			role="group"
+			aria-label={`thread actions for ${thread.title}`}
+			onKeyDown={event => {
+				if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key))
+					return;
+				const items = Array.from(
+					event.currentTarget.querySelectorAll<HTMLButtonElement>(
+						'button:not(:disabled)',
+					),
+				);
+				const index = items.findIndex(item => item === document.activeElement);
+				if (index < 0) return;
+				event.preventDefault();
+				const offset = event.key === 'ArrowDown' ? 1 : -1;
+				const next =
+					event.key === 'Home'
+						? 0
+						: event.key === 'End'
+							? items.length - 1
+							: (index + offset + items.length) % items.length;
+				items[next]?.focus();
+			}}
 		>
-			<div className="thread-menu-items">
-				<Button
-					className="thread-menu-item"
-					disabled={!!reasons.rename}
-					onClick={() => api.open({kind: 'rename', threadId: thread.id})}
-				>
-					rename…
-				</Button>
-				<Button
-					className="thread-menu-item"
-					disabled={!!reasons.archive}
-					onClick={() => api.open({kind: 'archive', threadId: thread.id})}
-				>
-					archive thread…
-				</Button>
-				<Button
-					className="thread-menu-item"
-					disabled={!!reasons.remove}
-					onClick={() => api.open({kind: 'remove', threadId: thread.id})}
-				>
-					remove from desktop…
-				</Button>
-				<Button
-					className="thread-menu-item thread-menu-item--danger"
-					disabled={!!reasons.deleteHistory}
-					onClick={() => {
-						api.close();
-						void data.actions.deleteHistory(thread.id);
-					}}
-				>
-					delete Nanocoder history…
-				</Button>
-			</div>
-			{note && (
-				<p className="dialog-reason" role="status">
-					{note}
-				</p>
+			{commands.map(command => {
+				const note = !reasons.shared && command.reason;
+				const description = reasons.shared
+					? reasonId
+					: `${reasonId}-${command.icon}`;
+				return (
+					<div className="thread-menu-row" key={command.icon}>
+						<Button
+							className={
+								command.icon === 'delete'
+									? 'thread-menu-item thread-menu-item--danger'
+									: 'thread-menu-item'
+							}
+							data-autofocus={command === first ? true : undefined}
+							aria-describedby={command.reason ? description : undefined}
+							disabled={!!command.reason}
+							onClick={command.run}
+						>
+							<Icon name={command.icon} /> {command.label}
+						</Button>
+						{note && (
+							<p className="thread-menu-reason" id={description}>
+								{note}
+							</p>
+						)}
+					</div>
+				);
+			})}
+			{reasons.shared && (
+				<div className="thread-menu-status">
+					<p id={reasonId} role="status">
+						{reasons.shared}
+					</p>
+					<Button data-autofocus onClick={api.close}>
+						close
+					</Button>
+				</div>
 			)}
-			{!reasons.shared && (
-				<p className="dialog-note">
-					archive and remove affect desktop metadata. deleting history always
-					needs its own confirmation.
-				</p>
-			)}
-		</DialogShell>
+		</div>
 	);
 }
 
@@ -145,12 +205,13 @@ function RenameDialog({thread, data, api}: BodyProps) {
 					<input
 						data-autofocus
 						value={title}
+						onFocus={event => event.currentTarget.select()}
 						maxLength={200}
 						onChange={event => setTitle(event.target.value)}
 					/>
 				</label>
 				<p className="dialog-note">
-					manual title takes precedence over later generated titles.
+					Desktop keeps your title when Nanocoder suggests another.
 				</p>
 				{reason && (
 					<p className="dialog-reason" role="status">
@@ -187,12 +248,10 @@ function ArchiveDialog({thread, data, api}: BodyProps) {
 				</>
 			}
 		>
-			<p className="dialog-target">
-				{thread.title} · {data.projectName}
-			</p>
 			<p className="dialog-note">
-				moves the desktop row to archived threads. it can be unarchived and does
-				not change Nanocoder history.
+				Move <strong>{thread.title}</strong> to archived threads in{' '}
+				{data.projectName}. You can unarchive it any time. Nanocoder keeps its
+				history.
 			</p>
 			{reason && (
 				<p className="dialog-reason" role="status">
@@ -228,12 +287,9 @@ function RemoveDialog({thread, data, api}: BodyProps) {
 				</>
 			}
 		>
-			<p className="dialog-target">
-				{thread.title} · {data.projectName}
-			</p>
 			<p className="dialog-note">
-				removes this thread&apos;s desktop metadata only. Nanocoder&apos;s chat
-				history stays where it is.
+				Remove <strong>{thread.title}</strong> from {data.projectName} in
+				Desktop. Its saved chat history stays in Nanocoder.
 			</p>
 			{reason && (
 				<p className="dialog-reason" role="status">
@@ -248,7 +304,7 @@ function OtherThreadDialog({thread, data, api}: BodyProps) {
 	return (
 		<DialogShell
 			className="dialog-shell--other-thread"
-			title="another thread is running"
+			title={thread.title}
 			closeLabel="close notice"
 			onClose={api.close}
 			footer={
@@ -268,96 +324,11 @@ function OtherThreadDialog({thread, data, api}: BodyProps) {
 			}
 		>
 			<p className="dialog-note">
-				you can read other threads while {data.projectName} is running. sending
-				is unavailable because another thread owns the project turn.
+				This thread is running in {data.projectName}. You can keep reading here.
+				Return to the active turn to cancel it or answer an approval. You can
+				send here once that turn ends.
 			</p>
-			<div className="dialog-card">
-				<p>
-					<span aria-hidden="true">○ </span>another thread is running
-				</p>
-				<p className="dialog-note">
-					{thread.title} · return there to cancel or answer its approval.
-				</p>
-			</div>
 		</DialogShell>
-	);
-}
-
-function NewThreadDialog({data, api}: Pick<BodyProps, 'data' | 'api'>) {
-	const [draft, setDraft] = React.useState('');
-	const [creating, setCreating] = React.useState(false);
-	const [failed, setFailed] = React.useState(false);
-	const reason = !data.projectId
-		? 'select a project first'
-		: data.pending
-			? 'another thread request is pending'
-			: undefined;
-	const create = async () => {
-		if (reason || creating) return;
-		setCreating(true);
-		setFailed(false);
-		const created = await data.actions.create();
-		setCreating(false);
-		if (!created) {
-			setFailed(true);
-			return;
-		}
-		if (draft.trim()) data.actions.setDraft(draft);
-		api.close();
-	};
-	return (
-		<form
-			className="dialog-form"
-			onSubmit={event => {
-				event.preventDefault();
-				void create();
-			}}
-		>
-			<DialogShell
-				className="dialog-shell--new"
-				title={
-					data.projectId ? `new thread in ${data.projectName}` : 'new thread'
-				}
-				closeLabel="close new thread"
-				onClose={api.close}
-				footer={
-					<>
-						<Button className="dialog-quiet" onClick={api.close}>
-							cancel
-						</Button>
-						<Button type="submit" disabled={!!reason || creating}>
-							keep as new thread draft
-						</Button>
-					</>
-				}
-			>
-				<p className="dialog-note">
-					the session will be created on the first send, not when you open this
-					draft.
-				</p>
-				<label className="dialog-field">
-					draft
-					<textarea
-						data-autofocus
-						rows={4}
-						placeholder="what would you like to work on?"
-						value={draft}
-						onChange={event => setDraft(event.target.value)}
-					/>
-				</label>
-				{data.defaultMode && (
-					<p className="dialog-note">
-						project default · {data.defaultMode}. yolo is never restored or used
-						as a default.
-					</p>
-				)}
-				{(reason || failed) && (
-					<p className="dialog-reason" role="status">
-						{reason ?? 'the draft could not be created. try again.'}
-					</p>
-				)}
-			</DialogShell>
-		</form>
 	);
 }
 
@@ -371,18 +342,12 @@ export function ThreadDialogs({
 	api: DialogApi;
 }): React.ReactElement | null {
 	const {close} = api;
-	const thread =
-		request.kind === 'new-thread'
-			? null
-			: (data.threads.find(row => row.id === request.threadId) ?? null);
+	const thread = data.threads.find(row => row.id === request.threadId);
 	const stale =
-		request.kind !== 'new-thread' &&
-		(!thread || (request.kind === 'other-thread' && !isRunning(thread)));
+		!thread || (request.kind === 'other-thread' && !isRunning(thread));
 	React.useEffect(() => {
 		if (stale) close();
 	}, [stale, close]);
-	if (request.kind === 'new-thread')
-		return <NewThreadDialog data={data} api={api} />;
 	if (!thread || stale) return null;
 	switch (request.kind) {
 		case 'thread-menu':

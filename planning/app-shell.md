@@ -13,15 +13,17 @@ Visual decisions remain in [`DESIGN.md`](../DESIGN.md). The M1 workspace follows
 
 The compact project switcher retains recent-root, add and locate actions. While a project is open, a small "in the background" section appears under the thread rail only when another project is running, needs approval, has finished or has failed. Each row opens that project, and the section is not there otherwise (`CHAT-22`). Thread-title search remains a labelled new idea, not part of M1. Today/earlier ordering stays last activity; archive stays separate. The selected thread reports its state in words as well as a glyph.
 
-At 1240/1020/840 the sidebar is 222/204/188px. Reading content and the composer share a constrained centred column. An open workbench stays beside chat above 840px, then takes the conversation canvas at 840px and below with a back-to-chat action. Project navigation remains reachable. The optional terminal slot stays absent in M1.
+At 1240, 1020 and 840 CSS pixels the default sidebar measures 260, 232 and 212 pixels. The rail background extends into a 5px gutter around the rounded conversation pane and between the two panes in split view. When the space inside those gutters has room for a 280px panel and a 420px conversation, the workbench occupies a full-height column alongside the chat header, notices, conversation and terminal. At 840px and below the panel occupies the conversation canvas. The same takeover applies above 840px when the sidebar leaves too little room. The terminal shares the chat column and fits the available height. Navigation commands reveal the requested destination in either layout.
 
 ## ACP status
 
 `supervisor-state.ts` consumes existing project-scoped supervisor events. The state index retains canonical-root identity when an exit clears the agent, rejects old/duplicate sequences and inconsistent project IDs, and tombstones removed projects against stale replay. Root lookup ignores those tombstones, so adding the same folder under a new project ID uses the new project's state. Sequences remain scoped to each project, not compared across project IDs.
 
-The title bar derives ACP ready/exited from the selected project's current supervisor state, not its historical connect result or prompt error. Only ready with an agent produces ready. A stopped/failed process with a reported exit produces exited, showing the actual numeric code when present. Signal-only exits do not invent a code. Other states show no ACP claim. A real ready event after reconnect restores ready. A failed provider turn does not itself imply that the process exited.
+Runtime in Settings derives ACP ready/exited from the selected project's current supervisor state, not its historical connect result or prompt error. Only ready with an agent produces ready. A stopped/failed process with a reported exit produces exited, showing the actual numeric code when present. Signal-only exits do not invent a code. Other states show no ACP claim. A real ready event after reconnect restores ready. A failed provider turn does not itself imply that the process exited.
 
-The turn badge retains the existing derivation from pending permissions, running prompts and turn/open results. It is independent of the process badge, so a failed turn and a genuinely ready process can appear together.
+Thread details groups information for the selected conversation in the header. Terminal toggles its own drawer. The workbench button reopens its last selected tab within the window, with Files as the initial trusted-project tab and Browser available before trust. Files, Review and Browser share the workbench tab strip.
+
+The header shows turn status during work, approvals, failures, interruptions and view-only history. An idle conversation leaves this space empty. Settings → Runtime shows the independent process status.
 
 ## Tests and QA
 

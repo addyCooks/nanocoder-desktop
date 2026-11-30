@@ -4,8 +4,9 @@
 	flex-direction: column;
 	gap: 8px;
 	min-height: 0;
-	padding: 0 13px 13px;
+	padding: 0 8px 13px;
 	font-size: 13px;
+	container-type: inline-size;
 }
 
 .workbench .sr-only {
@@ -23,17 +24,24 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
+	min-height: 40px;
+	padding-right: 36px;
+	border-bottom: 1px solid var(--colors-stroke);
 }
 
 .workbench-tabs {
 	display: flex;
-	gap: 4px;
+	gap: 2px;
 }
 
 .workbench-tab {
-	padding: 4px 10px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 28px;
+	padding: 0 6px;
 	border: 1px solid transparent;
-	border-radius: 4px;
+	border-radius: var(--rounded-lg);
 	background: transparent;
 	color: var(--colors-on-surface-muted);
 	font: inherit;
@@ -41,8 +49,8 @@
 }
 
 .workbench-tab[aria-selected="true"] {
-	border-color: var(--colors-stroke);
-	background: var(--colors-primary-soft);
+	background: var(--colors-surface-elevated);
+	font-weight: 600;
 	color: var(--colors-on-surface);
 }
 
@@ -77,6 +85,7 @@
 		.workbench-tab,
 		.file-row,
 		.review-entry,
+		summary,
 		.diff-row,
 		button,
 		textarea,
@@ -95,9 +104,9 @@
 
 .file-row {
 	display: flex;
-	align-items: baseline;
-	gap: 6px;
-	min-height: 22px;
+	align-items: center;
+	gap: 5px;
+	min-height: 28px;
 	padding-block: 2px;
 	padding-inline-end: 8px;
 	border-radius: 3px;
@@ -128,6 +137,12 @@
 
 .file-name {
 	min-width: 0;
+}
+
+.file-name,
+.file-preview-info summary span,
+.composer-chip-label,
+.composer-page-label > * {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
@@ -141,6 +156,8 @@
 }
 
 .file-size {
+	flex: none;
+	white-space: nowrap;
 	margin-inline-start: auto;
 }
 
@@ -174,26 +191,42 @@
 	flex-direction: column;
 	gap: 6px;
 	min-height: 0;
-	padding-top: 8px;
-	border-top: 1px solid var(--colors-stroke);
+	min-width: 0;
+	overflow: auto;
+	border-inline-start: 1px solid var(--colors-stroke);
+	background: var(--colors-surface);
 }
 
 .file-preview-header {
+	grid-column: 1 / -1;
 	display: flex;
-	flex-wrap: wrap;
 	align-items: flex-start;
-	justify-content: space-between;
 	gap: 8px;
+	padding-block-end: 5px;
+	border-bottom: 1px solid var(--colors-stroke);
 }
 
-.file-preview-title h3,
-.file-preview-title p {
-	margin: 0;
+.file-preview-info {
+	min-width: 0;
+	flex: 1;
 }
 
-.file-preview-title h3 {
-	font-size: 14px;
-	font-weight: 600;
+.file-preview-info summary {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	min-height: 28px;
+	cursor: pointer;
+}
+
+.file-preview-details {
+	max-height: min(8rem, 20dvh);
+	overflow: auto;
+}
+
+.file-preview-info svg {
+	flex: none;
+	color: var(--colors-on-surface-muted);
 }
 
 .file-preview-path,
@@ -206,8 +239,20 @@
 
 .file-preview-actions {
 	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
+	align-items: center;
+	gap: 2px;
+}
+
+.file-preview-actions .ui-button {
+	min-height: 28px;
+	padding: 2px 6px;
+}
+
+.file-preview-actions .ui-button:not(:first-child) {
+	width: 28px;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
 }
 
 .preview-metadata {
@@ -226,26 +271,22 @@
 }
 
 .code-view {
-	min-height: 120px;
-	max-height: 60vh;
+	flex: 1;
+	min-height: 0;
 	overflow: hidden;
-	border: 1px solid var(--colors-stroke);
-	border-radius: 4px;
-	background: var(--colors-surface);
 }
 
-.code-view-host {
+.code-view-host,
+.code-view-plain {
 	height: 100%;
-	max-height: 60vh;
 }
 
 .code-view-plain {
 	margin: 0;
 	padding: 8px;
-	max-height: 60vh;
 	overflow: auto;
 	color: var(--colors-on-surface);
-	font-family: var(--typography-code-font-family, inherit);
+	font-family: var(--typography-code-sm-font-family, inherit);
 	font-size: 14px;
 	white-space: pre;
 }
@@ -274,7 +315,6 @@
 	gap: 4px;
 }
 
-.review-filters button[aria-pressed="true"],
 .review-sides button[aria-pressed="true"] {
 	background: var(--colors-primary-soft);
 	color: var(--colors-on-surface);
@@ -293,18 +333,18 @@
 }
 
 .review-list {
-	flex: 0 0 auto;
-	min-height: 0;
-	max-height: 33%;
+	flex: 1 1 auto;
+	min-height: 120px;
 	overflow: auto;
 }
 
 .review-entry {
 	display: flex;
 	width: 100%;
-	flex-direction: column;
-	gap: 1px;
-	padding: 5px 8px;
+	align-items: center;
+	gap: 7px;
+	min-height: 32px;
+	padding: 3px 8px;
 	border: 1px solid transparent;
 	border-radius: 4px;
 	background: transparent;
@@ -315,15 +355,25 @@
 }
 
 .review-entry:hover,
-.review-entry[aria-pressed="true"] {
-	background: var(--colors-primary-soft);
+.review-entry[aria-expanded="true"] {
+	background: var(--colors-surface-elevated);
 }
 
 .review-path {
-	overflow-wrap: anywhere;
+	direction: rtl;
+	text-align: left;
+	font-weight: 600;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .review-state {
+	flex: none;
+	max-inline-size: 45%;
+	margin-inline-start: auto;
+	text-align: end;
 	color: var(--colors-on-surface-muted);
 	font-size: 13px;
 }
@@ -333,8 +383,8 @@
 	flex: 1 1 auto;
 	flex-direction: column;
 	gap: 6px;
-	min-height: 240px;
-	overflow: hidden;
+	height: clamp(360px, 60vh, 720px);
+	overflow: auto;
 	padding-top: 8px;
 	border-top: 1px solid var(--colors-stroke);
 }
@@ -355,17 +405,15 @@
 
 .diff-header {
 	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+	gap: 2px;
+	align-items: flex-start;
 }
 
-.diff-title {
-	margin: 0;
-	overflow-wrap: anywhere;
+.diff-header > :first-child {
+	min-width: 0;
+	margin-inline-end: auto;
 }
 
-.diff-side,
 .diff-counts {
 	margin-inline-start: 6px;
 	color: var(--colors-on-surface-muted);
@@ -388,7 +436,7 @@
 	background: var(--colors-surface);
 	font-family: var(
 		--components-diff-font-family,
-		var(--typography-code-font-family, inherit)
+		var(--typography-code-sm-font-family, inherit)
 	);
 	font-size: 13px;
 }
@@ -502,7 +550,10 @@
 .composer-attachments {
 	display: flex;
 	flex-wrap: wrap;
+	align-content: flex-start;
 	gap: 4px;
+	max-height: 92px;
+	overflow-y: auto;
 	margin: 0 0 6px;
 	padding: 0;
 	list-style: none;
@@ -515,19 +566,19 @@
 	max-width: 100%;
 	padding: 2px 4px 2px 8px;
 	border: 1px solid var(--colors-stroke);
-	border-radius: 999px;
-	background: var(--colors-surface-elevated);
-	color: var(--colors-on-surface);
+	border-radius: 8px;
+	background: var(--colors-primary-soft);
+	color: var(--colors-primary);
 	font-size: 13px;
 }
 
-.composer-chip-label {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
 .composer-chip-remove {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 24px;
+	height: 24px;
+	padding: 0;
 	border: 0;
 	border-radius: 50%;
 	background: transparent;
@@ -536,6 +587,220 @@
 	cursor: pointer;
 }
 
+.composer-chip-remove:hover {
+	background: var(--colors-stroke);
+}
 .composer-chip-remove:focus-visible {
 	outline: 2px solid var(--colors-primary);
+}
+
+#workbench-panel-files {
+	flex: 1;
+}
+
+.files-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	flex: 1;
+	min-height: 0;
+}
+
+.files-layout[data-preview="true"] {
+	grid-template-columns: minmax(0, 40%) minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	row-gap: 6px;
+}
+
+.files-explorer {
+	min-width: 0;
+	overflow: auto;
+}
+
+.files-explorer input {
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	padding: 6px;
+}
+
+.files-explorer .file-picker-option {
+	grid-template-columns: minmax(0, 1fr);
+	gap: 0;
+}
+
+.files-explorer .file-picker-dir {
+	text-align: left;
+}
+
+.composer-chip[data-page] {
+	border-radius: var(--rounded-md);
+	padding: 4px 8px;
+}
+
+.composer-page-label {
+	display: grid;
+	min-width: 0;
+}
+
+.composer-page-label > span {
+	color: var(--colors-on-surface-muted);
+}
+
+.shell-workbench:has(.workbench) > .shell-workbench-header {
+	position: absolute;
+	inset: 4px 6px auto auto;
+	padding: 0;
+}
+
+.shell-workbench:has(.workbench) > .shell-workbench-header h2 {
+	display: none;
+}
+
+@container (max-width: 300px) {
+	.workbench-tab {
+		padding-inline: 2px;
+		gap: 2px;
+	}
+
+	.workbench-bar {
+		gap: 2px;
+	}
+}
+
+.workbench-tab:hover:not([aria-selected="true"]) {
+	background: var(--colors-surface-elevated);
+}
+
+.ui-button.workbench-refresh {
+	padding: 4px;
+	min-height: 28px;
+	border-color: transparent;
+	background: transparent;
+}
+
+.files-explorer .palette-search {
+	position: relative;
+}
+
+.files-explorer .palette-search input {
+	min-height: 28px;
+	padding: 4px 24px;
+	border-color: var(--colors-stroke);
+	font-size: inherit;
+}
+
+.file-search-icon {
+	position: absolute;
+	left: 6px;
+	top: 50%;
+	transform: translateY(-50%);
+	color: var(--colors-on-surface-muted);
+	pointer-events: none;
+}
+
+.file-search-clear {
+	position: absolute;
+	top: 50%;
+	right: 2px;
+	transform: translateY(-50%);
+	padding: 3px;
+	border: 0;
+	background: transparent;
+	color: var(--colors-on-surface-muted);
+	cursor: pointer;
+}
+
+.files-shortcuts {
+	margin-block: 6px;
+}
+
+.review-entry > svg {
+	flex: none;
+	color: var(--colors-on-surface-muted);
+}
+
+.review-filters select {
+	min-height: 28px;
+	padding: 2px 8px;
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface);
+	color: var(--colors-on-surface);
+	font: inherit;
+}
+
+.ui-button.review-tool {
+	flex: none;
+	width: 28px;
+	min-height: 28px;
+	padding: 0;
+	background: transparent;
+	border-color: transparent;
+}
+
+.review-filters {
+	align-items: flex-start;
+	gap: 2px;
+}
+
+.review-source {
+	min-width: 0;
+	margin-inline-start: auto;
+}
+
+.review-source[open] {
+	flex-basis: 100%;
+}
+
+.review-source summary,
+.diff-source summary,
+.diff-side {
+	box-sizing: border-box;
+	min-height: 28px;
+	padding: 4px 6px;
+	color: var(--colors-on-surface-muted);
+}
+
+.review-source summary,
+.diff-source summary {
+	width: fit-content;
+	cursor: pointer;
+}
+
+.review-source-body,
+.diff-source pre {
+	max-height: min(9rem, 20vh);
+	overflow: auto;
+	padding: 6px 8px;
+	border-inline-start: 1px solid var(--colors-stroke);
+	overflow-wrap: anywhere;
+}
+
+.review-source-body {
+	display: grid;
+	gap: 4px;
+}
+
+.diff-source pre {
+	margin: 0;
+	color: var(--colors-on-surface-muted);
+	font-family: var(--typography-code-sm-font-family, inherit);
+	white-space: pre-wrap;
+}
+
+.review-entry .diff-counts {
+	flex: none;
+	white-space: nowrap;
+}
+
+/* File details still exposes exact bytes. Keep them in the row's accessible
+   name when the preview leaves just a narrow strip for the explorer. */
+@container (max-width: 440px) {
+	.files-layout[data-preview="true"] .file-size {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+	}
 }

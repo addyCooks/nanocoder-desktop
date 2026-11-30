@@ -259,3 +259,21 @@
 	background: var(--colors-surface-elevated);
 	color: var(--colors-on-surface);
 }
+
+.shell-canvas[data-takeover="true"] .shell-chat-column,
+.shell-canvas[data-takeover="true"] .shell-workbench-resize {
+	display: none;
+}
+
+.shell-canvas[data-takeover="true"] .shell-workbench {
+	flex-basis: 100%;
+	border-left: 0;
+}
+
+.shell-chat-column {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-height: 0;
+	min-width: 0;
+}

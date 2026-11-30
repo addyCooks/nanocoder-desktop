@@ -1,10 +1,5 @@
 import * as React from 'react';
 import {
-	ArchivesDialogBody,
-	ArchivesDialogFooter,
-	type ArchivesDialogProps,
-} from '@/renderer/archives-dialog';
-import {
 	CapabilitiesDialogBody,
 	CapabilitiesDialogFooter,
 	type CapabilitiesDialogProps,
@@ -16,10 +11,6 @@ import {
 } from '@/renderer/diagnostics-dialog';
 import {DialogShell} from '@/renderer/dialog-shell';
 import {
-	FilePickerDialog,
-	type FilePickerDialogProps,
-} from '@/renderer/file-picker-dialog';
-import {
 	type WorkspaceDialog,
 	workspaceDialogLabels,
 } from '@/renderer/overlay-model';
@@ -28,42 +19,49 @@ import {
 	ProjectsDialogFooter,
 	type ProjectsDialogProps,
 } from '@/renderer/projects-dialog';
-import {
-	RuntimeDialogBody,
-	RuntimeDialogFooter,
-	type RuntimeDialogProps,
-} from '@/renderer/runtime-dialog';
+import type {RuntimeDialogProps} from '@/renderer/runtime-dialog';
 import {
 	SettingsDialog,
 	type SettingsDialogProps,
 } from '@/renderer/settings-dialog';
 
+import {type ThreadUsage, UsageBody} from '@/renderer/usage-body';
+
 export interface WorkspaceDialogsProps {
+	usage: ThreadUsage | null;
 	kind: WorkspaceDialog;
 	onClose(): void;
 	projects: ProjectsDialogProps;
 	runtime: RuntimeDialogProps;
 	capabilities: CapabilitiesDialogProps;
-	archives: ArchivesDialogProps;
 	diagnostics: DiagnosticsDialogProps | null;
-	filePicker: FilePickerDialogProps;
 	settings: Omit<SettingsDialogProps, 'onClose'>;
 }
 
 // Renders inside the shared overlay dialog, which owns focus return and Escape.
 export function WorkspaceDialogs({
 	kind,
+	usage,
 	onClose,
 	projects,
 	runtime,
 	capabilities,
-	archives,
 	diagnostics,
-	filePicker,
 	settings,
 }: WorkspaceDialogsProps): React.ReactElement | null {
 	const closeLabel = 'dismiss dialog';
 	switch (kind) {
+		case 'usage':
+			return (
+				<DialogShell
+					className="dialog-shell--usage"
+					title={workspaceDialogLabels.usage}
+					closeLabel={closeLabel}
+					onClose={onClose}
+				>
+					<UsageBody thread={usage} />
+				</DialogShell>
+			);
 		case 'projects':
 			return (
 				<DialogShell
@@ -81,24 +79,6 @@ export function WorkspaceDialogs({
 					<ProjectsDialogBody {...projects} />
 				</DialogShell>
 			);
-		case 'runtime':
-			return (
-				<DialogShell
-					title={workspaceDialogLabels.runtime}
-					closeLabel={closeLabel}
-					onClose={onClose}
-					footer={
-						<RuntimeDialogFooter
-							diagnosticsBusy={runtime.diagnosticsBusy}
-							onCapabilities={runtime.onCapabilities}
-							onDiagnostics={runtime.onDiagnostics}
-							onClose={onClose}
-						/>
-					}
-				>
-					<RuntimeDialogBody {...runtime} />
-				</DialogShell>
-			);
 		case 'capabilities':
 			return (
 				<DialogShell
@@ -108,17 +88,6 @@ export function WorkspaceDialogs({
 					footer={<CapabilitiesDialogFooter onClose={onClose} />}
 				>
 					<CapabilitiesDialogBody {...capabilities} />
-				</DialogShell>
-			);
-		case 'archives':
-			return (
-				<DialogShell
-					title={workspaceDialogLabels.archives}
-					closeLabel={closeLabel}
-					onClose={onClose}
-					footer={<ArchivesDialogFooter onClose={onClose} />}
-				>
-					<ArchivesDialogBody {...archives} />
 				</DialogShell>
 			);
 		case 'diagnostics':
@@ -142,10 +111,18 @@ export function WorkspaceDialogs({
 					/>
 				</DialogShell>
 			);
-		case 'file-picker':
-			return <FilePickerDialog {...filePicker} onClose={onClose} />;
+		case 'runtime':
 		case 'settings':
-			return <SettingsDialog {...settings} onClose={onClose} />;
+			return (
+				<SettingsDialog
+					{...settings}
+					runtime={runtime}
+					initialSection={
+						kind === 'runtime' ? 'runtime' : settings.initialSection
+					}
+					onClose={onClose}
+				/>
+			);
 		default:
 			return null;
 	}

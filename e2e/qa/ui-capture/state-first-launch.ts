@@ -1,7 +1,11 @@
 import {rmSync} from 'node:fs';
 import {expect} from '@playwright/test';
-import {openImportsFromPalette} from '../import-palette';
-import type {Capture, CaptureState, FixtureEdit} from './harness';
+import {
+	type Capture,
+	type CaptureState,
+	type FixtureEdit,
+	openSavedSessions,
+} from './harness';
 
 const native =
 	'native message box from dialog.showMessageBox (confirmProjectTrust in source/main/projects/project-consent.ts:14, copy at lines 24-35, called from source/main/ipc/index.ts:119-127); it is drawn by the OS outside the renderer page, so a page screenshot cannot include it, and the capture harness stubs it to answer without showing it';
@@ -27,7 +31,6 @@ async function openReady(capture: Capture, folder: string, name: string) {
 		name,
 	);
 	await expect(message(capture)).toBeEnabled();
-	await expect(capture.page.locator('.footer-acp--success')).toBeVisible();
 }
 
 // One finished turn so the dialog backdrop is a ready conversation, not an empty draft.
@@ -52,10 +55,11 @@ function imports(capture: Capture) {
 
 async function openRuntimeDetails(capture: Capture) {
 	await capture.page
-		.getByRole('button', {name: 'runtime details', exact: true})
+		.getByRole('button', {name: 'settings', exact: true})
 		.click();
+	await capture.page.getByRole('tab', {name: 'runtime', exact: true}).click();
 	await expect(
-		capture.page.getByRole('dialog', {name: 'runtime details'}),
+		capture.page.getByRole('tabpanel', {name: 'runtime', exact: true}),
 	).toBeVisible();
 }
 
@@ -86,7 +90,7 @@ export const states: CaptureState[] = [
 			await expect(recents()).toContainText('atlas-notes');
 			await expect(recents()).toContainText('tide');
 			await expect(capture.page.locator('.project-switch-name')).toContainText(
-				'choose a project',
+				'Choose a project',
 			);
 		},
 	},
@@ -108,11 +112,11 @@ export const states: CaptureState[] = [
 		stem: 'import-main',
 		manifestId: 'import-main',
 		fixture: `fake mode ok (default); edits: ${savedSessionsText}`,
-		how: 'opened tide through the folder picker, waited for the ready ACP badge, ran "import saved sessions" from the command palette, and waited for both offers; the page is scrolled into view before each shot',
+		how: 'opened tide through the folder picker, waited for the enabled composer, ran "import saved sessions" from the project actions menu, and waited for both offers; the page is scrolled into view before each shot',
 		fixtureEdits: savedSessions,
 		async reach(capture) {
 			await openReady(capture, capture.project('tide'), 'tide');
-			await openImportsFromPalette(capture.page);
+			await openSavedSessions(capture.page);
 			for (const title of [
 				'earlier export research',
 				'table navigation checks',
@@ -156,7 +160,7 @@ export const states: CaptureState[] = [
 		manifestId: 'runtime',
 		fixture: `fake mode reported-usage; edits: ${savedSessionsText}`,
 		fixtureEdits: savedSessions,
-		how: 'opened tide and sent one message, then clicked the "runtime details" button in the conversation workspace; the "runtime details" dialog shows the Nanocoder version, Node.js, process, project root and CLI paths',
+		how: 'opened tide and sent one message, then opened Settings and selected Runtime; the panel shows the Nanocoder version, Node.js, process, project root and CLI paths',
 		async reach(capture) {
 			await readyConversation(capture);
 			await openRuntimeDetails(capture);
@@ -167,12 +171,12 @@ export const states: CaptureState[] = [
 		manifestId: 'capabilities',
 		fixture: `fake mode reported-usage; edits: ${savedSessionsText}`,
 		fixtureEdits: savedSessions,
-		how: 'opened tide, sent one message, clicked "runtime details", then "capabilities"; the "capabilities, with reasons" dialog lists each Nanocoder feature gate with its reason',
+		how: 'opened tide, sent one message, opened Runtime in Settings, then clicked "capabilities"; the "capabilities, with reasons" dialog lists each Nanocoder feature gate with its reason',
 		async reach(capture) {
 			await readyConversation(capture);
 			await openRuntimeDetails(capture);
 			await capture.page
-				.getByRole('dialog', {name: 'runtime details'})
+				.getByRole('tabpanel', {name: 'runtime', exact: true})
 				.getByRole('button', {name: 'capabilities', exact: true})
 				.click();
 			await expect(

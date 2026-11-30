@@ -92,6 +92,35 @@ test('A11Y-05 completion waits for the one-second limit and summarises only fini
 	t.is(f.messages.length, 2);
 });
 
+test('A11Y-05 a result arriving before the final transcript still announces the finished reply once', t => {
+	const f = fixture();
+	const before = transcript([
+		user,
+		answer('Working on it.'),
+		{kind: 'tool', id: 't', title: 'fixture tool', status: 'pending'},
+	]);
+	f.announcer.update({transcript: before, running: true});
+	f.announcer.update({transcript: before, running: true, outcome: 'completed'});
+	f.advance(3000);
+	t.deepEqual(f.messages, [
+		'turn started',
+		'response finished: Working on it.',
+	]);
+	const done = {
+		transcript: transcript([...before.items, answer('Tool ran.')]),
+		running: false,
+		outcome: 'completed' as const,
+	};
+	f.announcer.update(done);
+	f.announcer.update(done);
+	f.advance(3000);
+	t.deepEqual(f.messages, [
+		'turn started',
+		'response finished: Working on it.',
+		'turn completed. response finished: Tool ran.',
+	]);
+});
+
 for (const outcome of ['failed', 'cancelled', 'interrupted'] as const) {
 	test(`A11Y-04 announces ${outcome} without claiming that partial output finished`, t => {
 		const f = fixture();

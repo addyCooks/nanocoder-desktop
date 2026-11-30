@@ -19,9 +19,11 @@ import {
 	NanocoderFailure,
 	type NanocoderTurnResult,
 } from '@/main/nanocoder/acp-client';
+import {describeAgent} from '@/main/nanocoder/capabilities';
 import {FakeClock} from '@/main/nanocoder/fixtures/fake-clock';
 import {fakeEvents, fakeRuntime} from '@/main/nanocoder/fixtures/fake-project';
 import {connectProject} from '@/main/nanocoder/open-project';
+import {StderrRing} from '@/main/nanocoder/stderr-ring';
 import {ProjectSupervisor} from '@/main/nanocoder/supervisor';
 import {desktopStoreFactory} from '@/main/store';
 import {createNodeSqliteDriver} from '@/main/store/node-sqlite';
@@ -2393,7 +2395,10 @@ async function fixture(
 	enableRuntime = false,
 	onEvent?: (event: ProjectEvent) => void,
 	withLifecycle = false,
-	hooks: Pick<
+	{
+		connect = connectProject,
+		...hooks
+	}: Pick<
 		Parameters<typeof createThreadService>[0],
 		| 'onSessionPrepared'
 		| 'onThreadSelected'
@@ -2403,7 +2408,7 @@ async function fixture(
 		| 'resolveAttachments'
 		| 'onUndoOffered'
 		| 'undoClock'
-	> = {},
+	> & {connect?: typeof connectProject} = {},
 ) {
 	const root = realpathSync.native(
 		mkdtempSync(path.join(tmpdir(), 'nd-threads-')),
@@ -2449,7 +2454,7 @@ async function fixture(
 		connect: async options => {
 			update = options.onSessionUpdate;
 			titleUpdate = options.onTitleChanged;
-			const connection = await connectProject(options);
+			const connection = await connect(options);
 			if (!('status' in connection)) connections.push(connection);
 			return connection;
 		},
@@ -3206,6 +3211,30 @@ test('new thread is metadata-only until the first prompt (CHAT-03, CHAT-04)', as
 	t.deepEqual(store.threads.get(project.id, thread.id), thread);
 	t.is(store.getUiState().activeProjectId, project.id);
 	t.is(store.getUiState().activeThreadId, thread.id);
+	t.deepEqual(calls, []);
+});
+
+test('New Thread reuses only an untouched selected draft, including when a manual title matches the initial label', async t => {
+	const {project, service, calls} = await fixture(t);
+	const projectId = project.id;
+	const draft = await service.createThread({projectId});
+	const request = {projectId, reuseDraftId: draft.id};
+	t.deepEqual(await service.createThread(request), draft);
+	await service.renameThread({
+		projectId,
+		threadId: draft.id,
+		title: draft.title,
+	});
+	const next = await service.createThread(request);
+	t.not(next.id, draft.id);
+	t.is(next.mode, project.defaultMode);
+	t.is(next.nanocoderSessionId, null);
+	t.deepEqual(
+		(await service.listThreads({projectId, archiveState: 'active'}))
+			.map(row => row.id)
+			.sort(),
+		[draft.id, next.id].sort(),
+	);
 	t.deepEqual(calls, []);
 });
 
@@ -7001,8 +7030,52 @@ test('CHAT-23 a finished first turn pins the new session, since Nanocoder saves 
 	t.true(p.f.store.threads.getSessionPinned(p.f.project.id, created.id));
 });
 
+async function retentionFixture(
+	t: ExecutionContext,
+	resumeSession: NanocoderConnection['resumeSession'],
+) {
+	return fixture(t, true, undefined, false, {
+		connect: async ({root}) => {
+			const exit = deferred<Awaited<NanocoderConnection['exited']>>();
+			const unexpected = () => {
+				throw new Error('Unexpected ACP call in the retention fixture');
+			};
+			return {
+				agent: describeAgent(root, {
+					protocolVersion: 1,
+					agentInfo: {name: 'nanocoder', version: '9.9.9'},
+					agentCapabilities: {sessionCapabilities: {resume: {}}},
+				}),
+				stderr: new StderrRing(),
+				exited: exit.promise,
+				close: async () => exit.resolve({code: 0, signal: null}),
+				probeExtensions: async () => ({
+					rename: false,
+					timeline: false,
+					pin: false,
+					read: false,
+				}),
+				resumeSession,
+				getSessionOffers: () => ({offeredModes: ['normal'], configOptions: []}),
+				newSession: unexpected,
+				deleteSession: unexpected,
+				renameSession: unexpected,
+				pinSession: unexpected,
+				listTimeline: unexpected,
+				readTimeline: unexpected,
+				setMode: unexpected,
+				setConfigOption: unexpected,
+				prompt: unexpected,
+				cancel: unexpected,
+			};
+		},
+	});
+}
+
 test('DEC-45 a missing session names the limits Nanocoder reported, not the defaults', async t => {
-	const {project, service, store} = await fixture(t, true);
+	const {project, service, store} = await retentionFixture(t, async () => {
+		throw new NanocoderFailure('NOT_FOUND', 'Session not found');
+	});
 	store.retention.set({days: 90, maxSessions: 250});
 	const thread = seed(project);
 	store.threads.save(thread);
@@ -7017,31 +7090,28 @@ test('DEC-45 a missing session names the limits Nanocoder reported, not the defa
 });
 
 test('DEC-45 the limits a Nanocoder reports are kept for the warning and the notice, and a Nanocoder that reports none leaves them alone', async t => {
-	const p = await pinFixture(t, null);
-	const connection = p.f.supervisor.getConnection(p.f.project.id);
-	const report = (retention: {days: number; maxSessions: number} | null) =>
-		Object.defineProperty(connection, 'agent', {
-			configurable: true,
-			value: {
-				...connection.agent,
-				capabilities: {...connection.agent.capabilities, retention},
-			},
-		});
+	const {service, project, store, supervisor} = await retentionFixture(
+		t,
+		async (id, mode) => ({session: {id, mode}, history: []}),
+	);
+	await supervisor.ensureProcess(project);
+	const {capabilities} = supervisor.getConnection(project.id).agent;
 	const openNew = async (sessionId: string) => {
-		const row = seed(p.f.project, {nanocoderSessionId: sessionId});
-		p.f.store.threads.save(row);
-		await p.f.service.openThread({
-			projectId: p.f.project.id,
+		const row = seed(project, {nanocoderSessionId: sessionId});
+		store.threads.save(row);
+		const snapshot = await service.openThread({
+			projectId: project.id,
 			threadId: row.id,
 		});
+		t.is(snapshot.thread.runState, 'ready');
 	};
-	t.is(p.f.store.retention.get(), undefined);
+	t.is(store.retention.get(), undefined);
 	await openNew('first-session');
-	t.is(p.f.store.retention.get(), undefined);
-	report({days: 45, maxSessions: 200});
+	t.is(store.retention.get(), undefined);
+	capabilities.retention = {days: 45, maxSessions: 200};
 	await openNew('second-session');
-	t.deepEqual(p.f.store.retention.get(), {days: 45, maxSessions: 200});
-	report(null);
+	t.deepEqual(store.retention.get(), {days: 45, maxSessions: 200});
+	capabilities.retention = null;
 	await openNew('third-session');
-	t.deepEqual(p.f.store.retention.get(), {days: 45, maxSessions: 200});
+	t.deepEqual(store.retention.get(), {days: 45, maxSessions: 200});
 });

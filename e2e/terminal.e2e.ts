@@ -114,8 +114,11 @@ test.afterEach(async () => {
 
 async function nestedServer(): Promise<number[]> {
 	const started = await call('start', {projectId});
-	expect(started).toMatchObject({ok: true, value: {status: 'running'}});
-	if (!started.ok) throw new Error('Terminal unavailable');
+	if (!started.ok)
+		throw new Error(
+			`Terminal start failed (${started.error.code}): ${started.error.message}`,
+		);
+	expect(started.value).toMatchObject({projectId, status: 'running'});
 	const child = path.join(work, 'child.cjs');
 	const parent = path.join(work, 'parent.cjs');
 	writeFileSync(
@@ -131,10 +134,12 @@ async function nestedServer(): Promise<number[]> {
 		!started.value.shell?.toLowerCase().endsWith('cmd.exe')
 			? '& '
 			: '';
-	await call('write', {
-		projectId,
-		data: `${prefix}"${process.execPath}" "${parent}" "${child}"\r`,
-	});
+	expect(
+		await call('write', {
+			projectId,
+			data: `${prefix}"${process.execPath}" "${parent}" "${child}"\r`,
+		}),
+	).toEqual({ok: true, value: null});
 	let pids: number[] = [];
 	await expect
 		.poll(async () => {
@@ -453,11 +458,10 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		).toBe(true);
 		await start.click();
 		await expect(input).toBeFocused();
+		// Focus can arrive before the login shell is ready to accept input.
+		await expect(page.locator('.terminal-view')).toContainText('$');
 	});
 	await step('type UTF-8', async () => {
-		await expect(
-			page.getByRole('button', {name: 'screen-reader mode off'}),
-		).toHaveAttribute('aria-pressed', 'false');
 		await page.keyboard.insertText(
 			"printf '\\143\\141\\146\\303\\251 UI_READY\\n'",
 		);
@@ -541,6 +545,15 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		},
 	);
 	await step('keyboard escape and focus return', async () => {
+		await expect(
+			page.locator('.terminal-view .scrollbar.vertical > .slider'),
+		).toHaveCSS('background-clip', 'padding-box');
+		await page.emulateMedia({forcedColors: 'active'});
+		await expect(page.locator('.terminal-view')).toHaveCSS(
+			'outline-style',
+			'solid',
+		);
+		await page.emulateMedia({forcedColors: 'none'});
 		await input.press('Control+Shift+Tab');
 		await expect(
 			page.getByRole('button', {name: 'focus your terminal'}),
@@ -551,9 +564,13 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		await expect(input).toBeFocused();
 	});
 	await step('screen-reader mode', async () => {
-		await page.getByRole('button', {name: 'screen-reader mode off'}).click();
+		await page.getByRole('button', {name: 'terminal options'}).click();
 		await expect(
-			page.getByRole('button', {name: 'screen-reader mode on'}),
+			page.getByRole('button', {name: 'Screen-reader mode off'}),
+		).toHaveAttribute('aria-pressed', 'false');
+		await page.getByRole('button', {name: 'Screen-reader mode off'}).click();
+		await expect(
+			page.getByRole('button', {name: 'Screen-reader mode on'}),
 		).toHaveAttribute('aria-pressed', 'true');
 		await expect(page.locator('.xterm-accessibility')).toHaveCount(1);
 		await expect(page.locator('.xterm-accessibility')).toContainText(
@@ -564,7 +581,9 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		);
 	});
 	await step('clear terminal', async () => {
-		await page.getByRole('button', {name: 'clear', exact: true}).click();
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', {name: 'terminal options'}).click();
+		await page.getByRole('button', {name: 'Clear output', exact: true}).click();
 		await expect
 			.poll(async () => {
 				const state = await call('get', {projectId});
@@ -572,11 +591,16 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 			})
 			.toBe('');
 		await expect(page.locator('.terminal-view')).not.toContainText('UI_READY');
+		await expect(page.locator('.terminal-options')).toBeHidden();
+		await expect(
+			page.getByRole('button', {name: 'terminal options'}),
+		).toBeFocused();
 	});
 	await step('restart terminal', async () => {
 		const before = await call('get', {projectId});
 		if (!before.ok) throw new Error('No terminal before restart');
-		await page.getByRole('button', {name: 'restart', exact: true}).click();
+		await page.getByRole('button', {name: 'terminal options'}).click();
+		await page.getByRole('button', {name: 'Restart terminal'}).click();
 		await expect(input).toBeFocused();
 		await expect
 			.poll(async () => {

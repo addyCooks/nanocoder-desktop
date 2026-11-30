@@ -138,7 +138,9 @@ export function FileTree({
 						<span className="file-glyph" aria-hidden="true">
 							{glyph(row)}
 						</span>
-						<span className="file-name">{displayName(row.name)}</span>
+						<span className="file-name" title={displayName(row.name)}>
+							{displayName(row.name)}
+						</span>
 						{row.link === 'outside' && (
 							<span className="file-flag">outside project</span>
 						)}

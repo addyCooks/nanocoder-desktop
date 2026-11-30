@@ -24,6 +24,7 @@ import type {IpcResult} from '@/shared/ipc';
 import {choose, expectValue} from './qa/dropdown';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
+import {openWorkbenchTab} from './qa/workbench';
 
 const probe = `<!doctype html><title>pending</title><script>
 document.title = JSON.stringify({
@@ -344,16 +345,22 @@ test('BRW-02 back, forward and reload move through the pages that were opened', 
 });
 
 const viewBounds = () =>
-	app.evaluate(({BrowserWindow}) => {
+	app.evaluate(({BrowserWindow, WebContentsView}) => {
 		const window = BrowserWindow.getAllWindows()[0];
-		const view = window.contentView.children[0] as
-			| {getBounds(): Electron.Rectangle; getVisible(): boolean}
-			| undefined;
-		return view ? {...view.getBounds(), visible: view.getVisible()} : null;
+		const view = window.contentView.children.find(
+			child => child instanceof WebContentsView,
+		);
+		return view instanceof WebContentsView
+			? {
+					...view.getBounds(),
+					visible: view.getVisible(),
+					url: view.webContents.getURL(),
+				}
+			: null;
 	});
 
 async function openBrowserTab() {
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await openWorkbenchTab(page, 'browser');
 	await expect(page.getByRole('textbox', {name: 'address'})).toBeVisible();
 }
 
@@ -378,6 +385,7 @@ test('BRW-03 a public address in the bar stops, asks, and opens after the user t
 	await notice
 		.getByRole('button', {name: 'turn on public sites and open it'})
 		.click();
+	await page.getByRole('button', {name: 'browser options'}).click();
 	await expect(
 		page.getByRole('checkbox', {name: 'allow public sites'}),
 	).toBeChecked();
@@ -392,22 +400,37 @@ test('BRW-03 staying on localhost dismisses the question and keeps the setting o
 	await page.getByRole('button', {name: 'go', exact: true}).click();
 	await page.getByRole('button', {name: 'stay on localhost'}).click();
 	await expect(page.getByRole('alert')).toHaveCount(0);
+	await page.getByRole('button', {name: 'browser options'}).click();
 	await expect(
 		page.getByRole('checkbox', {name: 'allow public sites'}),
 	).not.toBeChecked();
 });
 
-const viewMatchesRegion = async () => {
-	const box = await page.getByRole('region', {name: 'web page'}).boundingBox();
-	const view = await viewBounds();
-	return box && view
-		? view.visible &&
-				view.x === Math.round(box.x) &&
-				view.y === Math.round(box.y) &&
-				view.width === Math.round(box.width) &&
-				view.height === Math.round(box.height)
-		: false;
-};
+async function expectPagePlaced(url: string) {
+	await expect(async () => {
+		const box = await page
+			.getByRole('region', {name: 'web page'})
+			.evaluate(element => {
+				const bounds = element.getBoundingClientRect();
+				const pane = element
+					.closest('.shell-workbench')
+					?.getBoundingClientRect();
+				if (!pane) throw new Error('missing workbench');
+				const x = Math.ceil(Math.max(0, bounds.left, pane.left));
+				const y = Math.ceil(Math.max(0, bounds.top, pane.top));
+				return {
+					x,
+					y,
+					width: Math.floor(Math.min(innerWidth, bounds.right, pane.right)) - x,
+					height:
+						Math.floor(Math.min(innerHeight, bounds.bottom, pane.bottom)) - y,
+				};
+			});
+		expect(box.width).toBeGreaterThan(0);
+		expect(box.height).toBeGreaterThan(0);
+		expect(await viewBounds()).toEqual({...box, visible: true, url});
+	}).toPass({timeout: 5000});
+}
 
 for (const width of [1240, 1020, 840]) {
 	test(`BRW-01 the native view follows the panel at ${width}px`, async () => {
@@ -422,9 +445,75 @@ for (const width of [1240, 1020, 840]) {
 		await expect(
 			page.getByRole('status').filter({hasText: 'local'}),
 		).toBeVisible();
-		await expect.poll(viewMatchesRegion).toBe(true);
+		await expectPagePlaced(`${origin}/a`);
 	});
 }
+
+test('UI-12 browser stays beside the running terminal during dock and rail resizing', async () => {
+	await app.evaluate(({BrowserWindow}) =>
+		BrowserWindow.getAllWindows()[0].setContentSize(1280, 800),
+	);
+	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await page.getByRole('button', {name: 'start terminal'}).click();
+	await openBrowserTab();
+	await openAddress(`127.0.0.1:${port}/a`);
+	const dock = page.locator('.shell-bottom-panel');
+	const guest = page.getByRole('region', {name: 'web page'});
+	for (const [name, key] of [
+		['resize bottom panel', 'ArrowUp'],
+		['resize sidebar', 'ArrowRight'],
+	]) {
+		await page.getByRole('separator', {name}).press(key);
+		await expectPagePlaced(`${origin}/a`);
+		const term = await dock.boundingBox();
+		const web = await guest.boundingBox();
+		expect(term && web && term.x + term.width <= web.x).toBe(true);
+	}
+	const message = page.getByRole('textbox', {name: 'message', exact: true});
+	await message.fill('Keep this draft while resizing.');
+	// Sample during native resize, before React commits the new viewport size.
+	const resize = await dock.evaluateHandle(panel => ({
+		firstLayout: new Promise(resolve => {
+			window.addEventListener(
+				'resize',
+				() => {
+					const controls = Array.from(
+						document.querySelectorAll<HTMLElement>(
+							'.shell-composer textarea, .shell-composer button:not(:disabled)',
+						),
+					).filter(control => control.getClientRects().length > 0);
+					resolve({
+						height: panel.getBoundingClientRect().height,
+						misses: controls
+							.filter(control => {
+								const box = control.getBoundingClientRect();
+								return !control.contains(
+									document.elementFromPoint(
+										box.x + box.width / 2,
+										box.y + box.height / 2,
+									),
+								);
+							})
+							.map(
+								control =>
+									control.getAttribute('aria-label') ?? control.tagName,
+							),
+					});
+				},
+				{once: true, capture: true},
+			);
+		}),
+	}));
+	await app.evaluate(({BrowserWindow}) =>
+		BrowserWindow.getAllWindows()[0].setContentSize(1280, 480),
+	);
+	expect(await resize.evaluate(result => result.firstLayout)).toEqual({
+		height: 180,
+		misses: [],
+	});
+	await expectPagePlaced(`${origin}/a`);
+	await expect(message).toHaveValue('Keep this draft while resizing.');
+});
 
 test('BRW-01 the native view steps aside for an open dialog and returns after it closes', async () => {
 	await openBrowserTab();
@@ -432,19 +521,36 @@ test('BRW-01 the native view steps aside for an open dialog and returns after it
 		.getByRole('textbox', {name: 'address'})
 		.fill(`127.0.0.1:${port}/a`);
 	await page.getByRole('button', {name: 'go', exact: true}).click();
-	await expect.poll(async () => (await viewBounds())?.visible).toBe(true);
-	await page.evaluate(() => {
-		const dialog = document.createElement('dialog');
-		dialog.id = 'test-modal';
-		dialog.textContent = 'modal';
-		document.body.appendChild(dialog);
-		dialog.showModal();
+	await expectPagePlaced(`${origin}/a`);
+	const details = page.getByRole('button', {
+		name: 'Thread details',
+		exact: true,
 	});
+	await details.click();
+	await expect(
+		page.getByRole('dialog', {name: 'Thread details'}),
+	).toBeVisible();
 	await expect.poll(async () => (await viewBounds())?.visible).toBe(false);
-	await page.evaluate(() => {
-		(document.getElementById('test-modal') as HTMLDialogElement).close();
-	});
-	await expect.poll(async () => (await viewBounds())?.visible).toBe(true);
+	await page.keyboard.press('Escape');
+	await expect(details).toBeFocused();
+	await expectPagePlaced(`${origin}/a`);
+});
+
+test('BRW-01 browser options reposition the page and the profile menu covers it', async () => {
+	await openBrowserTab();
+	await openAddress(`${origin}/a`);
+	await expectPagePlaced(`${origin}/a`);
+	const options = page.getByRole('button', {name: 'browser options'});
+	await options.click();
+	await expectPagePlaced(`${origin}/a`);
+	const profile = page.getByRole('combobox', {name: 'browser profile'});
+	await profile.click();
+	await expect(page.getByRole('listbox')).toBeVisible();
+	await expect.poll(async () => (await viewBounds())?.visible).toBe(false);
+	await profile.press('Escape');
+	await expectPagePlaced(`${origin}/a`);
+	await options.click();
+	await expectPagePlaced(`${origin}/a`);
 });
 
 test('BRW-01 closing the view removes it', async () => {
@@ -531,20 +637,7 @@ test('BRW-01 after switching project with the browser tab open the next page is 
 		url: `${origin}/a`,
 	});
 	expect(result).toMatchObject({ok: true, value: {status: 'ready'}});
-	const region = page.getByRole('region', {name: 'web page'});
-	await expect
-		.poll(async () => {
-			const box = await region.boundingBox();
-			const view = await viewBounds();
-			return box && view
-				? view.visible &&
-						view.x === Math.round(box.x) &&
-						view.y === Math.round(box.y) &&
-						view.width === Math.round(box.width) &&
-						view.height === Math.round(box.height)
-				: false;
-		})
-		.toBe(true);
+	await expectPagePlaced(`${origin}/a`);
 });
 
 test('BRW-03 reload of a public page is refused once public browsing is turned off', async () => {
@@ -573,20 +666,7 @@ test('BRW-01 opening the project that is already open keeps the next page placed
 	expect(reopened).toMatchObject({ok: true});
 	const result = await call('open', {projectId, url: `${origin}/a`});
 	expect(result).toMatchObject({ok: true, value: {status: 'ready'}});
-	const region = page.getByRole('region', {name: 'web page'});
-	await expect
-		.poll(async () => {
-			const box = await region.boundingBox();
-			const view = await viewBounds();
-			return box && view
-				? view.visible &&
-						view.x === Math.round(box.x) &&
-						view.y === Math.round(box.y) &&
-						view.width === Math.round(box.width) &&
-						view.height === Math.round(box.height)
-				: false;
-		})
-		.toBe(true);
+	await expectPagePlaced(`${origin}/a`);
 });
 
 test('BRW-03 the same blocked link clicked again after staying on localhost asks again', async () => {
@@ -909,6 +989,7 @@ async function openAddress(url: string) {
 
 test('BRW-05 the profile chosen in the panel decides where the page keeps its cookies', async () => {
 	await openBrowserTab();
+	await page.getByRole('button', {name: 'browser options'}).click();
 	const picker = page.getByRole('combobox', {name: 'browser profile'});
 	await expectValue(picker, 'project');
 	await choose(picker, 'incognito');
@@ -925,6 +1006,7 @@ test('BRW-05 the profile chosen in the panel decides where the page keeps its co
 
 test('BRW-05 a profile is added and removed from the panel, and removing asks first', async () => {
 	await openBrowserTab();
+	await page.getByRole('button', {name: 'browser options'}).click();
 	await page.getByText('manage profiles and data').click();
 	await page.getByRole('textbox', {name: 'new profile name'}).fill('Docs');
 	await page.getByRole('button', {name: 'add profile'}).click();
@@ -960,6 +1042,7 @@ test('BRW-08 clearing data from the panel asks first, then empties the profile a
 	await openBrowserTab();
 	await openAddress(`127.0.0.1:${port}/cookie`);
 	expect(await cookiesIn(`persist:browser-${projectId}`)).toEqual(['sid']);
+	await page.getByRole('button', {name: 'browser options'}).click();
 	await page.getByText('manage profiles and data').click();
 	await page.getByRole('button', {name: 'clear data for this profile'}).click();
 	await expect(page.getByRole('alert')).toContainText('cannot be undone');
@@ -984,6 +1067,7 @@ test('BRW-09 the panel opens the current page in the system browser after the na
 		};
 	});
 	await openBrowserTab();
+	await page.getByRole('button', {name: 'browser options'}).click();
 	const button = page.getByRole('button', {name: 'open in system browser'});
 	await expect(button).toBeDisabled();
 	await openAddress(`127.0.0.1:${port}/a`);

@@ -70,6 +70,7 @@ function deferred<T>() {
 
 function fixture() {
 	const calls: string[] = [];
+	const countedStatusReads: boolean[] = [];
 	let listener: ((event: FilesEvent) => void) | undefined;
 	const states: ReviewState[] = [];
 	const holds: Array<ReturnType<typeof deferred<IpcResult<ReviewStatus>>>> = [];
@@ -90,7 +91,8 @@ function fixture() {
 				calls.push(`agent:${path}`);
 				return agent(path);
 			},
-			status: async () => {
+			status: async ({includeLineCounts}) => {
+				countedStatusReads.push(includeLineCounts === true);
 				calls.push('status');
 				const hold = holds.shift();
 				return hold ? hold.promise : current;
@@ -111,6 +113,7 @@ function fixture() {
 	return {
 		controller,
 		calls,
+		countedStatusReads,
 		holds,
 		states,
 		emit: (event: FilesEvent) => listener?.(event),
@@ -298,20 +301,23 @@ test('GIT-05 a refresh clears a selection that is no longer touched', async t =>
 
 test('GIT-04 review opening after a clean Files read selects the new sole change', async t => {
 	const f = fixture();
-	f.controller.setOpen(false);
 	f.set(ok(status([])));
-	f.controller.select('p');
+	f.controller.select('p', false);
 	await f.flush();
 	f.set(ok(status([entry('only.ts', {unstaged: 'modified'})])));
 	await f.controller.refresh();
 	await f.flush();
 	t.is(f.controller.getState().selected, null);
-	f.controller.setOpen(true);
+	f.controller.select('p', true);
 	await f.flush();
 	t.deepEqual(f.controller.getState().selected, {
 		path: 'only.ts',
 		staged: false,
 	});
+	f.controller.select('p', false);
+	f.emit({type: 'review-changed', projectId: 'p'});
+	await f.flush();
+	t.deepEqual(f.countedStatusReads, [false, false, true, false]);
 });
 
 test('GIT-03 duplicate Git records for a path retain both sides through refresh', async t => {

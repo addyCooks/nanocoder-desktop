@@ -6,7 +6,6 @@ import {
 	threadAppearance,
 	threadGroups,
 } from '@/renderer/thread-rail-model';
-import {Button} from '@/renderer/ui';
 import type {ThreadInfo} from '@/shared/ipc';
 import type {RetentionWarning} from '@/shared/retention';
 
@@ -16,13 +15,9 @@ interface ThreadRailProps {
 	activeThreadId: string | null;
 	pending: boolean;
 	now: Date;
-	importCount: number | null;
 	retention?: {hint: string; byThread: ReadonlyMap<string, RetentionWarning>};
-	newThreadShortcut?: string;
-	onNew(projectId: string): void;
 	onOpen(threadId: string): void;
 	onOpenArchives(opener: HTMLElement): void;
-	onOpenImport(): void;
 }
 
 export function ThreadRail(props: ThreadRailProps): React.ReactElement {
@@ -31,11 +26,6 @@ export function ThreadRail(props: ThreadRailProps): React.ReactElement {
 	const active = groups.filter(
 		group => group.id !== 'archived' && group.threads.length > 0,
 	);
-	const newReason = props.pending
-		? 'another thread request is pending'
-		: props.projectId
-			? undefined
-			: 'select a project first';
 	const row = (thread: ThreadInfo) => {
 		const status = threadAppearance(thread);
 		const selected = thread.id === props.activeThreadId;
@@ -66,36 +56,27 @@ export function ThreadRail(props: ThreadRailProps): React.ReactElement {
 					disabled={props.pending}
 					onClick={() => props.onOpen(thread.id)}
 				>
+					<span
+						aria-hidden="true"
+						className={`thread-glyph thread-glyph--${status.tone}`}
+					>
+						{thread.runState === 'ready' ? (
+							<Icon name="thread" size={14} />
+						) : (
+							status.glyph
+						)}
+					</span>
 					<span className="thread-copy">
 						<span className="thread-title">{thread.title}</span>
 						{riskLabel && <span className="thread-retention">{riskLabel}</span>}
-						{selected && (
-							<span className="thread-state-label">
-								{status.label} · {age}
-							</span>
-						)}
 					</span>
-					{!selected && age}
+					{age}
 				</button>
 			</li>
 		);
 	};
 	return (
 		<section className="thread-rail" aria-label="project threads">
-			<Button
-				aria-label="new thread"
-				title={newReason}
-				disabled={Boolean(newReason)}
-				className="thread-new"
-				keyHint={props.newThreadShortcut}
-				onClick={() => {
-					if (props.projectId) props.onNew(props.projectId);
-				}}
-			>
-				<Icon name="plus" />
-				new thread
-			</Button>
-			{newReason && <p className="thread-rail-note">{newReason}</p>}
 			{props.projectId && groups.every(group => group.threads.length === 0) && (
 				<p className="thread-rail-note">no threads yet</p>
 			)}
@@ -116,23 +97,11 @@ export function ThreadRail(props: ThreadRailProps): React.ReactElement {
 				<button
 					type="button"
 					className="sidebar-link"
-					aria-haspopup="dialog"
 					onClick={event => props.onOpenArchives(event.currentTarget)}
 				>
 					<Icon name="archive" />
 					<span className="sidebar-link-label">archived</span>
 					<span className="sidebar-link-count">{archived.length}</span>
-				</button>
-			)}
-			{props.projectId && props.importCount !== null && (
-				<button
-					type="button"
-					className="sidebar-link"
-					onClick={props.onOpenImport}
-				>
-					<Icon name="import" />
-					<span className="sidebar-link-label">import sessions</span>
-					<span className="sidebar-link-count">{props.importCount}</span>
 				</button>
 			)}
 		</section>

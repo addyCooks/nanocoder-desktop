@@ -1,7 +1,12 @@
 import type {AgentChangesService} from '@/main/git/agent-changes';
 import type {GitService} from '@/main/git/git-service';
 import type {TurnTracker} from '@/main/git/turn-tracker';
-import type {AgentDiff, ReviewDiff, ReviewStatus} from '@/shared/review';
+import type {
+	AgentDiff,
+	ReviewDiff,
+	ReviewRequests,
+	ReviewStatus,
+} from '@/shared/review';
 
 // Joins Git's view of the work tree with the turn tracker's labels (GIT-05).
 export class ReviewService {
@@ -11,8 +16,11 @@ export class ReviewService {
 		private readonly agent: AgentChangesService,
 	) {}
 
-	async status(request: {projectId: string}): Promise<ReviewStatus> {
-		const status = await this.git.status(request.projectId);
+	async status(request: ReviewRequests['status']): Promise<ReviewStatus> {
+		if (request.refresh) this.git.invalidate(request.projectId);
+		const status = request.includeLineCounts
+			? await this.git.reviewStatus(request.projectId)
+			: await this.git.status(request.projectId);
 		if (!status.available) return {available: false, reason: status.reason};
 		const turn = this.tracker.latest(request.projectId);
 		const touched = new Set(turn?.touched ?? []);

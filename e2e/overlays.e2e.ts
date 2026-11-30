@@ -34,11 +34,16 @@ test.beforeAll(async () => {
 			bin: {nanocoder: 'dist/cli.js'},
 		}),
 	);
-	app = await electron.launch({
-		args: ['.', `--user-data-dir=${path.join(work, 'profile')}`],
+	app = await launchApp();
+});
+
+function launchApp() {
+	const profile = mkdtempSync(path.join(work, 'profile-'));
+	return electron.launch({
+		args: ['.', `--user-data-dir=${profile}`],
 		env: qaEnvironment(process.env, {cliPath: cli, nodePath: process.execPath}),
 	});
-});
+}
 
 test.afterAll(async () => {
 	await app?.close();
@@ -109,9 +114,9 @@ test('no results remain keyboard safe', async () => {
 	});
 	const input = palette.getByRole('combobox');
 	await input.fill('no-matching-action');
-	await expect(
-		palette.getByText('no threads or actions found. try a different search.'),
-	).toBeVisible();
+	await expect(palette.getByText('No matches', {exact: true})).toBeVisible();
+	await expect(palette.locator('.overlay-hint')).toHaveCount(0);
+	await expect(input).toBeFocused();
 	await expect(input).toHaveAttribute('aria-expanded', 'false');
 	await expect(palette.getByRole('listbox')).toHaveCount(0);
 	await page.keyboard.press('ArrowDown');
@@ -121,14 +126,21 @@ test('no results remain keyboard safe', async () => {
 	await expect(palette).toBeHidden();
 });
 
-test('the command palette shell keeps the reference height cap at the default window size', async () => {
+test('the command palette fits a short window and caps its height at 517px', async () => {
 	const page = await app.firstWindow();
+	await page.setViewportSize({width: 1020, height: 560});
 	await page.keyboard.press(paletteKey);
 	const palette = page.getByRole('dialog', {
 		name: 'command palette',
 		exact: true,
 	});
 	await expect(palette.getByRole('combobox')).toBeFocused();
+	const shortBounds = await palette.boundingBox();
+	expect(shortBounds).not.toBeNull();
+	expect(
+		(shortBounds?.y ?? 0) + (shortBounds?.height ?? 0),
+	).toBeLessThanOrEqual(560 - 16);
+	await page.setViewportSize({width: 1240, height: 900});
 	await expect(palette.locator('.dialog-shell')).toHaveCSS(
 		'max-height',
 		'517px',
@@ -207,16 +219,16 @@ test('overlays match both themes at every width and retain visible keyboard focu
 				name: 'command palette',
 				exact: true,
 			});
-			await expect(palette).toHaveCSS('width', '520px');
+			await expect(palette).toHaveCSS('width', '512px');
 			const bounds = await palette.boundingBox();
-			expect(bounds?.y).toBeGreaterThanOrEqual(40);
+			expect(bounds?.y).toBe(80);
 			expect((bounds?.y ?? 0) + (bounds?.height ?? 0)).toBeLessThanOrEqual(860);
 			expect(
-				Math.abs((bounds?.y ?? 0) + (bounds?.height ?? 0) / 2 - 450),
+				Math.abs((bounds?.x ?? 0) + (bounds?.width ?? 0) / 2 - width / 2),
 			).toBeLessThan(1);
 			await expect(palette.locator('.dialog-shell')).toHaveCSS(
 				'box-shadow',
-				'none',
+				'rgba(0, 0, 0, 0.14) 0px 2px 10px 0px',
 			);
 			await expect(
 				page.getByRole('combobox', {
@@ -375,6 +387,39 @@ test('settled toast contrast passes in both themes and active hosts without focu
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('Tab passes a departing notification on the way to the conversation', async () => {
+	const focusApp = await launchApp();
+	try {
+		const page = await focusApp.firstWindow();
+		await page.setViewportSize({width: 840, height: 900});
+		await page.emulateMedia({reducedMotion: 'reduce'});
+		const time = new Date('2030-01-01T00:00:00Z');
+		await page.clock.install({time});
+		await page.clock.pauseAt(new Date(time.getTime() + 60_000));
+		const palette = page.getByRole('button', {name: 'command palette'});
+		await palette.press('Enter');
+		await page
+			.getByRole('combobox', {name: 'find a thread or action'})
+			.fill('switch to');
+		await page.keyboard.press('Enter');
+		const notification = page.getByRole('status', {name: 'notification'});
+		const toast = notification.getByText(/^switched to (light|dark) theme$/);
+		await expect(toast).toHaveAttribute('data-exiting', 'false');
+		await page.clock.runFor(2400);
+		await expect(toast).toHaveAttribute('data-exiting', 'true');
+		await expect(palette).toBeFocused();
+		await page.keyboard.press('Tab');
+		const conversation = page.getByRole('region', {
+			name: 'conversation',
+			exact: true,
+		});
+		await expect(conversation).toBeFocused();
+		await expect(conversation).toHaveCSS('outline-width', '2px');
+	} finally {
+		await focusApp.close();
+	}
+});
+
 test('projects dialog adds and the palette opens and locates projects through the existing project controls', async () => {
 	const page = await app.firstWindow();
 	const folder = path.join(work, 'palette-project');
@@ -527,10 +572,10 @@ test('keyboard selection stays visible when recent projects overflow the palette
 		page.getByRole('option', {name: /keyboard shortcuts/}),
 	).toHaveAttribute('aria-selected', 'true');
 	const visible = await page.evaluate(() => {
-		const option = document.querySelector(
+		const dialog = document.querySelector('dialog[open]');
+		const option = dialog?.querySelector(
 			'[role="option"][aria-selected="true"]',
 		);
-		const dialog = document.querySelector('dialog[open]');
 		if (!option || !dialog) return false;
 		const row = option.getBoundingClientRect();
 		const bounds = dialog.getBoundingClientRect();
@@ -682,8 +727,12 @@ for (const modal of ['closed', 'palette', 'shortcuts'] as const) {
 			const trigger = page.getByRole('button', {name: 'command palette'});
 			const notifications = page.locator('.toast-region');
 			await expect(notifications).toHaveCount(2);
-			const previousRegion = await notifications
-				.nth(modal === 'closed' ? 1 : 0)
+			const previousRegion = await page
+				.locator(
+					modal === 'closed'
+						? '.shell-main-area > .toast-region'
+						: 'dialog .toast-region',
+				)
 				.elementHandle();
 			if (!previousRegion) throw new Error('Missing persistent notification');
 			await trigger.click();
@@ -750,9 +799,47 @@ for (const modal of ['closed', 'palette', 'shortcuts'] as const) {
 			await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 			await expect(focused).toBeFocused();
 			await previousRegion.dispose();
+			if (modal === 'closed') {
+				await page.getByRole('button', {name: 'settings', exact: true}).click();
+				await expect(page.getByRole('alert')).toHaveText(
+					'fixture save failure',
+				);
+				await expect(notification).toBeEmpty();
+				await page.keyboard.press('Escape');
+				await expect(notification).toBeEmpty();
+			}
 		} finally {
 			await app.evaluate(() => (globalThis as FailureMain).failThemeSave?.());
 			await page.keyboard.press('Escape');
 		}
 	});
 }
+
+test('Appearance reports a failed theme save inline and leaves no notification after closing', async () => {
+	const page = await app.firstWindow();
+	await page.reload();
+	await app.evaluate(({ipcMain}) => {
+		ipcMain.removeHandler('store:update-settings');
+		ipcMain.handle('store:update-settings', () => ({
+			ok: false,
+			error: {
+				code: 'INTERNAL',
+				message: 'fixture save failure',
+				retryable: true,
+			},
+		}));
+	});
+	await page.getByRole('button', {name: 'settings', exact: true}).click();
+	const settings = page.getByRole('dialog', {name: 'settings', exact: true});
+	await settings.getByRole('radio', {name: 'light', exact: true}).click();
+	await expect(settings.getByRole('alert')).toHaveText('fixture save failure');
+	await expect(
+		settings.getByRole('radio', {name: 'dark', exact: true}),
+	).toBeChecked();
+	const notification = page.getByRole('status', {name: 'notification'});
+	await expect(notification).toBeEmpty();
+	await page.keyboard.press('Escape');
+	await expect(settings).toBeHidden();
+	await expect(notification).toBeEmpty();
+	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+});

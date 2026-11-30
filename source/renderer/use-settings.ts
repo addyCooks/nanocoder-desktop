@@ -23,6 +23,10 @@ export function useSettings() {
 		void controller.load();
 		return () => controller.dispose();
 	}, [controller]);
+	useEffect(() => {
+		document.documentElement.dataset.bodyFont = state.settings.bodyFont;
+		document.documentElement.dataset.codeFont = state.settings.codeFont;
+	}, [state.settings.bodyFont, state.settings.codeFont]);
 	return {
 		settings: state.settings,
 		loaded: state.loaded,

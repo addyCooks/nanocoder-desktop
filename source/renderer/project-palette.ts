@@ -16,7 +16,7 @@ export function projectPalette(controls: ProjectControls): PaletteAction[] {
 		{
 			id: `project-open-${project.id}`,
 			label: `open project ${project.displayName}`,
-			glyph: '▸',
+			icon: 'folder',
 			keywords: `recent ${project.canonicalRoot}`,
 			disabledReason:
 				busy ??
@@ -28,7 +28,7 @@ export function projectPalette(controls: ProjectControls): PaletteAction[] {
 		{
 			id: `project-locate-${project.id}`,
 			label: `locate project ${project.displayName}`,
-			glyph: '⌗',
+			icon: 'search',
 			keywords: `moved folder ${project.canonicalRoot}`,
 			disabledReason: busy,
 			run: () => controls.onLocate(project.id),

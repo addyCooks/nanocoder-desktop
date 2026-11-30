@@ -29,8 +29,8 @@ export async function confirmProjectTrust(
 			message: refusal.summary,
 			detail: [
 				`canonical root · resolved folder\n${root}`,
+				'trusting this folder allows project-defined code to run on this computer. Provider endpoints may receive prompts and code.',
 				summary.details,
-				'trusting this folder allows project-defined code to run on this computer.',
 			].join('\n\n'),
 			buttons: ['trust folder and open', 'cancel'],
 			defaultId: 1,

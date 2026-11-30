@@ -91,7 +91,7 @@ test('GIT-04 measure first render and keyboard scrolling on the 5,000-row fixtur
 		await expect(
 			page.getByRole('textbox', {name: 'message', exact: true}),
 		).toBeEnabled();
-		await page.getByRole('button', {name: 'open project files'}).click();
+		await page.getByRole('button', {name: 'Toggle workbench'}).click();
 		await page.getByRole('tab', {name: 'review'}).click();
 		const largeFile = page
 			.getByRole('list', {name: 'changed files'})

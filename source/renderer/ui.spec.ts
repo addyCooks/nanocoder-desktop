@@ -33,7 +33,6 @@ test('every badge has a word as well as a decorative state glyph', t => {
 	for (const status of [
 		'running',
 		'approval',
-		'ready',
 		'interrupted',
 		'view-only',
 		'failed',

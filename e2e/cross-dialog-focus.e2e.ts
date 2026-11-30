@@ -42,50 +42,51 @@ test.afterAll(async () => {
 	rmSync(work, {recursive: true, force: true});
 });
 
-function runtimeButton(page: Page) {
-	return page.getByRole('button', {name: 'runtime details', exact: true});
+function settingsButton(page: Page) {
+	return page.getByRole('button', {name: 'settings', exact: true});
 }
 
-function runtimeDialog(page: Page) {
-	return page.getByRole('dialog', {name: 'runtime details', exact: true});
+function settingsDialog(page: Page) {
+	return page.getByRole('dialog', {name: 'settings', exact: true});
 }
 
-test('Escape closes a header runtime dialog and focus returns to its button', async () => {
+test('Escape closes settings and focus returns to its button', async () => {
 	const page = await app.firstWindow();
-	const opener = runtimeButton(page);
+	const opener = settingsButton(page);
 	await opener.focus();
 	await page.keyboard.press('Enter');
-	await expect(runtimeDialog(page)).toBeVisible();
+	await expect(settingsDialog(page)).toBeVisible();
 	await page.keyboard.press('Escape');
-	await expect(runtimeDialog(page)).toBeHidden();
+	await expect(settingsDialog(page)).toBeHidden();
 	await expect(opener).toBeFocused();
 });
 
-test('the palette replaces a header runtime dialog and Escape returns focus to the runtime button', async () => {
+test('the palette replaces settings and Escape returns focus to the settings button', async () => {
 	const page = await app.firstWindow();
-	const opener = runtimeButton(page);
+	const opener = settingsButton(page);
 	await opener.focus();
 	await page.keyboard.press('Enter');
-	await expect(runtimeDialog(page)).toBeVisible();
+	await expect(settingsDialog(page)).toBeVisible();
 	await page.keyboard.press(paletteKey);
 	const palette = page.getByRole('dialog', {
 		name: 'command palette',
 		exact: true,
 	});
 	await expect(palette).toBeVisible();
-	await expect(runtimeDialog(page)).toHaveCount(0);
+	await expect(settingsDialog(page)).toHaveCount(0);
 	await expect(palette.getByRole('combobox')).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(palette).toBeHidden();
 	await expect(opener).toBeFocused();
 });
 
-test('capabilities opened from runtime details returns focus to the runtime button on Escape', async () => {
+test('capabilities opened from runtime details returns focus to the settings button on Escape', async () => {
 	const page = await app.firstWindow();
-	const opener = runtimeButton(page);
+	const opener = settingsButton(page);
 	await opener.focus();
 	await page.keyboard.press('Enter');
-	const runtime = runtimeDialog(page);
+	const runtime = settingsDialog(page);
+	await runtime.getByRole('tab', {name: 'runtime', exact: true}).click();
 	await expect(runtime).toBeVisible();
 	await runtime
 		.getByRole('button', {name: 'capabilities', exact: true})

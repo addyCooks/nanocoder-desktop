@@ -6,7 +6,9 @@ export async function openSeededProject(
 	reload: () => Promise<unknown> = () => page.reload(),
 ): Promise<void> {
 	await reload();
-	await expect(page.locator('.project-switch-root')).toHaveText(canonicalRoot);
+	await expect(
+		page.getByRole('button', {name: 'switch project'}),
+	).toHaveAccessibleDescription(canonicalRoot);
 	const dialog = page.getByRole('dialog', {name: 'your projects'});
 	if (!(await dialog.isVisible()))
 		await page
@@ -21,7 +23,10 @@ export async function openSeededProject(
 		exact: true,
 	});
 	await expect(recent).toBeVisible();
-	await recent.getByRole('button', {name: 'open project', exact: true}).click();
+	await recent
+		.locator('button[aria-current="true"]')
+		.filter({has: page.getByTitle(canonicalRoot, {exact: true})})
+		.click();
 	await expect(page.getByLabel('project trust feedback')).toContainText(
 		'project ready',
 	);

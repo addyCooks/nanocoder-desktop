@@ -1,22 +1,33 @@
-import {writeFileSync} from 'node:fs';
+import {readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import type {SessionNotification} from '@agentclientprotocol/sdk';
 import test from 'ava';
-import {connectNanocoder, NanocoderFailure} from '@/main/nanocoder/acp-client';
 import {
-	fakeEvents,
+	connectNanocoder,
+	type NanocoderConnection,
+	NanocoderFailure,
+} from '@/main/nanocoder/acp-client';
+import {
 	fakeProject,
 	removeFakeProjects,
 } from '@/main/nanocoder/fixtures/fake-project';
 import type {NanocoderMode} from '@/shared/ipc';
 
 test.after.always(removeFakeProjects);
+
+const requestLogName = '.fake-control-requests';
+
 function connect(
 	scenario?: string,
 	onUpdate?: (update: SessionNotification['update']) => void,
 ) {
+	const root = fakeProject(scenario);
 	return connectNanocoder({
-		root: fakeProject(scenario),
+		root,
+		env: {
+			...process.env,
+			FAKE_CONTROL_REQUEST_LOG: path.join(root, requestLogName),
+		},
 		runtime: {
 			nodePath: process.execPath,
 			cliPath: path.join(
@@ -28,6 +39,16 @@ function connect(
 		shutdownGraceMs: 20,
 		onUpdate,
 	});
+}
+
+async function countRequests(connection: NanocoderConnection, method: string) {
+	// Let the fixture finish reading stdin before checking for duplicate or refused requests.
+	await connection.close();
+	const log = readFileSync(
+		path.join(connection.agent.root, requestLogName),
+		'utf8',
+	);
+	return log.split('\n').filter(received => received === method).length;
 }
 
 test('ACP retains bounded offers only for safely acknowledged new and resumed sessions (ACP-13 ACP-14)', async t => {
@@ -59,11 +80,7 @@ test('ACP rejects even an advertised unknown initial mode rather than using upst
 	await t.throwsAsync(connection.newSession('future' as NanocoderMode), {
 		instanceOf: NanocoderFailure,
 	});
-	t.false(
-		fakeEvents(connection.stderr.lines()).some(
-			event => event.method === 'session/set_mode',
-		),
-	);
+	t.is(await countRequests(connection, 'session/set_mode'), 0);
 });
 
 test('ACP provider acknowledgement replaces the model for all project sessions using one mutation RPC (CHAT-10 ACP-14)', async t => {
@@ -78,12 +95,7 @@ test('ACP provider acknowledgement replaces the model for all project sessions u
 		connection.getSessionOffers(two.id)?.configOptions?.[1]?.currentValue,
 		'confirmed',
 	);
-	t.is(
-		fakeEvents(connection.stderr.lines()).filter(
-			event => event.method === 'session/set_config_option',
-		).length,
-		1,
-	);
+	t.is(await countRequests(connection, 'session/set_config_option'), 1);
 });
 
 test('ACP config failure after partial upstream mutation blocks prompts even after another fresh same-process session (ACP-14)', async t => {
@@ -94,11 +106,7 @@ test('ACP config failure after partial upstream mutation blocks prompts even aft
 	const two = await connection.newSession('normal');
 	await t.throwsAsync(connection.prompt(one.id, 'fixture'));
 	await t.throwsAsync(connection.prompt(two.id, 'fixture'));
-	t.false(
-		fakeEvents(connection.stderr.lines()).some(
-			event => event.method === 'session/prompt',
-		),
-	);
+	t.is(await countRequests(connection, 'session/prompt'), 0);
 });
 
 test('ACP live mode failures leave the session unable to prompt (DEC-31)', async t => {
@@ -107,11 +115,7 @@ test('ACP live mode failures leave the session unable to prompt (DEC-31)', async
 	const session = await connection.newSession('normal');
 	await t.throwsAsync(connection.setMode(session.id, 'plan'));
 	await t.throwsAsync(connection.prompt(session.id, 'fixture'));
-	t.false(
-		fakeEvents(connection.stderr.lines()).some(
-			event => event.method === 'session/prompt',
-		),
-	);
+	t.is(await countRequests(connection, 'session/prompt'), 0);
 });
 
 test('ACP live mode changes wait for acknowledgement before admitting any prompt (DEC-31)', async t => {
@@ -129,11 +133,7 @@ test('ACP live mode changes wait for acknowledgement before admitting any prompt
 	await t.throwsAsync(connection.prompt(session.id, 'fixture'));
 	await connection.close();
 	await changing;
-	t.false(
-		fakeEvents(connection.stderr.lines()).some(
-			event => event.method === 'session/prompt',
-		),
-	);
+	t.is(await countRequests(connection, 'session/prompt'), 0);
 });
 
 test('ACP current config notification refreshes main-owned offers before display callbacks (ACP-14)', async t => {
@@ -230,11 +230,7 @@ test('ACP unsolicited config notification cannot clear same-process uncertainty 
 		connection.prompt(session.id, 'fixture must stay blocked'),
 		{code: 'AGENT_UNAVAILABLE'},
 	);
-	t.false(
-		fakeEvents(connection.stderr.lines()).some(
-			event => event.method === 'session/prompt',
-		),
-	);
+	t.is(await countRequests(connection, 'session/prompt'), 0);
 });
 
 test('ACP replayed config remains display-only and cannot publish authoritative offers (ACP-14)', async t => {

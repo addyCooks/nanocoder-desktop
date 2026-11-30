@@ -8,16 +8,16 @@
 	padding: 0 14px;
 }
 
-.composer-control-rail > .ui-button:not(.composer-send) {
+.composer-control-group > .ui-button:not(.composer-send) {
 	min-height: 34px;
 	padding: 0 10px;
 	border-color: transparent;
 	border-radius: 6px;
-	background: var(--colors-surface-elevated);
+	background: transparent;
 	font-size: 13px;
 }
 
-.composer-control-rail > .ui-button:not(.composer-send):hover:not(:disabled) {
+.composer-control-group > .ui-button:not(.composer-send):hover:not(:disabled) {
 	border-color: transparent;
 	background: var(--colors-stroke);
 }
@@ -43,8 +43,6 @@
 	min-width: 0;
 	overflow: hidden;
 	gap: 0;
-	padding: 14px 12px 8px;
-	border-radius: 14px;
 }
 
 .composer .composer-inactive-control:disabled {
@@ -61,7 +59,7 @@
 	display: block;
 	width: 100%;
 	min-width: 0;
-	min-height: 56px;
+	min-height: 48px;
 	max-height: 160px;
 	resize: none;
 	margin: 0;
@@ -70,7 +68,16 @@
 	color: var(--colors-on-surface);
 	background: transparent;
 	font: inherit;
-	line-height: 1.7;
+	line-height: 1.5;
+}
+
+.app-shell:has(.shell-bottom-panel) .composer textarea {
+	/* Grow the draft only into space above the dock's 300px chat reserve. */
+	max-height: clamp(
+		48px,
+		calc(48px + 100dvh - var(--shell-bottom-height) - 300px),
+		160px
+	);
 }
 
 .composer textarea::placeholder {
@@ -91,6 +98,20 @@
 	min-height: 36px;
 }
 
+.composer-control-group {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.composer-send-actions {
+	margin-inline-start: auto;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+}
+
 .composer .composer-pill {
 	display: flex;
 	align-items: center;
@@ -108,12 +129,13 @@
 }
 
 .composer .composer-model {
-	width: 210px;
+	width: auto;
+	max-width: 210px;
 	padding: 0;
 }
 
 .composer .composer-mode {
-	width: 140px;
+	width: auto;
 	padding: 0;
 }
 
@@ -124,6 +146,7 @@
 
 .composer .composer-pill .dropdown-trigger {
 	height: 34px;
+	background: transparent;
 	font-size: 13px;
 }
 
@@ -147,7 +170,7 @@
 	padding: 0;
 	border: 0;
 	border-radius: 50%;
-	background: var(--colors-surface-elevated);
+	background: var(--colors-surface-panel);
 	font-size: 16px;
 	line-height: 1;
 	color: var(--colors-on-surface-muted);
@@ -165,16 +188,6 @@
 
 .composer .composer-send[data-state="running"] {
 	color: var(--colors-on-surface);
-}
-
-.composer-context-gauge {
-	height: 2px;
-	overflow: hidden;
-}
-.composer-context-gauge > span {
-	display: block;
-	height: 100%;
-	background: var(--colors-primary);
 }
 
 .composer-options {
@@ -199,7 +212,7 @@
 }
 .composer-options-toggle:hover,
 .composer-options-toggle[aria-expanded="true"] {
-	background: var(--colors-surface-elevated);
+	background: var(--colors-stroke);
 	color: var(--colors-on-surface);
 }
 .composer-options-toggle:focus-visible {
@@ -232,4 +245,52 @@
 /* An empty thread centres the draft composer; the shell owns the centring. */
 .shell-stream[data-composer-placement="centred"] .shell-composer {
 	padding-bottom: 0;
+}
+
+.composer-project {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 -18px;
+	padding: 8px 16px 24px;
+	border-radius: var(--components-composer-rounded)
+		var(--components-composer-rounded) 0 0;
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface-muted);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.shell-composer {
+	container-type: inline-size;
+}
+
+@container (max-width: 520px) {
+	.composer .composer-control-rail {
+		flex-wrap: wrap;
+	}
+}
+
+.shell-stream[data-composer-placement="centred"] .composer {
+	max-width: 672px;
+	margin-inline: auto;
+}
+
+.composer-options .sr-only {
+	bottom: 0;
+}
+
+.shell-stream[data-composer-placement="bottom"] .shell-composer,
+.shell-stream[data-composer-placement="bottom"] .shell-approval-shelf {
+	max-width: 1120px;
+}
+.shell-stream[data-composer-placement="bottom"] .shell-conversation-footer {
+	padding-inline: 24px;
+}
+.shell-stream[data-composer-placement="centred"] .shell-composer {
+	max-width: 672px;
+}
+.shell-stream[data-composer-placement="centred"]
+	.technical-gate:has(> .conversation-stream[data-empty]) {
+	padding-block: 0;
 }

@@ -1350,8 +1350,29 @@ export function createThreadService(
 				.list(projectId, archiveState)
 				.map(presentThread);
 		},
-		createThread: async ({projectId}) => {
+		createThread: async ({projectId, reuseDraftId}) => {
 			const project = getProject(projectId);
+			if (
+				reuseDraftId &&
+				options.store.getUiState().activeThreadId === reuseDraftId
+			) {
+				const row = options.store.threads.get(projectId, reuseDraftId);
+				if (
+					row?.runState === 'new' &&
+					row.archiveState === 'active' &&
+					row.nanocoderSessionId === null &&
+					row.mode === project.defaultMode &&
+					row.title === 'new thread' &&
+					options.resolveLiveMode?.(
+						projectId,
+						row.id,
+						null,
+						connectionBinding(projectId),
+					) === undefined &&
+					options.store.threads.getTitleManuallySet(projectId, row.id) === false
+				)
+					return row;
+			}
 			const thread: ThreadInfo = {
 				id: randomUUID(),
 				projectId,
@@ -1986,8 +2007,12 @@ export function createThreadService(
 										append(current, [], terminal, false);
 									}
 								}
+								// Detach stops the child, which can reject a still-pending prompt.
+								const live = liveTurns.get(thread.id);
+								const interrupted =
+									scope.aborted && !live?.failure && live?.outcome !== 'failed';
 								updateThread(current, () => ({
-									runState: 'failed',
+									runState: interrupted ? 'interrupted' : 'failed',
 									lastActivityAt: now(),
 								}));
 							}

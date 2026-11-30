@@ -118,8 +118,8 @@ test.describe('fc01-shaped delegation cards', () => {
 		await expect(page.getByRole('alertdialog')).toHaveCount(1);
 		await page
 			.getByRole('alertdialog')
-			.getByRole('button', {name: 'Allow'})
-			.click();
+			.getByRole('radio', {name: 'Allow'})
+			.press('1');
 		await expect(turnEnded(page)).toBeVisible();
 		await expect(cards().last()).toContainText('failed');
 		await expect(
@@ -152,7 +152,7 @@ test.describe('fc01-shaped delegation cards', () => {
 	test('same-name cards never claim ambiguous approvals and one stop closes every pending request (SUB-03/04)', async () => {
 		await prompt('fixture two approvals');
 		await expect(stop()).toHaveCount(2);
-		await expect(page.getByRole('alertdialog')).toHaveCount(2);
+		await expect(page.getByRole('alertdialog')).toHaveCount(1);
 		const names = await cards().evaluateAll(elements =>
 			elements.map(element => element.getAttribute('aria-label')),
 		);
@@ -167,6 +167,9 @@ test.describe('fc01-shaped delegation cards', () => {
 				exact: true,
 			}),
 		).toHaveCount(1);
+		const queue = page.locator('.approval-toolbar details');
+		await queue.locator('summary').click();
+		await queue.getByRole('button').click();
 		await expect(
 			page.getByRole('region', {
 				name: 'permission request 2 of 2',
@@ -195,7 +198,11 @@ test.describe('fc01-shaped delegation cards', () => {
 			'child tool details were not reported',
 		);
 		await expect(cards().last()).not.toContainText('source bounds');
-		await expect(cards().last()).toContainText('elapsed time');
+		const details = cards().last().locator('.subagent-fallback');
+		await expect(details.locator('p')).toBeHidden();
+		await details.locator('summary').press('Enter');
+		await expect(details.locator('p')).toBeVisible();
+		await expect(details).toContainText('elapsed time');
 		await expect(cards().last()).toContainText('display-only progress');
 		await expect(cards().last().getByRole('combobox')).toHaveCount(0);
 		await cards()
@@ -308,8 +315,8 @@ test.describe('fc01-shaped delegation cards', () => {
 			await expect(page.getByRole('alertdialog')).toHaveCount(1);
 			await page
 				.getByRole('alertdialog')
-				.getByRole('button', {name: 'Allow'})
-				.click();
+				.getByRole('radio', {name: 'Allow'})
+				.press('1');
 			await expect(turnEnded(page)).toBeVisible();
 			await expect(cards()).toHaveCount(1);
 			await expect(cards().last()).toContainText('failed');
@@ -602,9 +609,12 @@ test.describe('passive card stop owner', () => {
 				window as unknown as HarnessWindow
 			).subagentFixture.subagentHarness.render('previous-owner'),
 		);
-		const composer = page.getByRole('textbox', {name: 'message', exact: true});
-		await composer.focus();
-		await expect(composer).toBeFocused();
+		const switchProject = page.getByRole('button', {
+			name: 'switch project',
+			exact: true,
+		});
+		await switchProject.focus();
+		await expect(switchProject).toBeFocused();
 		await page.evaluate(() =>
 			(
 				window as unknown as HarnessWindow
@@ -614,6 +624,6 @@ test.describe('passive card stop owner', () => {
 				'next-turn',
 			),
 		);
-		await expect(composer).toBeFocused();
+		await expect(switchProject).toBeFocused();
 	});
 });

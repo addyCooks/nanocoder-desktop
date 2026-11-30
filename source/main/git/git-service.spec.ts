@@ -108,6 +108,49 @@ test('GIT-01 GIT-02 status lists staged, unstaged, untracked and renamed files',
 	t.false(by.has('keep.ts'));
 });
 
+test('review counts distinguish staged and unstaged text and omit unknown binary counts', async t => {
+	const f = fixture(t);
+	f.write('file.ts', 'one\n');
+	f.commit();
+	f.write('file.ts', 'two\nthree\n');
+	git(f.root, 'add', 'file.ts');
+	f.write('file.ts', 'two\nthree\nfour\n');
+	f.write('binary', Buffer.from([0, 1, 2]));
+	git(f.root, 'add', 'binary');
+	const result = await f.service.reviewStatus(f.project.id);
+	if (!result.available) throw new Error(result.reason);
+	t.like(
+		result.entries.find(entry => entry.path === 'file.ts'),
+		{
+			stagedCounts: {added: 2, removed: 1},
+			unstagedCounts: {added: 1, removed: 0},
+		},
+	);
+	t.is(
+		result.entries.find(entry => entry.path === 'binary')?.stagedCounts,
+		undefined,
+	);
+});
+
+test('review counts header-like content inside a hunk on collapsed and expanded rows', async t => {
+	const f = fixture(t);
+	f.write('notes.md', '---\n');
+	f.commit();
+	f.write('notes.md', '++abc\n');
+	const result = await f.service.reviewStatus(f.project.id);
+	if (!result.available) throw new Error(result.reason);
+	const counts = {added: 1, removed: 1};
+	t.deepEqual(result.entries[0]?.unstagedCounts, counts);
+	t.like(await f.service.diff(f.project.id, 'notes.md', false), {
+		kind: 'text',
+		...counts,
+	});
+	t.like(await f.service.compare(f.project.id, 'notes.md', '---\n'), {
+		kind: 'text',
+		...counts,
+	});
+});
+
 test('GIT-02 names with spaces and newlines come back exactly', async t => {
 	const f = fixture(t);
 	f.write('seed', 'x');
@@ -661,6 +704,36 @@ test('GIT-01 a lookup that failed is retried soon, and one that worked is kept',
 	clock = 10_000_000;
 	t.true((await service.git()).ok);
 	t.is(lookups, 2);
+});
+
+test('plain status skips numstat and concurrent Review reads share staged and unstaged counts', async t => {
+	const {service, calls} = stubbed(t, args => {
+		if (args[0] === 'rev-parse') return {stdout: 'true\n'};
+		if (args[0] === 'status')
+			return {
+				stdout: `1 MM N... 100644 100644 100644 ${'a'.repeat(40)} ${'b'.repeat(40)} app.ts\0`,
+			};
+		return {stdout: '1\t2\tapp.ts\0'};
+	});
+	const numstats = () => calls.filter(args => args.includes('--numstat'));
+	await service.status('project');
+	t.is(numstats().length, 0);
+	await Promise.all([
+		service.reviewStatus('project'),
+		service.reviewStatus('project'),
+	]);
+	await service.reviewStatus('project');
+	t.deepEqual(
+		numstats()
+			.map(args => args.includes('--cached'))
+			.sort(),
+		[false, true],
+	);
+	service.invalidate('project');
+	await service.status('project');
+	t.is(numstats().length, 2);
+	await service.reviewStatus('project');
+	t.is(numstats().length, 4);
 });
 
 test('GIT-06 two reads of the same project at once share one run', async t => {

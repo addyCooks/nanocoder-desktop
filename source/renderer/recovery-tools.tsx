@@ -15,15 +15,14 @@ interface RecoveryProps {
 
 export const FAILED_STATUSES = ['failed', 'untrusted', 'unsupported'];
 
-function TurnStopped({title, reason}: {title: string; reason: string}) {
+function TurnStopped({reason}: {reason: string}) {
 	return (
 		<>
 			<p className="nc-failure-title">
 				<span aria-hidden="true">✕ </span>
-				{title}
+				{reason}
 			</p>
 			<p>your thread and unsent draft are still here.</p>
-			<p>{reason}</p>
 		</>
 	);
 }
@@ -31,7 +30,7 @@ function TurnStopped({title, reason}: {title: string; reason: string}) {
 export function TurnFailureNotice({reason}: {reason: string}) {
 	return (
 		<Card role="alert" className="nc-recovery nc-failure-notice">
-			<TurnStopped title="this turn failed" reason={reason} />
+			<TurnStopped reason={reason} />
 		</Card>
 	);
 }
@@ -62,14 +61,7 @@ function ProcessRecovery({
 		>
 			{failed && turnFailure ? (
 				<div role="alert" className="nc-turn-stopped">
-					<TurnStopped
-						title={
-							state.status === 'failed'
-								? 'Nanocoder stopped unexpectedly'
-								: 'this turn failed'
-						}
-						reason={turnFailure}
-					/>
+					<TurnStopped reason={turnFailure} />
 				</div>
 			) : (
 				<p role="status" className={failed ? 'nc-failure-title' : undefined}>
@@ -80,10 +72,14 @@ function ProcessRecovery({
 						? 'Nanocoder is ready'
 						: preparing
 							? `${state.status} Nanocoder`
-							: 'Nanocoder is not ready'}
+							: state.status === 'failed' && state.exit
+								? 'Nanocoder exited unexpectedly'
+								: 'Nanocoder is not ready'}
 				</p>
 			)}
-			{state.reason && <p>{state.reason}</p>}
+			{state.reason && state.reason !== turnFailure && (
+				<p role="status">{state.reason}</p>
+			)}
 			{state.exit && (
 				<p>
 					{state.exit.signal

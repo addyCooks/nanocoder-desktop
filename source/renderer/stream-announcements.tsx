@@ -149,9 +149,13 @@ export function createStreamAnnouncer(
 			}
 			if (active && waiting && !wasWaiting && !modal)
 				enqueue({kind: 'waiting', text: 'turn waiting for approval'});
+			// A successful prompt can resolve while its final text is still batched.
 			const ending =
 				active &&
-				(!running || (outcome !== undefined && outcome !== previousOutcome));
+				(!running ||
+					(outcome !== undefined &&
+						outcome !== 'completed' &&
+						outcome !== previousOutcome));
 			const correcting =
 				implicitEnd !== undefined &&
 				outcome !== undefined &&

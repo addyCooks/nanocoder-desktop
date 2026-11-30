@@ -38,7 +38,6 @@ const badges = {
 		tone: 'approval',
 		plain: true,
 	},
-	ready: {glyph: '●', label: 'ready', tone: 'success', plain: true},
 	interrupted: {glyph: '●', label: 'interrupted', tone: 'muted', plain: true},
 	'view-only': {glyph: '●', label: 'view-only', tone: 'muted', plain: true},
 	failed: {glyph: '●', label: 'failed', tone: 'failed', plain: true},

@@ -57,15 +57,9 @@ test('the header thread actions button gets its focus back after a dialog replac
 		).toBeEnabled();
 
 		await page.keyboard.press(newThreadKey);
-		const newThread = page.getByRole('dialog', {
-			name: 'new thread',
-			exact: true,
-		});
-		await expect(newThread).toBeVisible();
-		await newThread
-			.getByRole('button', {name: 'keep as new thread draft', exact: true})
-			.click();
-		await expect(newThread).toBeHidden();
+		await expect(
+			page.getByRole('textbox', {name: 'message', exact: true}),
+		).toBeFocused();
 
 		const menu = page.getByRole('button', {
 			name: 'thread actions',

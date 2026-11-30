@@ -23,11 +23,8 @@ const props: Parameters<typeof ThreadRail>[0] = {
 	activeThreadId: thread.id,
 	pending: false,
 	now: new Date(2026, 9, 29, 13),
-	importCount: null,
-	onNew: () => {},
 	onOpen: () => {},
 	onOpenArchives: () => {},
-	onOpenImport: () => {},
 };
 const render = (patch: Partial<typeof props> = {}) =>
 	renderToStaticMarkup(createElement(ThreadRail, {...props, ...patch}));
@@ -80,7 +77,7 @@ test('archived rows stay out of the rail; the archived link opens their dialog (
 	const html = render({threads: [thread, archived]});
 	t.regex(
 		html,
-		/<button type="button" class="sidebar-link" aria-haspopup="dialog"[^>]*>[\s\S]*?archived[\s\S]*?sidebar-link-count">1</,
+		/<button type="button" class="sidebar-link"[^>]*>[\s\S]*?archived[\s\S]*?sidebar-link-count">1</,
 	);
 	t.false(html.includes('fixture archived'));
 	t.false(html.includes('aria-label="archived threads"'));
@@ -88,37 +85,11 @@ test('archived rows stay out of the rail; the archived link opens their dialog (
 	t.false(html.includes('aria-expanded'));
 });
 
-test('import link shows its count only when import is ready for the project (A-03, B-12)', t => {
-	const html = render({importCount: 2});
-	t.regex(
-		html,
-		/<button type="button" class="sidebar-link"[^>]*>[\s\S]*?import sessions[\s\S]*?sidebar-link-count">2</,
-	);
-	t.false(html.includes('saved sessions'));
-	t.false(render({importCount: null}).includes('import sessions'));
-	t.false(
-		render({projectId: null, importCount: 2}).includes('import sessions'),
-	);
-});
-
-test('new thread shows its shortcut only when the shell passes one (A-21)', t => {
-	t.false(render().includes('ui-key-hint'));
-	const html = render({newThreadShortcut: '⌘N'});
-	t.regex(html, /class="ui-key-hint"[^>]*>⌘N</);
-});
-
-test('selected row shows state and age in its meta line, others show age on the right (A-16, A-18)', t => {
+test('thread status glyph, title and age share a single row', t => {
 	const html = render();
-	t.regex(
-		html,
-		/<span class="thread-state-label">ready · <time[^>]*>1h<\/time><\/span>/,
-	);
-	const other = render({
-		activeThreadId: null,
-		threads: [{...thread, runState: 'failed', title: 'fixture failed'}],
-	});
-	t.regex(other, /<time class="thread-age"[^>]*>1h<\/time>/);
-	t.false(other.includes('thread-state-label'));
+	t.true(html.includes('thread-glyph thread-glyph--muted'));
+	t.regex(html, /<time class="thread-age"[^>]*>1h<\/time>/);
+	t.true(html.includes('aria-label="fixture thread · ready"'));
 });
 
 test('rail rows only open threads; rename, archive and remove live in the header thread actions (A-15)', t => {
@@ -128,16 +99,6 @@ test('rail rows only open threads; rename, archive and remove live in the header
 	t.false(html.includes('actions for'));
 	t.false(html.includes('<details'));
 	t.false(html.includes('remove from desktop'));
-});
-
-test('rail explains absent project and pending states instead of hiding disabled controls (U.3)', t => {
-	const absent = render({projectId: null});
-	t.true(absent.includes('select a project first'));
-	t.false(absent.includes('fixture thread'));
-	t.regex(absent, /aria-label="new thread"[^>]*disabled/);
-	const pending = render({pending: true});
-	t.true(pending.includes('another thread request is pending'));
-	t.notRegex(pending, /<button(?![^>]*(?:disabled|sidebar-link))/);
 });
 
 test('shell accepts a plain thread child without replacing project or stream slots (U.3)', t => {

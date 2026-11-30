@@ -17,8 +17,7 @@
 }
 .ui-card.nc-failure-notice {
 	border: 0;
-	border-left: 2px solid var(--colors-error);
-	border-radius: 0 var(--rounded-lg) var(--rounded-lg) 0;
+	border-radius: var(--rounded-lg);
 	background: var(--colors-surface-panel);
 	color: var(--colors-on-surface-muted);
 }

@@ -43,7 +43,13 @@ import type {
 	TurnEvent,
 } from '@/shared/ipc';
 
+export interface ProjectProbeOwner {
+	ownsEntry(): boolean;
+	isReady(): boolean;
+}
+
 interface Entry {
+	recovering: boolean;
 	project: ProjectInfo;
 	state: SupervisorState;
 	abort: AbortController;
@@ -401,14 +407,68 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 	}
 
 	// Only main's native folder-picker flow can request DEC-30's pre-trust probe.
-	probeProject(project: ProjectInfo): Promise<SupervisorState> {
-		return this.start(project);
+	async probeProject(
+		project: ProjectInfo,
+		options?: {signal: AbortSignal; beginProbe(owner: ProjectProbeOwner): void},
+	): Promise<SupervisorState> {
+		let owner: Entry | undefined;
+		let readyConnection: NanocoderConnection | undefined;
+		const ownsEntry = () =>
+			!!owner &&
+			this.entries.get(project.id) === owner &&
+			!owner.abort.signal.aborted;
+		const isReady = () =>
+			ownsEntry() &&
+			!!readyConnection &&
+			owner?.state.status === 'ready' &&
+			owner.connection === readyConnection;
+		const claim = {ownsEntry, isReady};
+		const entry = this.entries.get(project.id);
+		let state: SupervisorState;
+		if (
+			entry?.recovering &&
+			entry.starting &&
+			!entry.stopping &&
+			entry.project.canonicalRoot === project.canonicalRoot &&
+			entry.project.sessionCwd === project.sessionCwd
+		) {
+			// Recovery resumes under its existing trust. Finish that operation
+			// before a picker probe temporarily clears desktop trust.
+			await entry.starting;
+			owner = entry;
+			if (!ownsEntry())
+				throw new IpcFailure(
+					'AGENT_UNAVAILABLE',
+					'The project process changed',
+				);
+			options?.beginProbe(claim);
+			state = this.getState(project.id);
+		} else {
+			options?.beginProbe(claim);
+			state = await this.start(project, false, {
+				signal: options?.signal,
+				bindEntry: entry => {
+					owner = entry;
+				},
+			});
+		}
+		if (state.status === 'ready') {
+			readyConnection = owner?.connection;
+			if (!isReady())
+				throw new IpcFailure(
+					'AGENT_UNAVAILABLE',
+					'The project process changed',
+				);
+		}
+		return state;
 	}
 
 	private start(
 		project: ProjectInfo,
 		recovering = false,
+		probe?: {signal?: AbortSignal; bindEntry(entry: Entry): void},
 	): Promise<SupervisorState> {
+		probe?.signal?.throwIfAborted();
 		if (this.closed)
 			throw new IpcFailure('AGENT_UNAVAILABLE', 'The desktop is shutting down');
 		if (
@@ -441,11 +501,12 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 							'AGENT_UNAVAILABLE',
 							'The project reopen was cancelled',
 						);
-					return this.start(project, recovering);
+					return this.start(project, recovering, probe);
 				});
 			}
 			if (existing.stopping)
 				throw new IpcFailure('BUSY', 'The project is stopping');
+			probe?.bindEntry(existing);
 			return existing.starting ?? Promise.resolve(this.getState(project.id));
 		}
 		for (const entry of this.entries.values()) {
@@ -466,6 +527,7 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 			new NanocoderFailure('AGENT_UNAVAILABLE', 'The project process changed'),
 		);
 		const entry: Entry = {
+			recovering,
 			project: structuredClone(project),
 			state: {
 				...stopped(project.id),
@@ -487,6 +549,7 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 			stopVersion: 0,
 		};
 		this.entries.set(project.id, entry);
+		probe?.bindEntry(entry);
 		entry.starting = Promise.resolve()
 			.then(() => this.launch(entry, recovering))
 			.finally(() => {
@@ -667,8 +730,7 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 						status: 'failed',
 						exit,
 						activeThreadId: null,
-						reason:
-							'Nanocoder stopped. Start the project again when you are ready.',
+						reason: 'Start the project again when you are ready.',
 					};
 					this.scheduleRetry(entry);
 					this.publish(entry);

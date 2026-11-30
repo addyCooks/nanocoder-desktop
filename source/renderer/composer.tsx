@@ -17,6 +17,9 @@ import {
 } from '@/shared/ipc';
 
 export interface ComposerProps {
+	emptyThread?: boolean;
+	onOpenFiles?(): void;
+	filesDisabledReason?: string;
 	draft: string;
 	editable: boolean;
 	sendReason: string | null;
@@ -59,6 +62,38 @@ export function Composer(props: ComposerProps) {
 		element.style.height = 'auto';
 		element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
 	}, [input, props.draft]);
+	const attachmentList = React.useRef<HTMLUListElement>(null);
+	const attachmentCount = props.attachments?.length ?? 0;
+	const lastAttachment = props.attachments?.at(-1);
+	const lastId = lastAttachment?.id;
+	const pageUrl = lastAttachment?.page?.url;
+	const previous = React.useRef({count: 0, lastId, pageUrl});
+	React.useLayoutEffect(() => {
+		const before = previous.current;
+		previous.current = {count: attachmentCount, lastId, pageUrl};
+		const list = attachmentList.current;
+		// Removals can change the index-based IDs of the remaining chips.
+		if (
+			!list ||
+			attachmentCount < before.count ||
+			(attachmentCount === before.count &&
+				lastId === before.lastId &&
+				pageUrl === before.pageUrl)
+		)
+			return;
+		if (list.clientHeight) {
+			list.scrollTop = list.scrollHeight;
+			return;
+		}
+		// An approval can hide the mounted draft until the user expands it.
+		const observer = new ResizeObserver(() => {
+			if (!list.clientHeight) return;
+			list.scrollTop = list.scrollHeight;
+			observer.disconnect();
+		});
+		observer.observe(list);
+		return () => observer.disconnect();
+	}, [attachmentCount, lastId, pageUrl]);
 	const id = React.useId();
 	const descriptionId = `${id}-description`;
 	const helpId = `${id}-help`;
@@ -123,24 +158,35 @@ export function Composer(props: ComposerProps) {
 		props.context.size > 0
 			? props.context
 			: undefined;
+	const contextDescription = context
+		? `${context.used} of ${context.size} reported context tokens`
+		: undefined;
 	const percentage = context
 		? Math.min(100, Math.round((context.used / context.size) * 100))
 		: 0;
 	return (
 		<>
-			<div className="composer-hint-row">
-				<p className="gate-hint">{hint}</p>
-				{props.running && (
-					<Button
-						variant="reject"
-						className="composer-cancel"
-						disabled={props.stopping}
-						onClick={props.onCancel}
-					>
-						{props.stopping ? 'cancelling turn' : 'cancel turn'}
-					</Button>
-				)}
-			</div>
+			{(sendReason || props.running) && (
+				<div className="composer-hint-row">
+					<p className="gate-hint">{hint}</p>
+					{props.running && (
+						<Button
+							variant="reject"
+							className="composer-cancel"
+							disabled={props.stopping}
+							onClick={props.onCancel}
+						>
+							{props.stopping ? 'cancelling turn' : 'cancel turn'}
+						</Button>
+					)}
+				</div>
+			)}
+			{props.emptyThread && (
+				<p className="composer-project">
+					<Icon name="folder" />
+					{props.projectName}
+				</p>
+			)}
 			<form
 				className="gate-composer composer"
 				aria-label="composer"
@@ -155,19 +201,32 @@ export function Composer(props: ComposerProps) {
 				</span>
 				{props.attachments && props.attachments.length > 0 && (
 					<ul
+						ref={attachmentList}
 						className="composer-attachments"
 						aria-label="attached to your next message"
 					>
 						{props.attachments.map(chip => (
-							<li key={chip.id} className="composer-chip">
-								<span className="composer-chip-label">{chip.label}</span>
+							<li
+								key={chip.id}
+								className="composer-chip"
+								data-page={chip.page ? true : undefined}
+							>
+								<Icon name={chip.page ? 'browser' : 'file'} size={14} />
+								{chip.page ? (
+									<span className="composer-page-label">
+										<strong>{chip.page.title}</strong>
+										<span>{chip.page.origin}</span>
+									</span>
+								) : (
+									<span className="composer-chip-label">{chip.label}</span>
+								)}
 								<button
 									type="button"
 									className="composer-chip-remove"
 									aria-label={`remove ${chip.label}`}
 									onClick={() => props.onRemoveAttachment?.(chip.id)}
 								>
-									remove
+									<Icon name="close" size={14} />
 								</button>
 							</li>
 						))}
@@ -210,97 +269,111 @@ export function Composer(props: ComposerProps) {
 					disabled={!props.editable}
 					onInsert={value => {
 						props.onDraft(value);
-						props.inputRef?.current?.focus();
+						input.current?.focus();
 					}}
 				/>
 				<div className="composer-control-rail">
-					{options.length ? (
-						options.map(option => (
-							<Dropdown
-								key={option.id}
-								className={`composer-pill${option.id === 'model' ? ' composer-model' : ''}`}
-								placement="up"
-								aria-label={`${option.id} for ${modelTarget}`}
-								aria-describedby={noteId}
-								value={option.currentValue}
-								disabled={!!modelReason}
-								options={option.options.map(value => ({
-									value: value.value,
-									label: value.name,
-								}))}
-								onChange={value => props.onConfig(option.id, value)}
-							/>
-						))
-					) : (
-						<Button
-							disabled
-							aria-label={`model and provider for ${modelTarget}`}
+					<div className="composer-control-group composer-input-actions">
+						{props.onOpenFiles && (
+							<Button
+								aria-label="open files to attach context"
+								disabled={!!props.filesDisabledReason}
+								aria-description={props.filesDisabledReason}
+								title={props.filesDisabledReason ?? 'Attach from Files'}
+								onClick={props.onOpenFiles}
+							>
+								<Icon name="plus" />
+							</Button>
+						)}
+						<Dropdown
+							className="composer-pill composer-mode"
+							placement="up"
+							aria-label="mode for this thread"
 							aria-describedby={noteId}
+							value={props.mode}
+							disabled={!!modeReason}
+							options={modes.map(mode => ({value: mode, label: mode}))}
+							onChange={value => props.onMode(value as NanocoderMode)}
+						/>
+						<button
+							type="button"
+							className="composer-options-toggle"
+							aria-label="mode and project default details"
+							title="mode and project default"
+							aria-expanded={optionsOpen}
+							aria-controls={optionsId}
+							onClick={() => setOptionsOpen(open => !open)}
 						>
-							model · after first message
+							<Icon name="more" size={16} />
+						</button>
+					</div>
+					<div className="composer-control-group composer-send-actions">
+						{options.length ? (
+							options.map(option => (
+								<Dropdown
+									key={option.id}
+									className={`composer-pill${option.id === 'model' ? ' composer-model' : ''}`}
+									placement="up"
+									aria-label={`${option.id} for ${modelTarget}`}
+									aria-describedby={noteId}
+									value={option.currentValue}
+									disabled={!!modelReason}
+									options={option.options.map(value => ({
+										value: value.value,
+										label: value.name,
+									}))}
+									onChange={value => props.onConfig(option.id, value)}
+								/>
+							))
+						) : (
+							<Button
+								disabled
+								title={modelReason ?? undefined}
+								aria-label={`model and provider for ${modelTarget}`}
+								aria-describedby={noteId}
+							>
+								<Icon name="runtime" size={14} />
+								model
+							</Button>
+						)}
+						{context && (
+							<span
+								className="composer-pill composer-context"
+								role="progressbar"
+								aria-label="reported context use"
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={percentage}
+								aria-valuetext={contextDescription}
+								title={contextDescription}
+							>
+								Context {percentage}%
+							</span>
+						)}
+						<Button
+							className="composer-send"
+							type="submit"
+							aria-label="send"
+							title="Send message"
+							data-state={
+								props.running
+									? 'running'
+									: props.editable
+										? 'ready'
+										: 'unavailable'
+							}
+							disabled={!!sendReason || emptyDraft}
+							aria-describedby={descriptionId}
+						>
+							<Icon name="send" size={18} />
 						</Button>
-					)}
-					<Dropdown
-						className="composer-pill composer-mode"
-						placement="up"
-						aria-label="mode for this thread"
-						aria-describedby={noteId}
-						value={props.mode}
-						disabled={!!modeReason}
-						options={modes.map(mode => ({value: mode, label: mode}))}
-						onChange={value => props.onMode(value as NanocoderMode)}
-					/>
-					<button
-						type="button"
-						className="composer-options-toggle"
-						aria-label="mode and project default details"
-						title="mode and project default"
-						aria-expanded={optionsOpen}
-						aria-controls={optionsId}
-						onClick={() => setOptionsOpen(open => !open)}
-					>
-						<Icon name="more" size={16} />
-					</button>
-					{context && (
-						<span className="composer-pill composer-context">
-							ctx {percentage}%
-						</span>
-					)}
-					<Button
-						className="composer-send"
-						type="submit"
-						aria-label="send"
-						data-state={
-							props.running
-								? 'running'
-								: props.editable
-									? 'ready'
-									: 'unavailable'
-						}
-						disabled={!!sendReason || emptyDraft}
-						aria-describedby={descriptionId}
-					>
-						<Icon name="send" size={18} />
-					</Button>
+					</div>
 				</div>
 				<p id={helpId} className="sr-only composer-help">
 					<span>{keyHint('↵ send · ⇧↵ newline')}</span>
 					{props.commands.length > 0 && <span>/ advertised commands</span>}
 				</p>
 				{props.error && <p role="alert">{props.error}</p>}
-				{context && (
-					<div
-						className="composer-context-gauge"
-						role="progressbar"
-						aria-label="reported context use"
-						aria-valuemin={0}
-						aria-valuemax={100}
-						aria-valuenow={percentage}
-						aria-valuetext={`${context.used} of ${context.size} reported context tokens`}
-					>
-						<span style={{width: `${percentage}%`}} />
-					</div>
-				)}
 			</form>
 			<div className="composer-options">
 				<p className="sr-only">

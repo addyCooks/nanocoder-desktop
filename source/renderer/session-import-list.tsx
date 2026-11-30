@@ -6,7 +6,6 @@ import type {DiscoveredSession} from '@/shared/ipc';
 
 export interface SessionImportListProps {
 	projectId: string | null;
-	projectName?: string;
 	active: boolean;
 	focusRequest?: number;
 	sessions: readonly DiscoveredSession[];
@@ -61,22 +60,10 @@ export function SessionImportList(
 			className="session-import-page"
 			aria-label="import saved sessions"
 		>
-			<div className="session-import-header">
-				<h2 className="session-import-heading">bring a saved session here</h2>
-			</div>
 			<p className="session-import-intro">
-				sessions found for this exact project root. importing adds a desktop
-				thread only. open the thread separately to resume it.
+				Import adds a thread to this project. Open it when you’re ready to
+				resume in Nanocoder.
 			</p>
-			<div className="session-import-notice">
-				<p>
-					<span aria-hidden="true">○ </span>no agent will start
-				</p>
-				<p>
-					your selected thread and draft stay unchanged. no messages or files
-					are copied into desktop storage.
-				</p>
-			</div>
 			{props.error && (
 				<p role="alert" className="session-import-note">
 					{props.error}
@@ -97,15 +84,11 @@ export function SessionImportList(
 							<div className="session-import-body">
 								<h3 className="session-import-title">{session.title}</h3>
 								<p className="session-import-meta">
-									{props.projectName && `${props.projectName} · `}
 									{session.lastActivityAt && when ? (
 										<time dateTime={session.lastActivityAt}>{when}</time>
 									) : (
 										'last active unavailable'
 									)}
-								</p>
-								<p className="session-import-meta">
-									same project root · saved by Nanocoder
 								</p>
 							</div>
 							<Button
@@ -141,9 +124,6 @@ export function SessionImportList(
 					</Button>
 				)}
 			</div>
-			<p className="session-import-note session-import-footnote">
-				import is unavailable while a project turn runs.
-			</p>
 			{reason && (
 				<p id={reasonId} role="status" className="session-import-note">
 					{reason}

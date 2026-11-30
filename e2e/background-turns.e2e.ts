@@ -25,9 +25,14 @@ const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'nd-bg-')));
 const fakeCli = path.join(work, 'nanocoder', 'dist', 'cli.js');
 let app: ElectronApplication | undefined;
 let page: Page;
-const profiles: string[] = [];
+const profiles = new Set<string>();
 
-async function launch(env: Record<string, string> = {}) {
+async function launch(
+	env: Record<string, string> = {},
+	profile = realpathSync.native(
+		mkdtempSync(path.join(tmpdir(), 'nd-bg-profile-')),
+	),
+) {
 	mkdirSync(path.dirname(fakeCli), {recursive: true});
 	writeFileSync(
 		path.join(work, 'nanocoder', 'package.json'),
@@ -39,10 +44,7 @@ async function launch(env: Record<string, string> = {}) {
 		}),
 	);
 	copyFileSync('source/main/nanocoder/fixtures/fake-nanocoder.mjs', fakeCli);
-	const profile = realpathSync.native(
-		mkdtempSync(path.join(tmpdir(), 'nd-bg-profile-')),
-	);
-	profiles.push(profile);
+	profiles.add(profile);
 	app = await electron.launch({
 		args: ['.', `--user-data-dir=${profile}`],
 		env: qaEnvironment(
@@ -80,6 +82,7 @@ async function launch(env: Record<string, string> = {}) {
 				if (item.type === 'permission') seen.push(item.request.id);
 		});
 	});
+	return profile;
 }
 
 test.afterEach(async () => {
@@ -130,9 +133,10 @@ test('CHAT-22 a turn waiting for approval in another project is marked in the ra
 	await openFolder(project('alpha-project'));
 	await startTurn();
 	// The thread's own state still arrives while activity events are published beside it.
-	await expect(
-		page.locator('.thread-row[data-selected="true"] .thread-state-label'),
-	).toContainText('approval required');
+	const selected = page.locator('.thread-row[data-selected="true"]');
+	await expect(selected.getByRole('button')).toHaveAccessibleName(
+		`${await selected.locator('.thread-title').innerText()} · approval required`,
+	);
 	await openFolder(project('beta-project'));
 	const marker = rail().getByRole('button', {
 		name: 'alpha-project · needs approval · open',
@@ -235,7 +239,7 @@ const quit = () =>
 		.catch(() => undefined);
 
 test('CHAT-22 quitting with an unfinished turn asks first, keeps working when told to, and ends it only when told to', async () => {
-	await launch({NANOCODER_E2E_EXIT_PROMPT: '1'});
+	const profile = await launch({NANOCODER_E2E_EXIT_PROMPT: '1'});
 	await openFolder(project('alpha-quit'));
 	await startTurn();
 	await stubQuitQuestion(0);
@@ -253,6 +257,42 @@ test('CHAT-22 quitting with an unfinished turn asks first, keeps working when to
 	await quit();
 	await closed;
 	app = undefined;
+	await launch({}, profile);
+	await expect(
+		page.getByRole('button', {name: /go.*interrupted/i}),
+	).toBeVisible();
+});
+
+test('CHAT-22 choosing Cancel it and leave during a running prompt persists interrupted on relaunch', async () => {
+	const profile = await launch({NANOCODER_E2E_EXIT_PROMPT: '1'});
+	const folder = project('running-quit');
+	writeFileSync(path.join(folder, '.fake-nanocoder'), 'wait-for-cancel');
+	await openFolder(folder);
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	await input.fill('Wait for the handoff');
+	await input.press('Enter');
+	await expect(page.getByRole('button', {name: 'cancel turn'})).toBeVisible();
+	// Cancel is also available during session setup. Quit once the agent has the prompt.
+	await expect(
+		page
+			.getByRole('list', {name: 'Conversation'})
+			.getByText('Working on it.', {exact: true}),
+	).toBeVisible();
+	await stubQuitQuestion(2);
+	const closed = app?.waitForEvent('close');
+	await quit();
+	await closed;
+	app = undefined;
+
+	await launch({}, profile);
+	const interrupted = page.getByRole('button', {
+		name: /Wait for the handoff.*interrupted/i,
+	});
+	await expect(interrupted).toBeVisible();
+	await interrupted.click();
+	await expect(
+		page.getByRole('textbox', {name: 'message', exact: true}),
+	).toBeEnabled();
 });
 
 test('CHAT-22 waiting before quitting lets the turn finish, then the app quits by itself', async () => {
@@ -265,11 +305,14 @@ test('CHAT-22 waiting before quitting lets the turn finish, then the app quits b
 	await expect(
 		page.getByRole('region', {name: 'Permission request'}),
 	).toBeVisible();
+	const approval = page.getByRole('alertdialog');
+	await approval.getByRole('radio', {name: 'Allow', exact: true}).check();
+	const confirm = approval.getByRole('button', {name: 'Confirm', exact: true});
+	await expect(confirm).toBeEnabled();
 	const closed = app?.waitForEvent('close');
-	await page
-		.getByRole('region', {name: 'Permission request'})
-		.getByRole('button', {name: 'Allow'})
-		.click();
+	// The app can exit before Playwright finishes the key-up phase of a press.
+	await confirm.focus();
+	await page.keyboard.down('Enter');
 	await closed;
 	app = undefined;
 });
@@ -355,8 +398,8 @@ test('CHAT-22 an unfocused active project keeps background chrome clean, preserv
 
 	await page
 		.getByRole('region', {name: 'Permission request'})
-		.getByRole('button', {name: 'Allow'})
-		.click();
+		.getByRole('radio', {name: 'Allow'})
+		.press('1');
 	await expect(page.getByText('Tool ran.')).toBeVisible();
 	await expect
 		.poll(() => activityStatuses(projectId))
@@ -420,8 +463,8 @@ test('CHAT-22 a focused active project records no finished attention when its tu
 	await startTurn();
 	await page
 		.getByRole('region', {name: 'Permission request'})
-		.getByRole('button', {name: 'Allow'})
-		.click();
+		.getByRole('radio', {name: 'Allow'})
+		.press('1');
 	await expect(page.getByText('Tool ran.')).toBeVisible();
 	await expect
 		.poll(() => activityStatuses(projectId))

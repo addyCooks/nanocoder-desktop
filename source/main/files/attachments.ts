@@ -1,9 +1,11 @@
 import {pathToFileURL} from 'node:url';
 import type {ContentBlock} from '@agentclientprotocol/sdk';
-import {oneLine, PAGE_DATA_LABEL} from '@/main/browser/page-data';
+import {PAGE_DATA_LABEL} from '@/main/browser/page-data';
 import type {FileService} from '@/main/files/file-service';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {ProjectInfo, PromptAttachment} from '@/shared/ipc';
+
+import {reviewedPageTitle} from '@/shared/page-title';
 
 export interface ResolvedAttachments {
 	// Content for this prompt only; nothing here is stored (CHAT-16).
@@ -40,11 +42,15 @@ export async function resolveAttachments(
 			const current = pages.current(project.id);
 			if (!current)
 				throw refuse('browser page', 'no page is open in the browser');
-			if (current.url !== item.url)
+			const title = reviewedPageTitle(current.title);
+			if (
+				current.url !== item.url ||
+				(item.expectedTitle !== undefined && item.expectedTitle !== title)
+			)
 				throw refuse('browser page', 'the page changed, so send it again');
 			blocks.push({
 				type: 'text',
-				text: `Browser page (${PAGE_DATA_LABEL}):\nTitle: ${oneLine(current.title, 200)}\nURL: ${current.url}`,
+				text: `Browser page (${PAGE_DATA_LABEL}):\nTitle: ${title}\nURL: ${current.url}`,
 			});
 			summary.push(`browser page: ${new URL(current.url).host}`);
 			continue;

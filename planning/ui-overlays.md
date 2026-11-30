@@ -63,17 +63,18 @@ queue. They add no IPC channels or preload capabilities.
 - Theme actions save through the existing settings method before changing the
   renderer. Success is announced only after the setting is saved. `system`
   follows live operating-system colour-scheme changes and stays synchronised
-  across the header toggle, command palette and settings dialog.
-- The workspace settings dialog opens from the sidebar footer beside runtime
-  details and keyboard shortcuts, and from the command palette, inside the
+  across the command palette and settings dialog.
+- The workspace settings dialog opens from the sidebar footer beside
+  keyboard shortcuts, and from the command palette, inside the
   same native modal shell with Escape dismissal and focus return. It exposes
-  five sections (appearance, browser, sessions, terminal and shortcuts),
+  six sections (appearance, browser, sessions, terminal, runtime and shortcuts),
   reuses the existing settings store, browser service, terminal lifecycle and
   shared shortcuts list without adding a second source of authority, and
   states beside the browser controls that public browsing applies only to the
   desktop's in-app browser while Nanocoder's own browser follows Nanocoder's
   approval policy (`RISK-12`).
-- Notifications never take focus. A persistent polite, atomic live region
+- Workspace notifications sit below the conversation header. Visible notices reserve space above the canvas and the native browser. An empty region uses zero layout height.
+  A persistent polite, atomic live region
   announces one queued notification at a time. Each has 2400ms to read before
   its 180ms exit. An injected clock tests time without sleeps. Reduced motion
   disables the transition.

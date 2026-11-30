@@ -10,6 +10,8 @@ import {sessionRetentionSql} from '@/main/store/migrations/007-session-retention
 import {workspaceSettingsSql} from '@/main/store/migrations/008-workspace-settings';
 import {threadRemovalSql} from '@/main/store/migrations/009-thread-removal';
 
+import {typographySql} from '@/main/store/migrations/010-typography';
+
 export const migrations = [
 	{version: 1, sql: metadataSql},
 	{version: 2, sql: uiStateSql},
@@ -20,6 +22,7 @@ export const migrations = [
 	{version: 7, sql: sessionRetentionSql},
 	{version: 8, sql: workspaceSettingsSql},
 	{version: 9, sql: threadRemovalSql},
+	{version: 10, sql: typographySql},
 ] as const;
 
 export function transaction<T>(

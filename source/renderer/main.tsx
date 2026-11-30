@@ -14,6 +14,7 @@ import '@/renderer/styles/overlays.css';
 import '@/renderer/styles/settings.css';
 import '@/renderer/styles/projects.css';
 import '@/renderer/styles/threads.css';
+import '@/renderer/styles/thread-details.css';
 import '@/renderer/styles/panels.css';
 import '@/renderer/styles/files.css';
 import '@/renderer/styles/projects-dialog.css';

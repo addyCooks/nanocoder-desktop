@@ -1,11 +1,18 @@
 import * as React from 'react';
-import {DialogShell} from '@/renderer/dialog-shell';
+import {profileLabel, profileOptions} from '@/renderer/browser-profile-options';
 import {Dropdown} from '@/renderer/dropdown';
+import {Icon} from '@/renderer/icons';
+import {
+	RuntimeDialogBody,
+	RuntimeDialogFooter,
+	type RuntimeDialogProps,
+} from '@/renderer/runtime-dialog';
 import {validateBrowserDefaultInput} from '@/renderer/settings-controller';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import type {EffectiveTheme, ThemeChoice} from '@/renderer/theme';
 import {Button} from '@/renderer/ui';
 import type {BrowserProfileList, BrowserSnapshot} from '@/shared/browser';
+import {bodyFonts, codeFonts} from '@/shared/fonts';
 import type {
 	CapabilityGates,
 	DesktopSettings,
@@ -18,6 +25,7 @@ export type SettingsSection =
 	| 'browser'
 	| 'sessions'
 	| 'terminal'
+	| 'runtime'
 	| 'shortcuts';
 
 type Outcome = Promise<boolean> | void;
@@ -39,6 +47,8 @@ export interface SettingsBrowserProps {
 
 export interface SettingsDialogProps {
 	settings: DesktopSettings;
+	logoSrc?: string;
+	runtime?: RuntimeDialogProps;
 	saving: boolean;
 	error: string | null;
 	effectiveTheme: EffectiveTheme;
@@ -57,13 +67,11 @@ const SECTIONS: readonly SettingsSection[] = [
 	'browser',
 	'sessions',
 	'terminal',
+	'runtime',
 	'shortcuts',
 ];
 
 const THEMES: readonly ThemeChoice[] = ['dark', 'light', 'system'];
-
-const RISK_NOTE =
-	"public browsing controls the desktop's in-app browser only. when Nanocoder's own browser is enabled, Nanocoder can still reach public sites under its own approval policy.";
 
 // The index a list key moves to, wrapping at both ends; null for any other key.
 function stepIndex(key: string, current: number, count: number): number | null {
@@ -88,48 +96,96 @@ function focusSibling(event: React.KeyboardEvent<HTMLElement>, index: number) {
 	if (item instanceof HTMLElement) item.focus();
 }
 
-function profileLabel(current: string, profiles: BrowserProfileList): string {
-	if (current === 'project') return "this project's own profile";
-	if (current === 'default') return 'the shared default profile';
-	if (current === 'incognito') return 'incognito';
-	return `the ${profiles.profiles.find(entry => entry.id === current)?.name ?? 'named'} profile`;
-}
-
 function Appearance({
 	settings,
 	effectiveTheme,
 	onChangeTheme,
-}: Pick<SettingsDialogProps, 'settings' | 'effectiveTheme' | 'onChangeTheme'>) {
+	onUpdateSettings,
+}: Pick<
+	SettingsDialogProps,
+	'settings' | 'effectiveTheme' | 'onChangeTheme' | 'onUpdateSettings'
+>) {
 	const {theme} = settings;
+	const themeLabel = React.useId();
+	const bodyFontId = React.useId();
+	const codeFontId = React.useId();
 	return (
 		<>
-			<div className="settings-options" role="radiogroup" aria-label="theme">
-				{THEMES.map((choice, index) => (
-					<button
-						key={choice}
-						type="button"
-						role="radio"
-						className="settings-option"
-						aria-checked={theme === choice}
-						tabIndex={theme === choice ? 0 : -1}
-						onClick={() => onChangeTheme(choice)}
-						onKeyDown={event => {
-							const next = stepIndex(event.key, index, THEMES.length);
-							if (next === null) return;
-							event.preventDefault();
-							focusSibling(event, next);
-							onChangeTheme(THEMES[next]);
-						}}
-					>
-						{choice}
-					</button>
-				))}
-			</div>
-			<p className="settings-note" role="status">
-				{theme === 'system'
-					? `stored choice: system · effective theme: ${effectiveTheme} (follows operating system)`
-					: `stored choice: ${theme} · effective theme: ${effectiveTheme}`}
-			</p>
+			<section className="settings-preference">
+				<h4 id={themeLabel}>Theme</h4>
+				<div
+					className="settings-options"
+					role="radiogroup"
+					aria-labelledby={themeLabel}
+				>
+					{THEMES.map((choice, index) => (
+						<button
+							key={choice}
+							type="button"
+							role="radio"
+							className="settings-option"
+							aria-checked={theme === choice}
+							tabIndex={theme === choice ? 0 : -1}
+							onClick={() => onChangeTheme(choice)}
+							onKeyDown={event => {
+								const next = stepIndex(event.key, index, THEMES.length);
+								if (next === null) return;
+								event.preventDefault();
+								focusSibling(event, next);
+								onChangeTheme(THEMES[next]);
+							}}
+						>
+							{choice}
+						</button>
+					))}
+				</div>
+				{theme === 'system' && (
+					<p className="settings-note" role="status">
+						{`System theme is currently ${effectiveTheme}.`}
+					</p>
+				)}
+			</section>
+			<section className="settings-preference">
+				<h4>Typography</h4>
+				<div className="font-choices">
+					<div className="font-choice">
+						<label htmlFor={bodyFontId}>Body font</label>
+						<span className="font-sample">
+							Review the changes before sending.
+						</span>
+						<select
+							id={bodyFontId}
+							value={settings.bodyFont}
+							onChange={event =>
+								void onUpdateSettings({
+									bodyFont: bodyFonts[event.currentTarget.selectedIndex],
+								})
+							}
+						>
+							{bodyFonts.map(font => (
+								<option key={font}>{font}</option>
+							))}
+						</select>
+					</div>
+					<div className="font-choice">
+						<label htmlFor={codeFontId}>Code font</label>
+						<code className="font-sample">const changedFiles = 3;</code>
+						<select
+							id={codeFontId}
+							value={settings.codeFont}
+							onChange={event =>
+								void onUpdateSettings({
+									codeFont: codeFonts[event.currentTarget.selectedIndex],
+								})
+							}
+						>
+							{codeFonts.map(font => (
+								<option key={font}>{font}</option>
+							))}
+						</select>
+					</div>
+				</div>
+			</section>
 		</>
 	);
 }
@@ -218,48 +274,56 @@ function PublicSites({
 	gates,
 	onUpdateSettings,
 }: Pick<SettingsDialogProps, 'settings' | 'gates' | 'onUpdateSettings'>) {
-	const noteId = React.useId();
+	const publicNoteId = React.useId();
+	const agentNoteId = React.useId();
 	const gate = gates?.features.nanocoderBrowserOff;
 	return (
 		<section
 			className="settings-group"
 			aria-label="public sites and Nanocoder's own browser"
 		>
-			<h4>public sites and Nanocoder's own browser</h4>
-			<label className="settings-check">
-				<input
-					type="checkbox"
-					checked={settings.publicBrowsingEnabled}
-					aria-describedby={noteId}
-					onChange={event =>
-						void onUpdateSettings({publicBrowsingEnabled: event.target.checked})
-					}
-				/>
-				allow public sites
-			</label>
-			<label className="settings-check">
-				<input
-					type="checkbox"
-					checked={settings.nanocoderBrowserEnabled}
-					aria-describedby={noteId}
-					onChange={event =>
-						void onUpdateSettings({
-							nanocoderBrowserEnabled: event.target.checked,
-						})
-					}
-				/>
-				nanocoder's own browser
-			</label>
-			<p id={noteId} className="settings-callout">
-				{RISK_NOTE}
-			</p>
-			{gate && !gate.enabled && (
-				<p className="settings-callout">{gate.reason}</p>
-			)}
-			<p className="settings-note">
-				changes to Nanocoder's own browser apply to sessions started or reopened
-				afterwards.
-			</p>
+			<h4>Browser permissions</h4>
+			<div className="settings-permission">
+				<label className="settings-check">
+					<input
+						type="checkbox"
+						checked={settings.publicBrowsingEnabled}
+						aria-describedby={publicNoteId}
+						onChange={event =>
+							void onUpdateSettings({
+								publicBrowsingEnabled: event.target.checked,
+							})
+						}
+					/>
+					allow public sites
+				</label>
+				<p id={publicNoteId} className="settings-note">
+					public browsing controls the desktop's in-app browser only.
+				</p>
+			</div>
+			<div className="settings-permission">
+				<label className="settings-check">
+					<input
+						type="checkbox"
+						checked={settings.nanocoderBrowserEnabled}
+						aria-describedby={agentNoteId}
+						onChange={event =>
+							void onUpdateSettings({
+								nanocoderBrowserEnabled: event.target.checked,
+							})
+						}
+					/>
+					nanocoder's own browser
+				</label>
+				<p id={agentNoteId} className="settings-note">
+					when Nanocoder's own browser is enabled, Nanocoder can still reach
+					public sites under its own approval policy. Changes apply to sessions
+					started or reopened afterwards.
+				</p>
+				{gate && !gate.enabled && (
+					<p className="settings-callout">{gate.reason}</p>
+				)}
+			</div>
 		</section>
 	);
 }
@@ -406,15 +470,7 @@ function Profiles({
 					aria-label="browser profile"
 					value={current}
 					disabled={browser.pending}
-					options={[
-						{value: 'project', label: "this project's own"},
-						{value: 'default', label: 'shared default'},
-						...profiles.profiles.map(entry => ({
-							value: entry.id,
-							label: entry.name,
-						})),
-						{value: 'incognito', label: 'incognito, not saved'},
-					]}
+					options={profileOptions(profiles)}
 					onChange={value => {
 						endConfirm(false);
 						browser.setProfile(value);
@@ -508,15 +564,15 @@ function Sessions({retention}: Pick<SettingsDialogProps, 'retention'>) {
 		<>
 			{retention ? (
 				<>
+					<div className="settings-section-heading">
+						<h4>Session retention</h4>
+						<span className="settings-note">
+							{retention.reported
+								? 'reported by Nanocoder'
+								: 'Nanocoder defaults (not yet reported)'}
+						</span>
+					</div>
 					<dl className="settings-facts">
-						<div>
-							<dt>source</dt>
-							<dd>
-								{retention.reported
-									? 'reported by Nanocoder'
-									: 'Nanocoder defaults (not yet reported)'}
-							</dd>
-						</div>
 						<div>
 							<dt>retention window</dt>
 							<dd>{`${retention.retentionDays} days`}</dd>
@@ -541,9 +597,7 @@ function Sessions({retention}: Pick<SettingsDialogProps, 'retention'>) {
 				</p>
 			)}
 			<p className="settings-note">
-				Nanocoder owns chat history and session retention. change these limits
-				in Nanocoder's own session settings; Nanocoder Desktop does not edit
-				Nanocoder configuration.
+				Change these limits in Nanocoder's session settings.
 			</p>
 		</>
 	);
@@ -568,9 +622,7 @@ function Terminal({
 				start terminal automatically when the drawer opens
 			</label>
 			<p id={noteId} className="settings-note">
-				off by default. when enabled, opening the terminal drawer starts the
-				active project's shell through the existing terminal lifecycle once the
-				project is trusted and available.
+				The project must be trusted and available.
 			</p>
 		</>
 	);
@@ -585,14 +637,24 @@ export function SettingsDialog(props: SettingsDialogProps) {
 	const tabId = (name: SettingsSection) => `${id}-tab-${name}`;
 	const panelId = `${id}-panel`;
 	return (
-		<DialogShell
-			title="settings"
-			closeLabel="close settings"
-			className="dialog-shell--settings"
-			onClose={onClose}
-			footer={<Button onClick={onClose}>close</Button>}
-		>
-			<div className="settings-layout">
+		<div className="settings-layout dialog-shell--settings">
+			<aside className="settings-sidebar">
+				{props.logoSrc && (
+					<div className="settings-brand">
+						<img src={props.logoSrc} alt="Nanocoder" width="32" height="32" />
+						<span>Nanocoder Desktop</span>
+					</div>
+				)}
+				<button
+					className="settings-back"
+					type="button"
+					onClick={onClose}
+					aria-label="back to workspace"
+					title="Back to workspace"
+				>
+					<Icon name="back" />
+					<span>Back to workspace</span>
+				</button>
 				<div
 					className="settings-nav"
 					role="tablist"
@@ -606,6 +668,8 @@ export function SettingsDialog(props: SettingsDialogProps) {
 							role="tab"
 							id={tabId(name)}
 							className="settings-tab"
+							aria-label={name}
+							title={name}
 							aria-selected={section === name}
 							aria-controls={panelId}
 							tabIndex={section === name ? 0 : -1}
@@ -618,67 +682,86 @@ export function SettingsDialog(props: SettingsDialogProps) {
 								setSection(SECTIONS[next]);
 							}}
 						>
-							{name}
+							<Icon
+								name={
+									(
+										{
+											appearance: 'sun',
+											browser: 'browser',
+											sessions: 'archive',
+											terminal: 'terminal',
+											runtime: 'runtime',
+											shortcuts: 'keyboard',
+										} as const
+									)[name]
+								}
+							/>
+							<span>{name}</span>
 						</button>
 					))}
 				</div>
-				<div
-					className="settings-body"
-					role="tabpanel"
-					id={panelId}
-					aria-labelledby={tabId(section)}
-					tabIndex={0}
-				>
-					<h3>{section}</h3>
-					{props.saving && (
-						<p className="settings-note" role="status">
-							saving…
-						</p>
-					)}
-					{props.error && (
-						<p className="settings-alert" role="alert">
-							{props.error}
-						</p>
-					)}
-					{section === 'appearance' && (
-						<Appearance
+			</aside>
+			<div
+				className="settings-body"
+				role="tabpanel"
+				id={panelId}
+				aria-labelledby={tabId(section)}
+				tabIndex={0}
+			>
+				<h3>{section}</h3>
+				{props.saving && (
+					<p className="settings-note" role="status">
+						saving…
+					</p>
+				)}
+				{props.error && (
+					<p className="settings-alert" role="alert">
+						{props.error}
+					</p>
+				)}
+				{section === 'appearance' && (
+					<Appearance
+						settings={settings}
+						effectiveTheme={props.effectiveTheme}
+						onChangeTheme={props.onChangeTheme}
+						onUpdateSettings={onUpdateSettings}
+					/>
+				)}
+				{section === 'browser' && (
+					<>
+						{browser.error && (
+							<p className="settings-alert" role="alert">
+								{browser.error}
+							</p>
+						)}
+						<DefaultAddress
 							settings={settings}
-							effectiveTheme={props.effectiveTheme}
-							onChangeTheme={props.onChangeTheme}
+							onUpdateSettings={onUpdateSettings}
 						/>
-					)}
-					{section === 'browser' && (
-						<>
-							{browser.error && (
-								<p className="settings-alert" role="alert">
-									{browser.error}
-								</p>
-							)}
-							<DefaultAddress
-								settings={settings}
-								onUpdateSettings={onUpdateSettings}
-							/>
-							<PublicSites
-								settings={settings}
-								gates={props.gates}
-								onUpdateSettings={onUpdateSettings}
-							/>
-							<AgentControl settings={settings} browser={browser} />
-							<Profiles settings={settings} browser={browser} />
-						</>
-					)}
-					{section === 'sessions' && <Sessions retention={props.retention} />}
-					{section === 'terminal' && (
-						<Terminal settings={settings} onUpdateSettings={onUpdateSettings} />
-					)}
-					{section === 'shortcuts' && (
-						<ShortcutsList
-							mac={props.mac}
-							note="actions remain available as labelled buttons. custom shortcut editing is planned in a follow-up."
+						<PublicSites
+							settings={settings}
+							gates={props.gates}
+							onUpdateSettings={onUpdateSettings}
 						/>
-					)}
-				</div>
+						<AgentControl settings={settings} browser={browser} />
+						<Profiles settings={settings} browser={browser} />
+					</>
+				)}
+				{section === 'sessions' && <Sessions retention={props.retention} />}
+				{section === 'terminal' && (
+					<Terminal settings={settings} onUpdateSettings={onUpdateSettings} />
+				)}
+				{section === 'runtime' && props.runtime && (
+					<>
+						<h4>Agent connection</h4>
+						<RuntimeDialogBody {...props.runtime} />
+						<div className="settings-row">
+							<RuntimeDialogFooter {...props.runtime} onClose={onClose} />
+						</div>
+					</>
+				)}
+				{section === 'shortcuts' && <ShortcutsList mac={props.mac} />}
 			</div>
-		</DialogShell>
+		</div>
 	);
 }

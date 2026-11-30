@@ -36,12 +36,29 @@ const props = {
 
 test('project switch escapes the selected name and root and opens a dialog', t => {
 	const html = renderToStaticMarkup(
-		createElement(ProjectSwitch, {selected: project, onOpen: () => {}}),
+		createElement(ProjectSwitch, {
+			selected: project,
+			expanded: true,
+			pending: false,
+			importReady: false,
+			shortcut: '⌘N',
+			onToggle() {},
+			onNew() {},
+			onFiles() {},
+			onImport() {},
+			onOpen() {},
+		}),
 	);
 	t.notRegex(html, /<script\b/i);
 	t.true(html.includes('&lt;script&gt;fixture&lt;/script&gt;'));
 	t.true(html.includes('aria-label="switch project"'));
 	t.true(html.includes('aria-haspopup="dialog"'));
+	t.true(html.includes('aria-label="Project actions"'));
+	t.is(html.match(/role="menuitem"/g)?.length, 4);
+	t.regex(
+		html,
+		/role="menuitem"[^>]*disabled[^>]*>[\s\S]*?Import saved sessions…/,
+	);
 });
 
 test('recent projects escape names and paths and explain why missing roots cannot open', t => {
@@ -51,7 +68,6 @@ test('recent projects escape names and paths and explain why missing roots canno
 	t.true(
 		html.includes('class="projects-dialog-root" title="/fixture/&lt;script'),
 	);
-	t.true(html.includes('· selected</span>'));
 	t.true(html.includes('· folder missing</span>'));
 	t.true(html.includes('aria-describedby="projects-dialog-meta-0"'));
 	t.true(html.includes('id="projects-dialog-meta-0"'));

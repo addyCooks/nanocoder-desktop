@@ -20,6 +20,7 @@ import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openFolderFromPalette, startFolderFromPalette} from './qa/open-folder';
+import {expectRuntimeProcess, openRuntimeSettings} from './qa/runtime-settings';
 import type {mountShellFixture} from './qa/shell-harness';
 import {turnEnded} from './qa/turn-state';
 import {visibleTextContrast} from './qa/ui-contrast';
@@ -76,16 +77,13 @@ async function open(folder: string | null) {
 }
 
 async function expectConnectedAgent(text: string) {
-	await page
-		.getByRole('button', {name: 'runtime details', exact: true})
-		.click();
-	const setup = page.getByRole('dialog', {name: 'runtime details'});
+	const setup = await openRuntimeSettings(page);
 	await expect(setup.locator('.runtime-rows')).toContainText(text);
 	await page.keyboard.press('Escape');
 	await expect(setup).toBeHidden();
 }
 
-test('ACP badge follows child exit, not unrelated provider failure, in both themes', async () => {
+test('Runtime reports child exit, not unrelated provider failure, in both themes', async () => {
 	for (const theme of ['dark', 'light']) {
 		await page.emulateMedia({reducedMotion: 'reduce'});
 		await page.evaluate(theme => {
@@ -93,16 +91,17 @@ test('ACP badge follows child exit, not unrelated provider failure, in both them
 		}, theme);
 		const folder = project(`exit-${theme}`, 'die-in-turn');
 		await open(folder);
-		await expect(page.locator('.footer-acp--success')).toBeVisible();
+		await expect(
+			page.locator('.shell-header-actions [role="status"]'),
+		).toHaveCount(0);
+		await expectRuntimeProcess(page, '✓ ACP connected');
 		await page.getByRole('textbox', {name: 'message'}).fill('fixture exit');
 		await page.getByRole('button', {name: 'send', exact: true}).click();
 		await expect(page.getByRole('alert')).toContainText(
 			'Nanocoder stopped during the turn',
 		);
 		await expect(page.locator('.ui-badge--failed')).toBeVisible();
-		await expect(page.locator('.footer-acp--error')).toContainText(
-			'× acp · exited (3)',
-		);
+		await expectRuntimeProcess(page, '× ACP exited (3)');
 		await expect(page.locator('.ui-badge--success')).toHaveCount(0);
 		await open(project(`provider-${theme}`, 'prompt-error'));
 		await page
@@ -113,15 +112,14 @@ test('ACP badge follows child exit, not unrelated provider failure, in both them
 			'could not finish the turn',
 		);
 		await expect(page.locator('.ui-badge--failed')).toBeVisible();
-		await expect(page.locator('.footer-acp--success')).toBeVisible();
-		await expect(page.locator('.footer-acp--error')).toHaveCount(0);
+		await expectRuntimeProcess(page, '✓ ACP connected');
 		writeFileSync(path.join(folder, '.fake-nanocoder'), 'ok');
 		await open(folder);
-		await expect(page.locator('.footer-acp--success')).toBeVisible();
+		await expectRuntimeProcess(page, '✓ ACP connected');
 	}
 });
 
-test('ACP badge stays scoped when a picker is cancelled or another project stops', async () => {
+test('Runtime stays scoped when a picker is cancelled or another project stops', async () => {
 	await page.evaluate(() => {
 		const roots = new Map<string, string>();
 		Object.assign(window, {shellProjectIds: roots});
@@ -134,10 +132,10 @@ test('ACP badge stays scoped when a picker is cancelled or another project stops
 	});
 	const first = project('scoped-a');
 	await open(first);
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
+	await expectRuntimeProcess(page, '✓ ACP connected');
 	await open(null);
 	await expectConnectedAgent(first);
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
+	await expectRuntimeProcess(page, '✓ ACP connected');
 	const second = project('scoped-b');
 	await open(second);
 	const result = await page.evaluate(async root => {
@@ -150,18 +148,17 @@ test('ACP badge stays scoped when a picker is cancelled or another project stops
 		});
 	}, first);
 	expect(result.ok).toBe(true);
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
-	await expect(page.locator('.footer-acp--error')).toHaveCount(0);
+	await expectRuntimeProcess(page, '✓ ACP connected');
 });
 
 test('ACP readiness is replayed on reopening after a renderer reload', async () => {
 	const folder = project('replay');
 	await open(folder);
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
+	await expectRuntimeProcess(page, '✓ ACP connected');
 	await page.reload();
-	await expect(page.locator('.footer-acp--success')).toHaveCount(0);
+	await expectRuntimeProcess(page, '○ not started');
 	await open(folder);
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
+	await expectRuntimeProcess(page, '✓ ACP connected');
 });
 
 test('the window will not shrink until the header clips, and a long project name stays out of the header actions (QA-04)', async () => {
@@ -219,18 +216,31 @@ test('shell geometry and pinned composer follow all three widths without an empt
 	await open(project('layout'));
 	const stream = page.locator('main.shell-stream');
 	await expect(stream).toHaveAttribute('data-composer-placement', 'centred');
+	const footer = stream.locator('.shell-conversation-footer');
+	await expect
+		.poll(() => footer.evaluate(el => el.scrollHeight - el.clientHeight))
+		.toBe(0);
 	await page.getByRole('textbox', {name: 'message'}).fill('check the layout');
 	await page.getByRole('button', {name: 'send', exact: true}).click();
-	const allow = page.getByRole('button', {name: 'Allow', exact: true});
+	const allow = page.getByRole('radio', {name: 'Allow', exact: true});
 	await expect(allow).toBeVisible();
-	await allow.click();
+	await allow.press('1');
 	await expect(turnEnded(page)).toBeVisible();
 	await expect(stream).toHaveAttribute('data-composer-placement', 'bottom');
 	await page.emulateMedia({reducedMotion: 'reduce'});
 	const platform = await page.evaluate(() => navigator.platform);
-	await expect(
-		page.locator('.shell-header-actions > button:last-child kbd'),
-	).toHaveText(`${commandModifier(platform)}K`);
+	const palette = page.getByRole('button', {
+		name: 'command palette',
+		exact: true,
+	});
+	await expect(palette).toHaveAttribute(
+		'title',
+		`Command palette (${commandModifier(platform)}K)`,
+	);
+	await expect(palette).toHaveAttribute(
+		'aria-keyshortcuts',
+		platform.startsWith('Mac') ? 'Meta+K' : 'Control+K',
+	);
 	await page.evaluate(() => {
 		const fixture = document.createElement('div');
 		fixture.id = 'shell-layout-fixture';
@@ -244,6 +254,11 @@ test('shell geometry and pinned composer follow all three widths without an empt
 			}, theme);
 			for (const width of [1240, 1050, 1020, 840, 841, 839]) {
 				await page.setViewportSize({width, height: 900});
+				const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
+				await expect(page.locator('.shell-project-rail')).toHaveCSS(
+					'width',
+					`${railWidth}px`,
+				);
 				await expect(page.locator('.shell-workbench')).toHaveCount(0);
 				const geometry = await page.evaluate(() => {
 					const measure = (selector: string) => {
@@ -273,21 +288,6 @@ test('shell geometry and pinned composer follow all three widths without an empt
 						(firstRow?.getBoundingClientRect().top ?? 0) -
 						scroll.getBoundingClientRect().top +
 						scroll.scrollTop;
-					const chrome = (selector: string) => {
-						const element = document.querySelector(selector);
-						if (!element) throw new Error('Missing shell region');
-						const style = getComputedStyle(element);
-						return [
-							'padding-left',
-							'padding-right',
-							'border-left-width',
-							'border-right-width',
-						].reduce(
-							(sum, property) =>
-								sum + Number.parseFloat(style.getPropertyValue(property)),
-							0,
-						);
-					};
 					const tools =
 						document.querySelector('.shell-stream-tools')?.childElementCount ??
 						0;
@@ -307,10 +307,8 @@ test('shell geometry and pinned composer follow all three widths without an empt
 						breadcrumb: measure('.shell-breadcrumb'),
 						title: measure('.shell-identity h2'),
 						palette: measure('.shell-header-actions > button:last-child'),
-						paletteHint: measure(
-							'.shell-header-actions > button:last-child kbd',
-						).width,
-						paletteChrome: chrome('.shell-header-actions > button:last-child'),
+						paletteIcon: measure('[aria-label="command palette"] svg'),
+						menu: measure('.shell-menu-button'),
 						reading: measure('.technical-gate'),
 						scrollPadding: padding('.shell-stream-scroll'),
 						footerPadding: padding('.shell-conversation-footer'),
@@ -323,22 +321,25 @@ test('shell geometry and pinned composer follow all three widths without an empt
 						overflows: document.documentElement.scrollWidth > innerWidth,
 					};
 				});
-				const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
 				expect(geometry.rail.width).toBe(railWidth);
-				expect(geometry.stream.x).toBe(railWidth);
-				expect(geometry.stream.width).toBe(width - railWidth);
+				expect(geometry.stream.x).toBe(railWidth + 5);
+				expect(geometry.stream.width).toBe(width - railWidth - 10);
 				expect(geometry.composer.bottom).toBe(
-					width <= 840 ? 883 : width <= 1050 ? 882 : 880,
+					width <= 840 ? 878 : width <= 1050 ? 877 : 875,
 				);
 				expect(geometry.header.height).toBe(52);
-				expect(geometry.breadcrumb.y).toBeCloseTo(15.5, 1);
-				expect(geometry.title.y).toBeCloseTo(13.5, 1);
-				expect(geometry.palette.width).toBeCloseTo(
-					geometry.paletteChrome + geometry.paletteHint,
-					0,
-				);
-				if (width >= 1050) expect(geometry.reading.width).toBeCloseTo(740, 0);
-				else expect(geometry.reading.width).toBeLessThanOrEqual(740);
+				expect(geometry.breadcrumb.y).toBeCloseTo(20.5, 1);
+				expect(geometry.title.y).toBeCloseTo(18.5, 1);
+				expect(geometry.palette.width).toBe(width <= 840 ? 30 : 36);
+				expect(geometry.paletteIcon.width).toBe(16);
+				expect(
+					geometry.paletteIcon.x + geometry.paletteIcon.width / 2,
+				).toBeCloseTo(geometry.palette.x + geometry.palette.width / 2, 1);
+				expect(
+					geometry.menu.x - (geometry.title.x + geometry.title.width),
+				).toBeCloseTo(4, 1);
+				expect(geometry.reading.width).toBeLessThanOrEqual(1088);
+				if (width >= 1240) expect(geometry.reading.width).toBeGreaterThan(840);
 				if (geometry.tools === 0)
 					expect(geometry.readingOffset).toBeCloseTo(
 						width <= 840 ? 15 : width <= 1050 ? 17 : 20,
@@ -349,7 +350,7 @@ test('shell geometry and pinned composer follow all three widths without an empt
 				const reading = width <= 840 ? '24px' : width <= 1050 ? '30px' : '40px';
 				const column = width <= 840 ? '27px' : reading;
 				expect(geometry.scrollPadding).toEqual([column, column]);
-				expect(geometry.footerPadding).toEqual([reading, reading]);
+				expect(geometry.footerPadding).toEqual(['24px', '24px']);
 				if (width <= 840)
 					expect(geometry.reading.x - geometry.stream.x).toBeCloseTo(27, 0);
 				expect(geometry.scrolls).toBe(true);
@@ -365,6 +366,7 @@ test('shell geometry and pinned composer follow all three widths without an empt
 });
 
 test('the compact shell exposes real controls and omits unused later surfaces', async () => {
+	await open(project('compact-shell'));
 	await page.setViewportSize({width: 1240, height: 900});
 	await expect(page.getByRole('banner')).not.toContainText('not built yet');
 	const crumb = page.locator('.shell-breadcrumb');
@@ -375,7 +377,7 @@ test('the compact shell exposes real controls and omits unused later surfaces', 
 	).toBeVisible();
 	const threads = page.getByRole('region', {name: 'project threads'});
 	await expect(
-		threads.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'new thread', exact: true}),
 	).toBeEnabled();
 	await expect(
 		threads.locator('.thread-open[aria-current="true"]'),
@@ -395,7 +397,32 @@ test('the compact shell exposes real controls and omits unused later surfaces', 
 	await page.keyboard.press('Escape');
 	await expect(projects).toBeHidden();
 });
+test('project actions support arrow keys, scoped commands and focus return', async () => {
+	await open(project('project-menu'));
+	const trigger = page.getByRole('button', {name: 'Project actions'});
+	const menu = page.getByRole('menu', {name: 'Project actions'});
+	await trigger.press('ArrowDown');
+	await expect(menu.getByRole('menuitem')).toHaveText([
+		'New thread',
+		'Show files',
+		'Import saved sessions…',
+		'Manage projects…',
+	]);
+	await expect(menu.getByRole('menuitem').first()).toBeFocused();
+	await page.keyboard.press('End');
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('dialog', {name: 'your projects'})).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(trigger).toBeFocused();
+	await trigger.press('ArrowUp');
+	await expect(menu.getByRole('menuitem').last()).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(menu).toBeHidden();
+	await expect(trigger).toBeFocused();
+});
+
 test('keyboard controls remain reachable and visibly focused inside the stream in both themes and all widths', async () => {
+	await open(project('keyboard-shell'));
 	for (const theme of ['dark', 'light']) {
 		await page.evaluate(theme => {
 			document.documentElement.dataset.theme = theme;
@@ -444,33 +471,30 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 				name: 'conversation',
 				exact: true,
 			});
-			await expect(
-				rail.locator('.sidebar-link', {hasText: 'import sessions'}),
-			).toBeVisible();
 			const mode = page.getByRole('combobox', {
 				name: 'mode for this thread',
 				exact: true,
 			});
 			const focusOrder = [
+				page.getByRole('button', {name: 'new thread', exact: true}),
+				page.getByRole('button', {name: 'Collapse project threads'}),
 				switcher,
-				rail.getByRole('button', {name: 'new thread', exact: true}),
+				page.getByRole('button', {name: 'Project actions'}),
 				...(await rail.locator('.thread-open').all()),
 				rail.locator('.sidebar-link', {hasText: 'archived'}),
-				rail.locator('.sidebar-link', {hasText: 'import sessions'}),
-				page.getByRole('button', {name: 'runtime details', exact: true}),
-				page.getByRole('button', {name: 'keyboard shortcuts', exact: true}),
+				page.getByRole('button', {name: 'usage and stats', exact: true}),
 				page.getByRole('button', {name: 'settings', exact: true}),
 				page.getByRole('button', {name: 'thread actions', exact: true}),
-				page.getByRole('button', {name: 'open project files', exact: true}),
-				page.getByRole('button', {name: 'open browser', exact: true}),
+				page.getByRole('button', {name: 'Thread details', exact: true}),
 				page.getByRole('button', {name: 'open terminal', exact: true}),
-				page.getByRole('button', {name: /^switch to (light|dark) theme$/}),
+				page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 				palette,
 				stream,
 				...(await stream
 					.getByRole('button', {name: 'copy text', exact: true})
 					.all()),
 				input,
+				page.getByRole('button', {name: 'open files to attach context'}),
 				mode,
 				page.getByRole('button', {
 					name: 'mode and project default details',
@@ -521,21 +545,21 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 			await expect.poll(atEnd).toBe(true);
 			await page.keyboard.press('Enter');
 			const permission = page.getByRole('region', {name: 'permission request'});
-			const allow = permission.getByRole('button', {
+			const allow = permission.getByRole('radio', {
 				name: 'Allow',
 				exact: true,
 			});
-			const deny = permission.getByRole('button', {name: 'Deny', exact: true});
+			const deny = permission.getByRole('radio', {name: 'Deny', exact: true});
 			await expect(allow).toBeVisible();
 			await expect.poll(atEnd).toBe(true);
-			await allow.focus();
-			await page.keyboard.press('Tab');
+			await allow.check();
+			await page.keyboard.press('ArrowDown');
 			await expect(deny).toBeFocused();
 			await expect(deny).toHaveCSS('outline-width', '2px');
 			await page.keyboard.press('Enter');
 			await expect(permission).toHaveCount(0);
 			await expect(turnEnded(page)).toBeVisible();
-			await expect(page.locator('.footer-acp--success')).toBeVisible();
+			await expectRuntimeProcess(page, '✓ ACP connected');
 		}
 	}
 });
@@ -582,8 +606,17 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 				await page.getByRole('button', {name: 'open fixture panel'}).count(),
 				fixtureErrors.join('\n'),
 			).toBe(1);
-			for (const width of [1240, 1020, 841, 840, 839]) {
+			for (const width of [1240, 1020, 947, 946, 841, 840, 839]) {
 				await page.setViewportSize({width, height: 900});
+				const rail = page.getByRole('complementary', {name: 'project rail'});
+				const handle = rail.getByRole('separator', {name: 'resize sidebar'});
+				const initial = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
+				await expect(rail).toHaveCSS('width', `${initial}px`);
+				await expect(handle).toHaveAttribute('aria-valuenow', String(initial));
+				await handle.press('ArrowRight');
+				expect((await rail.boundingBox())?.width).toBe(initial + 16);
+				await handle.press('Enter');
+				expect((await rail.boundingBox())?.width).toBe(initial);
 				const typedDraft = `typed ${theme} ${width} draft`;
 				await page
 					.getByRole('textbox', {name: 'fixture draft'})
@@ -601,13 +634,28 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 					includeHidden: true,
 				});
 				await expect(draft).toHaveValue(typedDraft);
-				if (width <= 840) {
+				if (width < 947) {
 					await expect(chat).toBeHidden();
-					const railWidth = 212;
-					expect((await panel.boundingBox())?.width).toBe(width - railWidth);
-				} else await expect(chat).toBeVisible();
+					const railWidth = width <= 840 ? 212 : 232;
+					expect((await panel.boundingBox())?.width).toBe(
+						width - railWidth - 10,
+					);
+				} else {
+					await expect(chat).toBeVisible();
+					expect((await chat.boundingBox())?.width).toBeGreaterThanOrEqual(420);
+					const panelBox = await panel.boundingBox();
+					const headerBox = await page
+						.locator('.shell-main-area[data-split="true"] > header')
+						.boundingBox();
+					if (!panelBox || !headerBox) throw new Error('Missing split header');
+					expect(panelBox.y).toBe(headerBox.y);
+					expect(panelBox.width).toBeGreaterThanOrEqual(280);
+					expect(panelBox.y).toBe(5);
+					expect(panelBox.height).toBe(890);
+					expect(headerBox.x + headerBox.width + 5).toBe(panelBox.x);
+				}
 				const close = panel.getByRole('button', {
-					name: width <= 840 ? 'back to chat' : 'close panel',
+					name: width < 947 ? 'back to chat' : 'close panel',
 					exact: true,
 				});
 				await close.focus();

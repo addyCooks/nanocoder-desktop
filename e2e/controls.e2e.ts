@@ -161,9 +161,18 @@ test('typing on the mode dropdown opens it on the matching option without changi
 		.locator('xpath=..')
 		.locator('[role="option"][data-active]');
 	const before = await mode.getAttribute('data-value');
-	await mode.focus();
+	// Park the mouse where architect will appear on the next keyboard open.
+	await mode.click();
+	const architect = page.getByRole('option', {name: 'architect', exact: true});
+	await architect.hover();
+	await expect(active).toHaveAttribute('data-value', 'architect');
+	await page.keyboard.press('Escape');
+	await expect(mode).toBeFocused();
 	await page.keyboard.press('p');
 	await expect(mode).toHaveAttribute('aria-expanded', 'true');
+	await expect
+		.poll(() => architect.evaluate(row => row.matches(':hover')))
+		.toBe(true);
 	await expect(active).toHaveAttribute('data-value', 'plan');
 	await expect(mode).toHaveAttribute('data-value', before ?? '');
 	await page.keyboard.press('Enter');
@@ -345,6 +354,49 @@ test('native yolo cancellation is the default and accepted pending yolo is never
 		expect([call.defaultId, call.cancelId]).toEqual([0, 0]);
 });
 
+test('New Thread preserves an empty confirmed yolo draft and focuses a fresh draft with the project mode', async () => {
+	await app.evaluate(({dialog}) => {
+		dialog.showMessageBox = (async () => ({
+			response: 1,
+			checkboxChecked: false,
+		})) as typeof dialog.showMessageBox;
+	});
+	const mode = page.getByRole('combobox', {
+		name: 'mode for this thread',
+		exact: true,
+	});
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	const selected = page.locator('.thread-row[data-selected="true"]');
+	const original = await selected.getAttribute('data-thread-id');
+	if (!original) throw new Error('Missing the original draft');
+	await choose(mode, 'yolo');
+	await expectValue(mode, 'yolo');
+	await createDraftThread(
+		page,
+		page.getByRole('button', {name: 'new thread', exact: true}),
+	);
+	await expect(selected).not.toHaveAttribute('data-thread-id', original);
+	await expect(input).toHaveValue('');
+	await expectValue(mode, 'normal');
+	await page
+		.locator(`.thread-row[data-thread-id="${original}"] .thread-open`)
+		.click();
+	await expectValue(mode, 'yolo');
+	const drafts = await page.evaluate(async () => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		const ui = await desktop.getUiState({});
+		if (!ui.ok || !ui.value.activeProjectId) throw new Error('Missing project');
+		return desktop.listThreads({
+			projectId: ui.value.activeProjectId,
+			archiveState: 'active',
+		});
+	});
+	expect(drafts.ok && drafts.value.map(row => row.nanocoderSessionId)).toEqual([
+		null,
+		null,
+	]);
+});
+
 test('cancelling yolo preserves an earlier pending plan and its draft through first send (DEC-31 CHAT-04)', async () => {
 	await app.evaluate(({dialog}) => {
 		dialog.showMessageBox = (async () => ({
@@ -392,7 +444,13 @@ test('inactive composer controls and reasons retain readable contrast in both th
 		if (!ui.ok || !ui.value.activeProjectId) throw new Error('fixture scope');
 		await desktop.stopProject({projectId: ui.value.activeProjectId});
 	});
-	await expect(input).toBeDisabled();
+	await expect(input).toBeEditable();
+	await input.fill('keep this unsent draft');
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeDisabled();
+	await input.press('Enter');
+	await expect(input).toHaveValue('keep this unsent draft');
 	await expect(input).toHaveCSS('opacity', '1');
 	for (const theme of ['dark', 'light']) {
 		await page.evaluate(value => {

@@ -22,24 +22,6 @@
 	background: var(--colors-surface-elevated);
 }
 
-.project-initial {
-	flex: none;
-	width: 22px;
-	height: 22px;
-	display: grid;
-	place-items: center;
-	border-radius: var(--rounded-md);
-	background: var(--colors-surface-elevated);
-	font-size: 14px;
-}
-
-.project-switch-text {
-	flex: 1;
-	min-width: 0;
-	display: grid;
-	gap: 0;
-}
-
 .project-switch-name,
 .project-switch-root {
 	overflow: hidden;
@@ -54,11 +36,6 @@
 .project-switch-root {
 	color: var(--colors-on-surface-muted);
 	font-size: 12px;
-}
-
-.project-switch-chevron {
-	flex: none;
-	color: var(--colors-on-surface-muted);
 }
 
 .projects-dialog-list {
@@ -98,8 +75,10 @@ button.projects-dialog-row {
 }
 
 .projects-dialog-glyph {
+	display: grid;
+	place-items: center;
 	flex: none;
-	width: 14px;
+	width: 16px;
 	color: var(--colors-on-surface-muted);
 	text-align: center;
 }
@@ -127,6 +106,8 @@ button.projects-dialog-row {
 }
 
 .projects-dialog-root {
+	direction: rtl;
+	text-align: left;
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;

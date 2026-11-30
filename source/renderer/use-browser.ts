@@ -66,8 +66,11 @@ export function useBrowser(
 		loading: current?.loading ?? true,
 		pending: current?.pending ?? false,
 		error: current?.error ?? null,
-		open: (input: string) =>
-			controller.current?.open(input) ?? Promise.resolve(false),
+		open: useCallback(
+			(input: string) =>
+				controller.current?.open(input) ?? Promise.resolve(false),
+			[],
+		),
 		navigate: (action: BrowserNavigation) => {
 			void controller.current?.navigate(action);
 		},

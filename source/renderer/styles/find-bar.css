@@ -14,9 +14,9 @@
 	min-width: 0;
 	margin: 0;
 	padding: var(--spacing-xs) var(--spacing-md);
-	border: 1px solid var(--colors-stroke);
+	border: 0;
 	border-radius: var(--rounded-sm);
-	background: var(--colors-surface);
+	background: transparent;
 	color: var(--colors-on-surface);
 	font-size: var(--typography-body-sm-font-size);
 	line-height: var(--typography-body-sm-line-height);
@@ -27,7 +27,7 @@
 	opacity: 1;
 }
 
-.find-bar-status {
+.find-bar-count {
 	flex: 0 1 auto;
 	min-width: 0;
 	overflow: hidden;
@@ -43,18 +43,21 @@
 	white-space: nowrap;
 }
 
-/* The narrow diff panel keeps the scope on its own line instead of cutting it. */
-.diff-view .find-bar {
-	flex-wrap: wrap;
+.find-bar .sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
 }
 
-.diff-view .find-bar input {
-	flex-basis: 0;
-}
-
-.diff-view .find-bar-status {
-	order: 1;
-	flex: 1 0 100%;
+.find-bar .ui-button {
+	width: 28px;
+	min-width: 28px;
+	min-height: 28px;
+	padding: 0;
+	border-color: transparent;
+	background: transparent;
 }
 
 .diff-header > .find-open {

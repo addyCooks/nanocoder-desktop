@@ -19,6 +19,8 @@ import {
 	type WorkspaceValues,
 } from '@/shared/ipc';
 
+import {PAGE_TITLE_LIMIT} from '@/shared/page-title';
+
 const id = z.uuid();
 const project = {projectId: id};
 const thread = {...project, threadId: id};
@@ -32,6 +34,7 @@ const attachmentSchema = z.discriminatedUnion('kind', [
 	z.strictObject({
 		kind: z.literal('browser-page'),
 		url: z.string().min(1).max(2_048),
+		expectedTitle: z.string().max(PAGE_TITLE_LIMIT).optional(),
 	}),
 	z
 		.strictObject({
@@ -86,7 +89,7 @@ const workspaceSchemas: {
 		archiveState: z.enum(['active', 'archived']),
 	}),
 	getRetentionWarnings: empty,
-	createThread: projectRequest,
+	createThread: z.strictObject({...project, reuseDraftId: id.optional()}),
 	openThread: threadRequest,
 	getThreadSnapshot: threadRequest,
 	renameThread: z.strictObject({

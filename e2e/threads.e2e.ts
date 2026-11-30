@@ -195,8 +195,8 @@ for (const [state, label] of [
 				await expect(approval).toBeVisible();
 				if (state !== 'waiting') {
 					await approval
-						.getByRole('button', {name: 'Deny', exact: true})
-						.click();
+						.getByRole('radio', {name: 'Deny', exact: true})
+						.press('2');
 					await expect(turnEnded(page)).toBeVisible();
 				}
 			}
@@ -217,11 +217,13 @@ for (const [state, label] of [
 			).toBeVisible();
 		}
 		await expect(selected.locator('.thread-status')).toHaveCount(0);
-		await expect(selected.locator('.thread-state-label')).toContainText(label);
 		for (const theme of ['dark', 'light']) {
 			await page.evaluate(theme => {
 				document.documentElement.dataset.theme = theme;
 			}, theme);
+			await expect(selected.getByRole('button')).toHaveAccessibleName(
+				`${await selected.locator('.thread-title').innerText()} · ${label}`,
+			);
 			await expect(selected).toHaveCSS(
 				'background-color',
 				theme === 'dark' ? 'rgb(32, 42, 59)' : 'rgb(230, 233, 253)',
@@ -315,6 +317,56 @@ test('the first thread prompt persists its real session before mapped content an
 	}
 });
 
+test('thread actions keep keyboard focus as running and idle commands change', async () => {
+	writeFileSync(
+		path.join(work, 'project', '.fake-nanocoder'),
+		'wait-for-cancel',
+	);
+	await page.getByRole('button', {name: 'open a project folder'}).click();
+	await expect(page.getByRole('textbox', {name: 'message'})).toBeEnabled();
+	const scope = await page.evaluate(async () => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		const ui = await desktop.getUiState({});
+		if (!ui.ok || !ui.value.activeProjectId || !ui.value.activeThreadId)
+			throw new Error('Expected a selected thread');
+		return {
+			projectId: ui.value.activeProjectId,
+			threadId: ui.value.activeThreadId,
+		};
+	});
+	const trigger = page.getByRole('button', {
+		name: 'thread actions',
+		exact: true,
+	});
+	await trigger.press('Enter');
+	const menu = page.getByRole('dialog', {name: 'thread actions', exact: true});
+	const archive = menu.getByRole('button', {name: 'archive thread…'});
+	await archive.focus();
+	const turn = page.evaluate(scope => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		return desktop.promptThread({...scope, text: 'wait for cancellation'});
+	}, scope);
+	const close = menu.getByRole('button', {name: 'close', exact: true});
+	await expect(archive).toBeDisabled();
+	await expect(close).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(trigger).toBeFocused();
+	await trigger.press('Enter');
+	await expect(close).toBeFocused();
+	const stopped = await page.evaluate(scope => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		return desktop.cancelThread(scope);
+	}, scope);
+	expect(stopped.ok).toBe(true);
+	await turn;
+	await expect(close).toHaveCount(0);
+	await expect(menu.locator('button:enabled').first()).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(menu.locator('button:enabled').nth(1)).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(trigger).toBeFocused();
+});
+
 test('rename uses the shared dialog and preserves keyboard focus, draft and thread identity', async () => {
 	await page
 		.getByRole('button', {name: 'open a project folder', exact: true})
@@ -333,7 +385,25 @@ test('rename uses the shared dialog and preserves keyboard focus, draft and thre
 	await page.keyboard.press('Enter');
 	const menu = page.getByRole('dialog', {name: 'thread actions', exact: true});
 	const rename = menu.getByRole('button', {name: 'rename…', exact: true});
-	await rename.focus();
+	await expect(rename).toBeFocused();
+	const triggerRect = await actions.boundingBox();
+	const menuRect = await menu.boundingBox();
+	if (!triggerRect || !menuRect) throw new Error('Thread menu has no bounds');
+	expect(
+		Math.abs(menuRect.y - triggerRect.y - triggerRect.height),
+	).toBeLessThan(8);
+	expect(menuRect.width).toBeLessThanOrEqual(280);
+	expect(
+		await menu.evaluate(
+			node => getComputedStyle(node, '::backdrop').backgroundColor,
+		),
+	).toBe('rgba(0, 0, 0, 0)');
+	await page.keyboard.press('ArrowDown');
+	await expect(
+		menu.getByRole('button', {name: 'archive thread…'}),
+	).toBeFocused();
+	await page.keyboard.press('ArrowUp');
+	await expect(rename).toBeFocused();
 	await page.keyboard.press('Enter');
 	const dialog = page.getByRole('dialog', {name: 'rename thread', exact: true});
 	const title = dialog.getByRole('textbox', {
@@ -422,6 +492,7 @@ async function openUndoFixture() {
 
 test('#66 archive Undo by shortcut restores and selects the same thread', async () => {
 	const row = await openUndoFixture();
+	const title = await row.locator('.thread-title').innerText();
 	await openThreadActions('archive thread…');
 	const confirmation = page.getByRole('dialog', {
 		name: 'archive thread',
@@ -432,7 +503,7 @@ test('#66 archive Undo by shortcut restores and selects the same thread', async 
 		.click();
 	await expect(confirmation).toHaveCount(0);
 	const undo = page.getByRole('button', {
-		name: 'undo: thread archived',
+		name: `undo: thread archived · ${title}`,
 		exact: true,
 	});
 	await expect(undo).toBeVisible();
@@ -454,11 +525,15 @@ test('#66 composer editing reclaims native text undo while rename Undo stays cli
 	await rename.getByRole('button', {name: 'save title', exact: true}).click();
 	await expect(rename).toHaveCount(0);
 	const undo = page.getByRole('button', {
-		name: 'undo: thread renamed',
+		name: 'undo: thread renamed · temporary fixture title',
 		exact: true,
 	});
 	await expect(undo).toBeVisible();
 	const composer = page.getByRole('textbox', {name: 'message', exact: true});
+	const notice = await undo.boundingBox();
+	const editor = await composer.boundingBox();
+	if (!notice || !editor) throw new Error('Expected visible Undo and composer');
+	expect(notice.y + notice.height).toBeLessThanOrEqual(editor.y);
 	await composer.focus();
 	await page.keyboard.insertText('new draft');
 	await expect(composer).toHaveValue('new draft');
@@ -475,6 +550,7 @@ test('#66 composer editing reclaims native text undo while rename Undo stays cli
 
 test('#66 remove hides immediately, restores the same row, then expires on a later removal', async () => {
 	const row = await openUndoFixture();
+	const title = await row.locator('.thread-title').innerText();
 	const remove = async () => {
 		await openThreadActions('remove from desktop…');
 		const confirmation = page.getByRole('dialog', {
@@ -488,7 +564,7 @@ test('#66 remove hides immediately, restores the same row, then expires on a lat
 		await expect(row).toHaveCount(0);
 	};
 	const undo = page.getByRole('button', {
-		name: 'undo: thread removed from desktop',
+		name: `undo: thread removed from desktop · ${title}`,
 		exact: true,
 	});
 	await remove();

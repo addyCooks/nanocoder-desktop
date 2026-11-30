@@ -261,7 +261,10 @@ export function Dropdown(props: DropdownProps) {
 						data-value={option.value}
 						data-active={index === active || undefined}
 						onMouseDown={event => event.preventDefault()}
-						onMouseEnter={() => setActive(index)}
+						onPointerMove={event => {
+							// Opening or scrolling the list beneath a resting pointer keeps the keyboard choice.
+							if (event.movementX || event.movementY) setActive(index);
+						}}
 						onClick={() => choose(index)}
 					>
 						{option.label}

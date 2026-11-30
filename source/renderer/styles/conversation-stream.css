@@ -127,11 +127,6 @@
 	line-height: var(--components-tool-row-line-height);
 }
 
-.stream-tool-name {
-	color: var(--colors-on-surface);
-	font-size: inherit;
-}
-
 .stream-tool-verb {
 	color: var(--colors-on-surface);
 }
@@ -179,14 +174,6 @@
 
 .gate-message-tool[data-status="in_progress"] .stream-tool-status {
 	color: var(--colors-primary);
-}
-
-.stream-disclosure::before {
-	content: "▸ ";
-}
-
-details[open] > summary .stream-disclosure::before {
-	content: "▾ ";
 }
 
 .stream-tool-details {
@@ -308,17 +295,6 @@ details[open] > summary .stream-disclosure::before {
 	font-size: var(--typography-caption-font-size);
 }
 
-.stream-context [role="progressbar"] {
-	height: var(--components-context-gauge-height);
-	background: var(--colors-stroke);
-}
-
-.stream-context [role="progressbar"] span {
-	display: block;
-	height: 100%;
-	background: var(--components-context-gauge-background-color);
-}
-
 .stream-commands {
 	display: grid;
 	gap: var(--spacing-xs);
@@ -334,66 +310,88 @@ details[open] > summary .stream-disclosure::before {
 	overflow-wrap: anywhere;
 }
 
-.gate-transcript > li {
-	padding-left: 0;
-	border-left: 0;
-}
-.gate-transcript > .gate-message-thought {
-	border-left-style: dashed;
-}
 .gate-transcript > .gate-message-user {
-	margin: 0 0 9px 76px;
-	padding: 13px 17px;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	justify-self: end;
+	max-width: calc(100% - 76px);
+	row-gap: 4px;
+	margin-bottom: 9px;
+	padding: 9px 14px;
 	border: 0;
 	border-radius: 12px 12px 3px 12px;
 	background: var(--colors-surface-panel);
 	font-size: 15px;
 	line-height: 1.75;
 }
+.gate-message-user > .stream-author,
+.gate-message-user > .stream-message-actions {
+	margin-bottom: 0;
+}
+.gate-message-user > .stream-plain {
+	grid-column: 1 / -1;
+	overflow-wrap: anywhere;
+}
 .gate-message-agent {
 	font-size: 15px;
 	line-height: 1.8;
-}
-.stream-reasoning {
-	font-style: normal;
-}
-
-/* One shared panel per run of tool calls, with no row dividers; later rows close the 18px transcript gap, so rows pitch at 34px. */
-.gate-message-tool:not(:has(.subagent-run-card)) {
-	padding-inline: 12px;
-	background: var(--colors-surface-panel);
-}
-.gate-message-tool.stream-tool-first:not(:has(.subagent-run-card)),
-.gate-message-tool.stream-tool-only:not(:has(.subagent-run-card)) {
-	border-radius: 9px 9px 0 0;
-}
-.gate-message-tool.stream-tool-only:not(:has(.subagent-run-card)) {
-	border-radius: 9px;
 }
 .gate-message-tool.stream-tool-middle:not(:has(.subagent-run-card)),
 .gate-message-tool.stream-tool-last:not(:has(.subagent-run-card)) {
 	margin-top: -18px;
 }
-.gate-message-tool.stream-tool-last:not(:has(.subagent-run-card)) {
-	border-radius: 0 0 9px 9px;
-}
 .gate-message-tool summary,
 .stream-tool-summary {
-	min-height: 34px;
+	min-height: 30px;
+	width: fit-content;
+	max-width: 100%;
+	padding: 2px 5px;
+	border-radius: var(--rounded-md);
 	display: flex;
 	align-items: center;
 	flex-wrap: wrap;
-	gap: 4px;
+	gap: 6px;
 	color: var(--colors-on-surface);
 }
 .gate-message-tool .stream-tool-details {
 	padding-top: 0;
 }
-.gate-message-tool .stream-disclosure::before {
-	font-size: 13px;
+.gate-message-tool summary:hover,
+.gate-message-tool summary:focus-visible {
+	background: var(--colors-surface-elevated);
+}
+
+.stream-tool-name {
+	color: var(--colors-on-surface);
+	font-size: inherit;
+	max-width: 100%;
+	padding-inline: 5px;
+	border-radius: 4px;
+	background: var(--colors-surface-panel);
+	overflow-wrap: anywhere;
+}
+
+.stream-tool-state {
+	color: var(--colors-on-surface-muted);
+	font-size: var(--typography-meta-font-size);
+}
+
+.stream-disclosure::before {
+	content: "";
+	display: block;
+	width: 6px;
+	height: 6px;
+	margin-inline: 2px;
+	border-block-start: 1.5px solid currentColor;
+	border-inline-end: 1.5px solid currentColor;
+	transform: rotate(45deg);
+}
+
+details[open] > summary .stream-disclosure::before {
+	transform: rotate(135deg);
 }
 .gate-message-failure {
-	border-left: 3px solid var(--colors-error);
 	padding: 12px 16px;
 	background: var(--colors-surface-panel);
 	border-radius: 10px;
@@ -405,6 +403,47 @@ details[open] > summary .stream-disclosure::before {
 }
 @media (max-width: 840px) {
 	.gate-transcript > .gate-message-user {
-		margin-left: 30px;
+		max-width: calc(100% - 30px);
+	}
+}
+
+.technical-gate:has(> .conversation-stream) {
+	max-width: 1088px;
+}
+.gate-message-agent .stream-markdown {
+	max-width: 78ch;
+}
+.gate-message-agent > .stream-message-actions {
+	justify-content: flex-start;
+	margin: 2px 0 0;
+}
+.stream-copy {
+	background: transparent;
+	border-color: transparent;
+}
+@media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
+	.gate-message-user {
+		position: relative;
+	}
+	.gate-message-user > .stream-author,
+	.gate-message-user > .stream-message-actions {
+		position: absolute;
+		bottom: 100%;
+		opacity: 0;
+	}
+	.gate-message-user > .stream-author {
+		right: 34px;
+		white-space: nowrap;
+	}
+	.gate-message-user > .stream-message-actions {
+		right: 0;
+	}
+	.gate-message-agent > .stream-message-actions {
+		opacity: 0;
+	}
+	.gate-transcript
+		> li:is(:hover, :focus-within)
+		> :is(.stream-message-actions, .stream-author) {
+		opacity: 1;
 	}
 }

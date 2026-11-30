@@ -1,0 +1,94 @@
+@font-face {
+	font-family: "Geist";
+	src: url("/fonts/geist.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Montserrat";
+	src: url("/fonts/montserrat.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Inter";
+	src: url("/fonts/inter.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Roboto";
+	src: url("/fonts/roboto.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Source Sans 3";
+	src: url("/fonts/sourcesans3.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Geist Mono";
+	src: url("/fonts/geistmono.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "JetBrains Mono";
+	src: url("/fonts/jetbrainsmono.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "IBM Plex Mono";
+	src: url("/fonts/ibmplexmono.woff2") format("woff2");
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Source Code Pro";
+	src: url("/fonts/sourcecodepro.woff2") format("woff2");
+	font-display: swap;
+}
+
+:root {
+	--body-font: -apple-system, BlinkMacSystemFont, Inter, system-ui, sans-serif;
+	--code-font: "Fira Code", Consolas, Menlo, monospace;
+}
+
+:root[data-body-font="Geist"] {
+	--body-font: "Geist", Inter, system-ui, sans-serif;
+}
+
+:root[data-body-font="Montserrat"] {
+	--body-font: "Montserrat", Inter, system-ui, sans-serif;
+}
+
+:root[data-body-font="Inter"] {
+	--body-font: "Inter", Inter, system-ui, sans-serif;
+}
+
+:root[data-body-font="Roboto"] {
+	--body-font: "Roboto", Inter, system-ui, sans-serif;
+}
+
+:root[data-body-font="Source Sans 3"] {
+	--body-font: "Source Sans 3", Inter, system-ui, sans-serif;
+}
+
+:root[data-code-font="Geist Mono"] {
+	--code-font: "Geist Mono", "Fira Code", monospace;
+}
+
+:root[data-code-font="JetBrains Mono"] {
+	--code-font: "JetBrains Mono", "Fira Code", monospace;
+}
+
+:root[data-code-font="IBM Plex Mono"] {
+	--code-font: "IBM Plex Mono", "Fira Code", monospace;
+}
+
+:root[data-code-font="Source Code Pro"] {
+	--code-font: "Source Code Pro", "Fira Code", monospace;
+}

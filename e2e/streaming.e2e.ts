@@ -316,11 +316,24 @@ test('100 updates per second keep ordered content and input and scroll response 
 		Array.from({length: 300}, (_, index) => `item ${index + 1}`),
 	);
 	await expect(page.locator('.stream-token-chip')).toHaveText('+400 tok');
+	const usageButton = page.getByRole('button', {name: 'usage and stats'});
+	await usageButton.click();
+	const usage = page.getByRole('dialog', {name: 'usage and stats'});
+	await expect(usage.getByText('Total tokens').locator('..')).toHaveText(
+		'Total tokens400',
+	);
 	await expect(
-		page
-			.locator('.conversation-stream')
-			.getByRole('progressbar', {name: 'reported context use'}),
-	).toHaveAttribute('aria-valuenow', '13');
+		usage.getByText('Reported session cost').locator('..'),
+	).toHaveText('Reported session cost0.5 USD');
+	await expect(usage.getByText('Estimated cost').locator('..')).toHaveText(
+		'Estimated cost0.01 USD',
+	);
+	await page.keyboard.press('Escape');
+	await expect(usageButton).toBeFocused();
+	await expect(page.getByRole('progressbar')).toHaveCount(1);
+	await expect(page.locator('.stream-context')).toHaveText(
+		'reported context: 1250 / 10000 tokens · session cost: 0.5 USD',
+	);
 	await expect(
 		page
 			.locator('.composer')
@@ -388,6 +401,7 @@ test('transcript follows only at the end and copies exact message and fence text
 	await input.fill(prompt);
 	await page.getByRole('button', {name: 'send', exact: true}).click();
 	await expect.poll(itemCount).toBeGreaterThanOrEqual(20);
+	await expect(scroller).toHaveCSS('scrollbar-width', 'none');
 	await expect.poll(atEnd).toBe(true);
 	const firstAgentRow = await page
 		.locator('.gate-message-agent')
@@ -425,6 +439,31 @@ test('transcript follows only at the end and copies exact message and fence text
 	await expect(scroller).toBeFocused();
 	await expect(latest).toHaveCount(0);
 	await expect(turnEnded(page)).toBeVisible();
+
+	// The resize observer can run before the scroll event from the same frame.
+	const previousTop = await scroller.evaluate(
+		element =>
+			new Promise<number>(resolve =>
+				requestAnimationFrame(() => {
+					element.scrollTop -= 100;
+					const top = element.scrollTop;
+					const extra = document.createElement('div');
+					extra.id = 'stream-growth-fixture';
+					extra.style.height = '120px';
+					element.querySelector('.technical-gate')?.append(extra);
+					resolve(top);
+				}),
+			),
+	);
+	await expect(latest).toBeVisible();
+	expect(await scroller.evaluate(element => element.scrollTop)).toBe(
+		previousTop,
+	);
+	await page
+		.locator('#stream-growth-fixture')
+		.evaluate(element => element.remove());
+	await latest.click();
+	await expect.poll(atEnd).toBe(true);
 
 	for (const size of [
 		{width: 840, height: 650},
@@ -498,10 +537,9 @@ test('transcript follows only at the end and copies exact message and fence text
 
 	const firstUserRow = await page.locator('.gate-message-user').elementHandle();
 	await page.getByRole('button', {name: 'new thread', exact: true}).click();
-	const dialog = page.getByRole('dialog', {name: 'new thread', exact: true});
-	await dialog
-		.getByRole('button', {name: 'keep as new thread draft', exact: true})
-		.click();
+	await expect(
+		page.getByRole('textbox', {name: 'message', exact: true}),
+	).toBeFocused();
 	await input.fill('different thread fixture');
 	await page.getByRole('button', {name: 'send', exact: true}).click();
 	await expect.poll(itemCount).toBeGreaterThanOrEqual(20);
@@ -531,6 +569,7 @@ test('fenced copy stays outside long code at narrow widths and after horizontal 
 		const block = page.locator('.stream-code-block');
 		await block.scrollIntoViewIfNeeded();
 		const code = block.locator('pre');
+		await expect(code).toHaveCSS('scrollbar-width', 'thin');
 		await expect
 			.poll(() =>
 				code.evaluate(element => element.scrollWidth > element.clientWidth),
@@ -551,6 +590,15 @@ test('fenced copy stays outside long code at narrow widths and after horizontal 
 			);
 		}
 	}
+	await page.emulateMedia({forcedColors: 'active'});
+	await expect(page.locator('.shell-stream-scroll')).toHaveCSS(
+		'scrollbar-width',
+		'auto',
+	);
+	await expect(page.locator('.stream-code-block pre')).toHaveCSS(
+		'scrollbar-color',
+		'auto',
+	);
 });
 
 test('stream semantics keyboard disclosure reduced motion and both themes at three widths (CHAT-05 CHAT-19 CHAT-20)', async () => {
@@ -573,8 +621,8 @@ test('stream semantics keyboard disclosure reduced motion and both themes at thr
 		'none',
 	);
 	await expect(page.locator('.gate-message-thought').last()).toHaveCSS(
-		'border-left-style',
-		'dashed',
+		'border-left-width',
+		'0px',
 	);
 	await expect(page.locator('.stream-reasoning').last()).toHaveCSS(
 		'font-style',
@@ -634,5 +682,68 @@ test('stream semantics keyboard disclosure reduced motion and both themes at thr
 				path: path.join(evidence, `stream-${theme}-${width}.png`),
 			});
 		}
+	}
+});
+
+test('user messages fit their text at the right edge and wrap long prompts', async () => {
+	const short = 'Review the layout';
+	const long = `First line\n${'unbroken'.repeat(60)}\nLast line`;
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	for (const [index, prompt] of [short, long].entries()) {
+		await input.fill(prompt);
+		await input.press('Enter');
+		const bubble = page.locator('.gate-message-user').nth(index);
+		await expect(bubble.locator('.stream-plain')).toHaveText(prompt);
+		await expect(bubble.locator('time')).toBeVisible();
+		for (const width of [1280, 840, 640]) {
+			await page.setViewportSize({width, height: 800});
+			for (const theme of ['dark', 'light']) {
+				await page.evaluate(theme => {
+					document.documentElement.dataset.theme = theme;
+				}, theme);
+				const bounds = await bubble.evaluate(element => {
+					const rect = element.getBoundingClientRect();
+					const column = element.parentElement?.getBoundingClientRect();
+					const text = element.querySelector<HTMLElement>('.stream-plain');
+					if (!column || !text)
+						throw new Error('Expected a transcript row with prompt text');
+					const range = document.createRange();
+					range.selectNodeContents(text);
+					const css = getComputedStyle(element);
+					return {
+						rightGap: column.right - rect.right,
+						width: rect.width,
+						textWidth: range.getBoundingClientRect().width,
+						padding: parseFloat(css.paddingLeft) + parseFloat(css.paddingRight),
+						overflow: text.scrollWidth - text.clientWidth,
+						lines:
+							text.clientHeight / parseFloat(getComputedStyle(text).lineHeight),
+					};
+				});
+				expect(Math.abs(bounds.rightGap)).toBeLessThanOrEqual(1);
+				expect(bounds.overflow).toBeLessThanOrEqual(1);
+				if (prompt === short) {
+					expect(bounds.width).toBeLessThanOrEqual(
+						bounds.textWidth + bounds.padding + 1,
+					);
+				} else {
+					expect(bounds.lines).toBeGreaterThan(3);
+				}
+			}
+		}
+		const copy = bubble.getByRole('button', {name: 'copy text', exact: true});
+		await copy.focus();
+		await expect(copy).toBeFocused();
+		await page.keyboard.press('Enter');
+		await expect
+			.poll(() =>
+				app.evaluate(
+					() =>
+						(globalThis as unknown as {fixtureClipboard: string})
+							.fixtureClipboard,
+				),
+			)
+			.toBe(prompt);
+		await expect(turnEnded(page).last()).toBeVisible();
 	}
 });

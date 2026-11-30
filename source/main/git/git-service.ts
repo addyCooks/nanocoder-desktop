@@ -8,6 +8,7 @@ import {type ParsedEntry, parseStatus} from '@/main/git/status-parser';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {ProjectInfo} from '@/shared/ipc';
 import type {
+	LineCounts,
 	ReviewDiff,
 	ReviewEntry,
 	ReviewMark,
@@ -61,6 +62,10 @@ const ANSI = /\u001b\[[0-9;]*[A-Za-z]/gu;
 
 export class GitService {
 	private readonly cache = new Map<string, Cached>();
+	private readonly reviewCache = new WeakMap<
+		GitStatus & {available: true},
+		Promise<GitStatus>
+	>();
 	private readonly pending = new Map<string, Promise<GitStatus>>();
 	private lookup: {at: number; value: GitLookup} | undefined;
 
@@ -112,6 +117,71 @@ export class GitService {
 			},
 		);
 		this.pending.set(projectId, work);
+		return work;
+	}
+
+	// Only Review needs line counts. Reuse one pair of bounded numstat reads for
+	// the lifetime of this status snapshot, independently of tree decorations.
+	async reviewStatus(projectId: string): Promise<GitStatus> {
+		const status = await this.status(projectId);
+		if (!status.available) return status;
+		const cwd = await authorisedRoot(this.options.project(projectId));
+		const cached = this.reviewCache.get(status);
+		if (cached) return cached;
+		const counts = async (side: 'staged' | 'unstaged') => {
+			const paths = new Map<string, LineCounts>();
+			if (!status.entries.some(entry => entry[side] !== 'none')) return paths;
+			const result = await this.run()(
+				{
+					git: status.git.path,
+					cwd,
+					timeoutMs: GIT_LIMITS.diffMilliseconds,
+					maxBytes: GIT_LIMITS.diffBytes,
+				},
+				[
+					'diff',
+					'--numstat',
+					'-z',
+					'-M',
+					'--relative',
+					'--no-ext-diff',
+					'--no-textconv',
+					'--ignore-submodules=all',
+					...(side === 'staged' ? ['--cached'] : []),
+					'--',
+					'.',
+				],
+			).catch(() => null);
+			if (result?.code !== 0) return paths;
+			const fields = result.stdout.toString('utf8').split('\0');
+			for (let i = 0; i < fields.length; i++) {
+				const record = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/u.exec(fields[i]);
+				if (!record) continue;
+				// A rename has an empty path followed by the old and new names.
+				let path = record[3];
+				if (!path) {
+					i += 2;
+					path = fields[i];
+				}
+				if (path && record[1] !== '-' && record[2] !== '-')
+					paths.set(path, {
+						added: Number(record[1]),
+						removed: Number(record[2]),
+					});
+			}
+			return paths;
+		};
+		const work = Promise.all([counts('staged'), counts('unstaged')]).then(
+			([staged, unstaged]) => ({
+				...status,
+				entries: status.entries.map(entry => ({
+					...entry,
+					stagedCounts: staged.get(entry.path),
+					unstagedCounts: unstaged.get(entry.path),
+				})),
+			}),
+		);
+		this.reviewCache.set(status, work);
 		return work;
 	}
 
@@ -527,9 +597,12 @@ function projectHeaders(
 function countLines(diff: string): {added: number; removed: number} {
 	let added = 0;
 	let removed = 0;
+	let inHunk = false;
 	for (const line of diff.split('\n')) {
-		if (line.startsWith('+') && !line.startsWith('+++')) added++;
-		else if (line.startsWith('-') && !line.startsWith('---')) removed++;
+		if (line.startsWith('@@ ')) inHunk = true;
+		else if (line.startsWith('diff --git ')) inHunk = false;
+		else if (inHunk && line.startsWith('+')) added++;
+		else if (inHunk && line.startsWith('-')) removed++;
 	}
 	return {added, removed};
 }

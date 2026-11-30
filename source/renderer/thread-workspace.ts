@@ -108,9 +108,9 @@ export function createThreadWorkspace(options: {
 		onVisible: threadId => conversations.restore(threadId),
 	});
 	workspace = controller.getState();
-	const create = async () => {
+	const create = async (reuseDraftId?: string) => {
 		conversations.flush();
-		if (!(await controller.create())) return false;
+		if (!(await controller.create(reuseDraftId))) return false;
 		const id = workspace.activeThreadId;
 		return id ? controller.read(id) : false;
 	};

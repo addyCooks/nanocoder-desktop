@@ -75,15 +75,6 @@ dt,
 	display: none;
 }
 
-.gate-transcript > li {
-	padding-left: var(--spacing-lg);
-	border-left: 1px solid var(--colors-stroke);
-}
-
-.gate-transcript .gate-message-user {
-	border-left: 2px solid var(--colors-primary);
-}
-
 @media (max-width: 1050px) {
 	.technical-gate {
 		padding-top: 17px;

@@ -1,34 +1,31 @@
+import {Search} from 'lucide-react';
 import * as React from 'react';
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {DialogShell} from '@/renderer/dialog-shell';
 import {
 	emptyFilePickerState,
 	FilePickerController,
 	type FilePickerState,
 	formatTruncationNotice,
 } from '@/renderer/file-picker-controller';
-import {keyHint} from '@/renderer/overlay-model';
+import {parentPath} from '@/renderer/files-controller';
+import {Icon} from '@/renderer/icons';
 import {displayName} from '@/shared/files';
 
-export interface FilePickerDialogProps {
-	projectId: string | null;
-	onSelect(path: string): void;
-}
-
-function splitDirectory(filePath: string): {name: string; directory: string} {
-	const index = filePath.lastIndexOf('/');
-	if (index < 0) return {name: filePath, directory: ''};
-	return {
-		name: filePath.slice(index + 1),
-		directory: filePath.slice(0, index),
-	};
-}
-
-export function FilePickerDialog({
+export function FileSearch({
 	projectId,
 	onSelect,
-	onClose,
-}: FilePickerDialogProps & {onClose(): void}): React.ReactElement {
+	onEscape,
+	onBlur,
+	inputRef,
+	children,
+}: {
+	projectId: string | null;
+	onSelect(path: string): void;
+	onEscape(): void;
+	onBlur(): void;
+	inputRef: React.RefObject<HTMLInputElement | null>;
+	children: React.ReactNode;
+}): React.ReactElement {
 	const [state, setState] = useState<FilePickerState>(() =>
 		emptyFilePickerState(projectId),
 	);
@@ -37,19 +34,11 @@ export function FilePickerDialog({
 	useEffect(() => {
 		const next = new FilePickerController(window.desktop.files, setState);
 		controller.current = next;
+		next.setProject(projectId);
 		return () => {
 			next.dispose();
 			controller.current = null;
 		};
-	}, []);
-
-	useEffect(() => {
-		const current = controller.current;
-		if (!current) return;
-		current.setProject(projectId);
-		if (projectId) current.open();
-		else current.close();
-		return () => current.close();
 	}, [projectId]);
 
 	const activeId =
@@ -64,21 +53,23 @@ export function FilePickerDialog({
 
 	const choose = (path: string | undefined) => {
 		if (!path) return;
+		controller.current?.close();
 		onSelect(path);
 	};
 
 	const truncation = formatTruncationNotice(state.reasons);
 
 	return (
-		<DialogShell
-			title="go to file"
-			closeLabel="close file picker"
-			onClose={onClose}
-			className="dialog-shell--palette"
-		>
-			<div className="palette-search">
+		<div className="files-explorer">
+			<div
+				className="palette-search"
+				onBlur={event => {
+					if (!event.currentTarget.contains(event.relatedTarget)) onBlur();
+				}}
+			>
+				<Search className="file-search-icon" size={14} aria-hidden="true" />
 				<input
-					data-autofocus
+					ref={inputRef}
 					role="combobox"
 					aria-label="find a file in this project"
 					aria-expanded={state.entries.length > 0}
@@ -88,15 +79,24 @@ export function FilePickerDialog({
 					}
 					aria-activedescendant={activeId}
 					value={state.query}
-					placeholder="find a file in this project…"
-					onChange={event => controller.current?.setQuery(event.target.value)}
+					placeholder="search files"
+					onChange={event => {
+						const query = event.target.value;
+						if (!query) controller.current?.close();
+						else if (state.open) controller.current?.setQuery(query);
+						else controller.current?.open(query);
+					}}
 					onKeyDown={event => {
 						if (
 							event.nativeEvent.isComposing ||
 							event.nativeEvent.keyCode === 229
 						)
 							return;
-						if (event.key === 'ArrowDown') {
+						if (event.key === 'Escape') {
+							event.preventDefault();
+							controller.current?.close();
+							onEscape();
+						} else if (event.key === 'ArrowDown') {
 							event.preventDefault();
 							controller.current?.move(1);
 						} else if (event.key === 'ArrowUp') {
@@ -114,12 +114,26 @@ export function FilePickerDialog({
 						}
 					}}
 				/>
+				{state.query && (
+					<button
+						type="button"
+						aria-label="clear file search"
+						className="file-search-clear"
+						onClick={() => {
+							controller.current?.close();
+							inputRef.current?.focus();
+						}}
+					>
+						<Icon name="close" size={14} />
+					</button>
+				)}
 			</div>
 			{truncation && (
 				<p className="file-picker-notice" role="status">
 					{truncation}
 				</p>
 			)}
+			<div hidden={state.open}>{children}</div>
 			{state.error ? (
 				<p className="palette-empty" role="alert">
 					{state.error}
@@ -132,16 +146,18 @@ export function FilePickerDialog({
 					className="palette-results"
 				>
 					{state.entries.map((entry, index) => {
-						const {name, directory} = splitDirectory(entry.path);
+						const directory = parentPath(entry.path);
 						const selected = index === state.selectedIndex;
 						return (
 							<div
 								key={entry.path}
 								id={`file-picker-option-${index}`}
 								role="option"
+								aria-label={displayName(entry.path)}
 								tabIndex={-1}
 								aria-selected={selected}
 								className="palette-option file-picker-option"
+								title={displayName(entry.path)}
 								onPointerMove={() => controller.current?.selectIndex(index)}
 								onMouseDown={event => event.preventDefault()}
 								onClick={() => choose(entry.path)}
@@ -149,26 +165,25 @@ export function FilePickerDialog({
 									if (event.key === 'Enter') choose(entry.path);
 								}}
 							>
-								<span className="file-picker-name">{displayName(name)}</span>
+								<span className="file-picker-name">
+									{displayName(entry.name)}
+								</span>
 								{directory && (
 									<span className="file-picker-dir">
-										{displayName(directory)}
+										<bdi>{displayName(directory)}</bdi>
 									</span>
 								)}
 							</div>
 						);
 					})}
 				</div>
-			) : state.status === 'loading' ? (
+			) : state.open ? (
 				<p className="palette-empty" role="status">
-					searching project files…
+					{state.status === 'loading'
+						? 'searching project files…'
+						: 'no matching files in this project.'}
 				</p>
-			) : (
-				<p className="palette-empty" role="status">
-					no matching files in this project.
-				</p>
-			)}
-			<p className="overlay-hint">{keyHint('↑↓ move · ↵ open · esc close')}</p>
-		</DialogShell>
+			) : null}
+		</div>
 	);
 }

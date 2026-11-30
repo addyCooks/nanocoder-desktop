@@ -556,13 +556,13 @@ test('CHAT-08 current schema independently pins version nine, migration ids and 
 	(await f.open()).close();
 	const db = f.driver.open(f.filename);
 	t.teardown(() => db.close());
-	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 9);
+	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 10);
 	t.deepEqual(
 		db
 			.prepare('SELECT version FROM schema_migration ORDER BY version')
 			.all()
 			.map(row => row.version),
-		[1, 2, 3, 4, 5, 6, 7, 8, 9],
+		[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
 	);
 	t.deepEqual(
 		db
@@ -872,6 +872,8 @@ test('settings and bounded UI state persist across close and reopen', async t =>
 		editor: 'system',
 		nanocoderOverridePath: null,
 		theme: 'dark',
+		bodyFont: 'SF Pro',
+		codeFont: 'Fira Code',
 		browserProfiles: [],
 		browserAssignments: {},
 		nanocoderBrowserEnabled: false,
@@ -1731,7 +1733,7 @@ test('issue 71 a version seven database keeps its settings when the setting tabl
 	t.true(readdirSync(f.root).some(name => name.includes('.backup')));
 	const database9 = f.driver.open(f.filename);
 	t.teardown(() => database9.close());
-	t.is(schemaVersion(database9), 9);
+	t.is(schemaVersion(database9), 10);
 	t.throws(() =>
 		database9.prepare('INSERT INTO setting VALUES (?, ?)').run('apiKey', '""'),
 	);

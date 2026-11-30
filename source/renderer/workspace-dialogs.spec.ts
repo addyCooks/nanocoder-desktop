@@ -1,7 +1,7 @@
 import test from 'ava';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ArchivesDialogBody, archivedAge} from '@/renderer/archives-dialog';
+import {ArchivedThreads, archivedAge} from '@/renderer/archives-dialog';
 import {
 	CapabilitiesDialogBody,
 	capabilityRows,
@@ -91,6 +91,7 @@ const runtimeProps = {
 function dialogs(kind: WorkspaceDialog) {
 	return {
 		kind,
+		usage: null,
 		onClose() {},
 		projects: projectProps,
 		runtime: runtimeProps,
@@ -101,9 +102,9 @@ function dialogs(kind: WorkspaceDialog) {
 			now: new Date('2026-03-20T12:00:00.000Z'),
 			pending: false,
 			onUnarchive() {},
+			onBack() {},
 		},
 		diagnostics: null,
-		filePicker: {projectId: null, onSelect() {}},
 		settings: {
 			settings: defaultWorkspaceSettings,
 			saving: false,
@@ -225,26 +226,26 @@ test('archive ages are compact and never invented', t => {
 
 test('archived rows escape titles and offer unarchive without selection wording', t => {
 	const html = renderToStaticMarkup(
-		createElement(ArchivesDialogBody, {
+		createElement(ArchivedThreads, {
 			threads: [thread],
-			projectName: 'fixture',
 			now: new Date('2026-03-20T12:00:00.000Z'),
 			pending: false,
 			onUnarchive() {},
+			onBack() {},
 		}),
 	);
 	t.notRegex(html, /<script\b/i);
 	t.true(html.includes('&lt;script&gt;thread&lt;/script&gt;'));
-	t.true(html.includes('fixture · 1 week ago'));
-	t.true(html.includes('restoring a row does not select, resume or send'));
+	t.true(html.includes('>1 week ago</span>'));
+	t.true(html.includes('Open it separately to resume in Nanocoder.'));
 	t.true(html.includes('aria-label="unarchive &lt;script&gt;thread'));
 	const empty = renderToStaticMarkup(
-		createElement(ArchivesDialogBody, {
+		createElement(ArchivedThreads, {
 			threads: [],
-			projectName: 'fixture',
 			now: new Date(),
 			pending: false,
 			onUnarchive() {},
+			onBack() {},
 		}),
 	);
 	t.true(empty.includes('no archived threads'));
@@ -277,6 +278,8 @@ test('runtime details name the runtime source and report a failure', t => {
 	const failed = renderToStaticMarkup(
 		createElement(RuntimeDialogBody, {
 			...runtimeProps,
+			desktopVersion: '1.2.3',
+			acp: {status: 'acp-exited', exitCode: 3},
 			runtime: {
 				ok: false as const,
 				error: {code: 'UNAVAILABLE', message: 'Nanocoder was not found'},
@@ -286,6 +289,8 @@ test('runtime details name the runtime source and report a failure', t => {
 	t.true(failed.includes('role="alert"'));
 	t.true(failed.includes('Nanocoder was not found'));
 	t.true(failed.includes('check again'));
+	t.true(failed.includes('<dd>1.2.3</dd>'));
+	t.true(failed.includes('× ACP exited (3)'));
 });
 
 test('diagnostics review shows the captured lines escaped and says nothing is sent', t => {
@@ -313,10 +318,9 @@ test('each workspace dialog titles itself in the shared shell', t => {
 		truncated: false,
 	};
 	const titles: Array<[WorkspaceDialog, string, string]> = [
+		['usage', 'usage and stats', 'dialog-shell dialog-shell--usage'],
 		['projects', 'your projects', 'dialog-shell projects-dialog'],
-		['runtime', 'runtime details', 'dialog-shell'],
 		['capabilities', 'capabilities, with reasons', 'dialog-shell'],
-		['archives', 'archived threads', 'dialog-shell'],
 		['diagnostics', 'review captured diagnostics', 'dialog-shell'],
 	];
 	for (const [kind, title, shellClass] of titles) {
@@ -344,7 +348,9 @@ test('each workspace dialog titles itself in the shared shell', t => {
 	const settingsHtml = renderToStaticMarkup(
 		createElement(WorkspaceDialogs, dialogs('settings')),
 	);
-	t.true(settingsHtml.includes('class="dialog-shell dialog-shell--settings"'));
-	t.true(settingsHtml.includes('>settings</h2>'));
-	t.true(settingsHtml.includes('aria-label="close settings"'));
+	t.true(
+		settingsHtml.includes('class="settings-layout dialog-shell--settings"'),
+	);
+	t.true(settingsHtml.includes('>appearance</h3>'));
+	t.true(settingsHtml.includes('aria-label="back to workspace"'));
 });

@@ -14,7 +14,7 @@ export function threadComposerState({
 	return {
 		visible: thread !== null && thread.runState !== 'view-only',
 		editable:
-			(accepting || replay !== undefined) &&
+			(accepting || replay !== undefined || thread?.runState === 'new') &&
 			thread?.archiveState === 'active' &&
 			thread.runState !== 'view-only' &&
 			(replay !== undefined || !pending),

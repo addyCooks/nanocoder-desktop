@@ -2,41 +2,23 @@
 	display: grid;
 	justify-items: start;
 	gap: 18px;
-	width: min(100%, 610px);
-	/* 48.28px below the header in the reference, less the 20px stream padding */
-	margin: 28.28px auto 20px;
-	padding: 50px 30px;
+	width: min(100%, 520px);
+	margin: clamp(20px, 8vh, 72px) auto;
+	padding: 16px;
 	font-size: 14px;
 	line-height: 1.6;
 }
 .welcome-logo {
 	display: block;
-	width: 68px;
-	height: 68px;
-	margin-bottom: 19.8px;
-	border-radius: 0;
+	width: 44px;
+	height: 44px;
+	border-radius: 9px;
 	background: var(--colors-logo-tile);
-}
-.workspace-eyebrow,
-.workspace-setup-warning {
-	color: var(--colors-on-surface-muted);
-	font-size: 13px;
-	line-height: 1.8;
-}
-.workspace-eyebrow {
-	font-size: 13px;
-	letter-spacing: 0.1em;
-}
-.workspace-welcome > .workspace-eyebrow {
-	width: min(100%, 500px);
-	margin-bottom: -8px;
-	font-size: 14px;
-	letter-spacing: 1.5px;
 }
 .workspace-welcome h2 {
 	justify-self: stretch;
-	font-size: 29px;
-	font-weight: 400;
+	font-size: clamp(22px, 2.25vw, 29px);
+	font-weight: 550;
 	letter-spacing: -1px;
 	line-height: 1.35;
 }
@@ -47,7 +29,7 @@
 }
 .welcome-open {
 	min-height: 38px;
-	gap: 0;
+	gap: 8px;
 	padding: 5px 11px;
 	border-color: var(--colors-on-surface);
 	background: var(--colors-on-surface);
@@ -164,34 +146,26 @@
 	background: transparent;
 	color: var(--colors-on-surface);
 }
-.workspace-setup-warning {
-	margin-bottom: 8px;
-}
-
 .project-trust-feedback {
 	width: 100%;
 	font-size: 13px;
 	line-height: 1.8;
 	overflow-wrap: anywhere;
 }
-@media (max-width: 840px) {
-	.workspace-welcome {
-		/* 610px centred in the reference: 3px past each side of the 604px content */
-		width: min(calc(100% + 6px), 610px);
-		margin: 45.28px -3px 20px;
-		padding: 35px;
-	}
-}
-
-/* The mockup's import page is 850px wide, wider than the 740px reading column. */
+/* Keep the project-scoped list compact while the rail remains usable. */
 .technical-gate:has(> .session-import-page) {
 	max-width: none;
-	padding: 28px 0 20px;
+	padding: 20px 12px;
 }
 .session-import-page {
 	display: grid;
 	gap: 0;
-	width: min(100%, 850px);
+	box-sizing: border-box;
+	width: min(100%, 560px);
+	padding: clamp(14px, 2vw, 22px);
+	border: 1px solid var(--colors-stroke-soft);
+	border-radius: var(--rounded-xl);
+	background: var(--colors-surface-panel);
 	min-width: 0;
 	margin-inline: auto;
 }
@@ -205,39 +179,15 @@
 .shell-stream-scroll:has(.workspace-welcome) > .technical-gate:empty {
 	display: none;
 }
-@media (max-width: 1050px) {
-	.session-import-page {
-		width: calc(100% - 12px);
-	}
-}
 @media (max-width: 840px) {
 	.technical-gate:has(> .session-import-page) {
 		padding-top: 24px;
 	}
-	.session-import-page {
-		width: 100%;
-	}
-}
-.session-import-header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	margin-bottom: 12px;
-}
-.session-import-heading {
-	margin: 0;
-	font-size: 24px;
-	font-weight: 400;
-	line-height: 1.35;
-	letter-spacing: -0.65px;
 }
 .session-import-actions {
 	display: flex;
 	flex-wrap: wrap;
 	gap: 8px;
-	margin-bottom: 18px;
 }
 .session-import-back {
 	border-color: transparent;
@@ -251,8 +201,7 @@
 	color: var(--colors-on-surface);
 }
 .session-import-intro {
-	max-width: 670px;
-	margin: 0 0 26px;
+	margin: 0 0 8px;
 	color: var(--colors-on-surface-muted);
 	font-size: 14px;
 	line-height: 1.6;
@@ -266,32 +215,9 @@
 .session-import-note:not(:last-child) {
 	margin-bottom: 18px;
 }
-.session-import-footnote {
-	font-size: 13px;
-	line-height: 1.6;
-}
-.session-import-notice {
-	margin-bottom: 18px;
-	padding: 16px 18px;
-	border-radius: var(--rounded-xl);
-	background: var(--colors-surface-panel);
-	color: var(--colors-on-surface-muted);
-	font-size: 13px;
-	line-height: 1.6;
-}
-.session-import-notice p {
-	margin: 0 0 14px;
-}
-.session-import-notice p:first-child {
-	margin-bottom: 8px;
-	color: var(--colors-on-surface);
-	font-size: 15px;
-	line-height: 1.35;
-}
 .session-import-list {
 	display: grid;
-	gap: 10px;
-	margin: 0 0 24px;
+	margin: 0 0 12px;
 	padding: 0;
 	list-style: none;
 }
@@ -300,19 +226,18 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 16px;
-	padding: 17px 19px;
-	border-radius: var(--rounded-xl);
-	background: var(--colors-surface-panel);
+	padding: 10px 0;
+	border-bottom: 1px solid var(--colors-stroke-soft);
 }
 .session-import-body {
 	display: grid;
-	gap: 5px;
+	gap: 2px;
 	min-width: 0;
 }
 .session-import-title {
 	margin: 0;
 	color: var(--colors-on-surface);
-	font-size: 17px;
+	font-size: 15px;
 	font-weight: 400;
 	line-height: 1.35;
 	overflow-wrap: anywhere;
@@ -328,38 +253,14 @@
 	flex: none;
 }
 
-/* The mockup's view-only page is 850px centred, wider than the 740px reading column. */
-/* The empty conversation row adds an 18px gap above the notice, so 10px here totals 28px. */
+/* Recovery follows the same reading column as the failed turn. */
 .technical-gate:has(> .thread-view-only) {
-	max-width: none;
 	padding-top: 10px;
-}
-@media (max-width: 840px) {
-	.technical-gate:has(> .thread-view-only) {
-		padding-top: 6px;
-	}
 }
 .thread-view-only {
 	display: grid;
 	gap: 14px;
-	width: min(100%, 850px);
 	min-width: 0;
-	margin-inline: auto;
-}
-@media (max-width: 1050px) {
-	.thread-view-only {
-		width: calc(100% - 12px);
-	}
-}
-@media (max-width: 840px) {
-	.thread-view-only {
-		width: 100%;
-	}
-}
-.thread-view-only > .workspace-eyebrow {
-	margin: 0;
-	line-height: 1.6;
-	letter-spacing: 1.5px;
 }
 .thread-view-only-title {
 	margin: 0;
@@ -429,14 +330,6 @@
 	color: var(--colors-on-surface-muted);
 	font-size: 13px;
 	line-height: 1.8;
-}
-.view-only-footer {
-	margin: 0;
-	padding-top: 12px;
-	color: var(--colors-on-surface-muted);
-	font-size: 13px;
-	line-height: 1.6;
-	text-align: center;
 }
 
 .welcome-recent-list .ui-button:disabled {

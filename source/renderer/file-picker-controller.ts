@@ -96,15 +96,16 @@ export class FilePickerController {
 		this.update(emptyFilePickerState(projectId));
 	}
 
-	open(): void {
+	open(query = ''): void {
 		if (!this.state.projectId) return;
 		this.clearScheduled();
 		this.update({
 			...emptyFilePickerState(this.state.projectId),
 			open: true,
+			query,
 			status: 'loading',
 		});
-		void this.runSearch('');
+		void this.runSearch(query);
 	}
 
 	close(): void {

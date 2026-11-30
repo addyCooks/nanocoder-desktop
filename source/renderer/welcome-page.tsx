@@ -37,14 +37,13 @@ export function WelcomePage({
 				className="welcome-logo"
 				src={logoSrc}
 				alt=""
-				width={68}
-				height={68}
+				width={44}
+				height={44}
 			/>
-			<p className="workspace-eyebrow">local-first workspace / pre-v0.1</p>
-			<h2>what are you working on?</h2>
+			<h2>Open a workspace</h2>
 			<p className="welcome-lead">
-				open a project folder to start a Nanocoder thread. you’ll review what
-				can run before you trust the folder.
+				Choose a local project folder to start a Nanocoder thread. You can
+				review project declarations before trusting the folder.
 			</p>
 			{recoveredFrom && (
 				<Card role="status" className="nc-recovery nc-failure-notice">

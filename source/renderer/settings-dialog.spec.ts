@@ -10,8 +10,10 @@ import {
 import type {BrowserSnapshot} from '@/shared/browser';
 import type {CapabilityGate, CapabilityGates, FeatureId} from '@/shared/ipc';
 
-const RISK_NOTE =
-	"public browsing controls the desktop's in-app browser only. when Nanocoder's own browser is enabled, Nanocoder can still reach public sites under its own approval policy.";
+const PUBLIC_SCOPE =
+	"public browsing controls the desktop's in-app browser only.";
+const AGENT_SCOPE =
+	"when Nanocoder's own browser is enabled, Nanocoder can still reach public sites under its own approval policy.";
 
 const idle: SettingsDialogProps['browser'] = {
 	projectId: null,
@@ -131,8 +133,8 @@ const checkbox = (html: string, label: string) => {
 };
 
 const findTab = (html: string, name: string) => {
-	for (const match of html.matchAll(/role="tab"([^>]*)>([^<]*)<\/button>/g)) {
-		if (match[2] === name) return match[1];
+	for (const match of html.matchAll(/role="tab"([^>]*)>/g)) {
+		if (match[1].includes(`aria-label="${name}"`)) return match[1];
 	}
 	return undefined;
 };
@@ -140,22 +142,23 @@ const findTab = (html: string, name: string) => {
 const options = (html: string) =>
 	[...html.matchAll(/role="option"[^>]*>([^<]*)<\/li>/g)].map(m => m[1]);
 
-test('the dialog is the shared shell with a close action and five section tabs', t => {
+test('the dialog is the shared shell with a close action and six section tabs', t => {
 	const html = render('appearance');
-	t.true(html.includes('<h2>settings</h2>'));
-	t.true(html.includes('aria-label="close settings"'));
-	t.regex(html, /<div class="dialog-foot"><button[^>]*>close<\/button>/);
+	t.true(html.includes('class="settings-sidebar"'));
+	t.true(html.includes('aria-label="back to workspace"'));
+
 	t.true(
 		html.includes(
 			'role="tablist" aria-label="settings sections" aria-orientation="vertical"',
 		),
 	);
-	t.is(count(html, 'role="tab"'), 5);
+	t.is(count(html, 'role="tab"'), 6);
 	for (const name of [
 		'appearance',
 		'browser',
 		'sessions',
 		'terminal',
+		'runtime',
 		'shortcuts',
 	])
 		t.truthy(findTab(html, name), name);
@@ -166,6 +169,7 @@ for (const section of [
 	'browser',
 	'sessions',
 	'terminal',
+	'runtime',
 	'shortcuts',
 ] as const)
 	test(`the ${section} section shows alone, in a panel named by its selected tab`, t => {
@@ -179,7 +183,7 @@ for (const section of [
 		t.true(attrs?.includes('aria-selected="true"') ?? false);
 		t.true(attrs?.includes('tabindex="0"') ?? false);
 		t.true(html.includes(`<h3>${section}</h3>`));
-		t.is(count(html, 'tabindex="-1"'), section === 'appearance' ? 6 : 4);
+		t.is(count(html, 'tabindex="-1"'), section === 'appearance' ? 7 : 5);
 	});
 
 test('the dialog opens on appearance by default', t => {
@@ -189,7 +193,9 @@ test('the dialog opens on appearance by default', t => {
 
 test('appearance offers dark, light and system as one radio group', t => {
 	const html = render('appearance');
-	t.true(html.includes('role="radiogroup" aria-label="theme"'));
+	const label = html.match(/<h4 id="([^"]+)">Theme<\/h4>/)?.[1];
+	t.truthy(label);
+	t.true(html.includes(`role="radiogroup" aria-labelledby="${label}"`));
 	t.is(count(html, 'role="radio"'), 3);
 	t.is(count(html, 'aria-checked="true"'), 1);
 	t.regex(html, /role="radio"[^>]*aria-checked="true"[^>]*>dark<\/button>/);
@@ -197,18 +203,15 @@ test('appearance offers dark, light and system as one radio group', t => {
 	t.regex(html, /role="radio"[^>]*aria-checked="false"[^>]*>system<\/button>/);
 });
 
-test('appearance states the stored choice and the effective theme', t => {
-	t.true(
-		render('appearance').includes(
-			'stored choice: dark · effective theme: dark',
-		),
-	);
-	t.true(
-		render('appearance', {
-			...withSettings({theme: 'light'}),
-			effectiveTheme: 'light',
-		}).includes('stored choice: light · effective theme: light'),
-	);
+test('an explicit theme relies on the selected radio for feedback', t => {
+	for (const theme of ['dark', 'light'] as const) {
+		const html = render('appearance', {
+			...withSettings({theme}),
+			effectiveTheme: theme,
+		});
+		t.false(html.includes('role="status"'));
+		t.regex(html, new RegExp(`aria-checked="true"[^>]*>${theme}</button>`));
+	}
 });
 
 for (const effectiveTheme of ['light', 'dark'] as const)
@@ -217,11 +220,7 @@ for (const effectiveTheme of ['light', 'dark'] as const)
 			...withSettings({theme: 'system'}),
 			effectiveTheme,
 		});
-		t.true(
-			html.includes(
-				`stored choice: system · effective theme: ${effectiveTheme} (follows operating system)`,
-			),
-		);
+		t.true(html.includes(`System theme is currently ${effectiveTheme}.`));
 		t.regex(html, /role="radio"[^>]*aria-checked="true"[^>]*>system<\/button>/);
 	});
 
@@ -288,11 +287,10 @@ test('browser shows both switches off by default with the RISK-12 wording', t =>
 	t.truthy(own);
 	t.false(publicSites?.includes('checked'));
 	t.false(own?.includes('checked'));
-	t.true(html.includes(RISK_NOTE));
+	t.true(html.includes(PUBLIC_SCOPE));
+	t.true(html.includes(AGENT_SCOPE));
 	t.true(
-		html.includes(
-			"changes to Nanocoder's own browser apply to sessions started or reopened afterwards.",
-		),
+		html.includes('Changes apply to sessions started or reopened afterwards.'),
 	);
 });
 
@@ -303,7 +301,8 @@ test('browser keeps the RISK-12 wording with both switches on', t => {
 	);
 	t.true(checkbox(html, 'allow public sites')?.includes('checked'));
 	t.true(checkbox(html, "nanocoder's own browser")?.includes('checked'));
-	t.true(html.includes(RISK_NOTE));
+	t.true(html.includes(PUBLIC_SCOPE));
+	t.true(html.includes(AGENT_SCOPE));
 });
 
 test("browser shows an older Nanocoder's exact refusal reason", t => {
@@ -318,7 +317,8 @@ test("browser shows an older Nanocoder's exact refusal reason", t => {
 		gates: gatesWith({enabled: true, reason: null}),
 	});
 	t.false(supported.includes('cannot turn its own browser off'));
-	t.true(supported.includes(RISK_NOTE));
+	t.true(supported.includes(PUBLIC_SCOPE));
+	t.true(supported.includes(AGENT_SCOPE));
 });
 
 test('browser without a project is read-only for agent control and profiles', t => {
@@ -452,9 +452,7 @@ test('sessions is read-only in every state', t => {
 		t.false(/<(input|select|textarea)\b/.test(panel));
 		t.false(panel.split('<div class="dialog-foot">')[0].includes('<button'));
 		t.true(
-			panel.includes(
-				"Nanocoder owns chat history and session retention. change these limits in Nanocoder's own session settings; Nanocoder Desktop does not edit Nanocoder configuration.",
-			),
+			panel.includes("Change these limits in Nanocoder's session settings."),
 		);
 	}
 });
@@ -480,7 +478,9 @@ test('sessions shows limits Nanocoder reported', t => {
 			threads: [],
 		},
 	});
-	t.true(html.includes('<dt>source</dt><dd>reported by Nanocoder</dd>'));
+	t.true(
+		html.includes('<span class="settings-note">reported by Nanocoder</span>'),
+	);
 	t.true(html.includes('<dt>retention window</dt><dd>14 days</dd>'));
 	t.true(html.includes('<dt>maximum saved sessions</dt><dd>50 sessions</dd>'));
 	t.false(html.includes('nearing retention'));
@@ -498,12 +498,12 @@ test('sessions marks defaults as not yet reported', t => {
 	});
 	t.true(
 		html.includes(
-			'<dt>source</dt><dd>Nanocoder defaults (not yet reported)</dd>',
+			'<span class="settings-note">Nanocoder defaults (not yet reported)</span>',
 		),
 	);
 	t.true(html.includes('<dd>30 days</dd>'));
 	t.true(html.includes('<dd>100 sessions</dd>'));
-	t.false(html.includes('<dd>reported by Nanocoder</dd>'));
+	t.false(html.includes('reported by Nanocoder'));
 });
 
 test('sessions counts the unpinned threads nearing retention', t => {
@@ -530,23 +530,14 @@ test('terminal auto-start is off by default and checked when enabled', t => {
 	const off = render('terminal');
 	t.truthy(checkbox(off, label));
 	t.false(checkbox(off, label)?.includes('checked'));
-	t.true(
-		off.includes(
-			"off by default. when enabled, opening the terminal drawer starts the active project's shell through the existing terminal lifecycle once the project is trusted and available.",
-		),
-	);
+	t.true(off.includes('The project must be trusted and available.'));
 	const on = render('terminal', withSettings({terminalAutoStart: true}));
 	t.true(checkbox(on, label)?.includes('checked'));
 });
 
-test('shortcuts renders the shared list with the follow-up note', t => {
+test('shortcuts starts with the shared bindings', t => {
 	const mac = render('shortcuts');
-	t.true(
-		mac.includes(
-			'<p class="dialog-note">actions remain available as labelled buttons. custom shortcut editing is planned in a follow-up.</p>',
-		),
-	);
-	t.true(mac.includes('<dl class="shortcut-list">'));
+	t.true(mac.includes('<h3>shortcuts</h3><dl class="shortcut-list">'));
 	t.is(count(mac, 'class="shortcut-row"'), 9);
 	for (const [label, keys] of [
 		['command palette', '⌘K'],
@@ -557,7 +548,7 @@ test('shortcuts renders the shared list with the follow-up note', t => {
 		['insert a newline', 'Shift+Enter'],
 		['close a menu or dialog', 'Esc'],
 		['keyboard shortcuts', '?'],
-		['approval, while its request has focus', '1-9 (offered options only)'],
+		['choose an option in the focused approval request', '1–9'],
 	])
 		t.true(mac.includes(`<dt>${label}</dt><dd><kbd>${keys}</kbd></dd>`), label);
 	const other = render('shortcuts', {mac: false});
@@ -572,6 +563,7 @@ test('no control is left without a name', t => {
 		'browser',
 		'sessions',
 		'terminal',
+		'runtime',
 		'shortcuts',
 	] as const) {
 		const html = render(section, {

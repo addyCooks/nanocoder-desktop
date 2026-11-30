@@ -23,6 +23,7 @@ import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab, workbenchToggle} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 let work: string;
@@ -137,8 +138,7 @@ test.afterEach(async () => {
 	}
 });
 
-const filesButton = () =>
-	page.getByRole('button', {name: 'open project files', exact: true});
+const changeFilter = () => page.getByRole('combobox', {name: 'filter changes'});
 const tree = () => page.getByRole('tree', {name: 'project files'});
 const item = (name: string | RegExp) => tree().getByRole('treeitem', {name});
 const composer = () =>
@@ -147,7 +147,7 @@ const chips = () =>
 	page.getByRole('list', {name: 'attached to your next message'});
 
 async function openFiles() {
-	await filesButton().click();
+	await workbenchToggle(page).click();
 	await expect(tree()).toBeVisible();
 }
 
@@ -170,6 +170,56 @@ async function projectId(): Promise<string> {
 		return result.value[0].id;
 	});
 }
+
+test('workbench tabs follow visual direction and all five toolbar targets fit the minimum width', async () => {
+	await start();
+	await openFiles();
+	await page.getByRole('separator', {name: 'resize side panel'}).press('Home');
+	await page.evaluate(async () => {
+		document.documentElement.dataset.bodyFont = 'Montserrat';
+		await document.fonts.load('13px Montserrat');
+	});
+	const panel = page.locator('.shell-workbench');
+	await expect(panel).toHaveCSS('width', '280px');
+	const files = panel.getByRole('tab', {name: 'files'});
+	const review = panel.getByRole('tab', {name: 'review'});
+	const browser = panel.getByRole('tab', {name: 'browser'});
+	const refresh = panel.getByRole('button', {name: 'refresh'});
+	const close = panel.getByRole('button', {name: 'close panel'});
+	for (const dir of ['ltr', 'rtl']) {
+		await panel.evaluate((node, dir) => node.setAttribute('dir', dir), dir);
+		for (const target of [files, review, browser, refresh, close]) {
+			const result = await target.evaluate(node => {
+				const {left, right, top, bottom} = node.getBoundingClientRect();
+				const points = [left + 2, (left + right) / 2, right - 2];
+				return {
+					label: node.textContent || node.getAttribute('aria-label'),
+					left,
+					right,
+					hits: points.map(x =>
+						node.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+					),
+				};
+			});
+			expect(result.hits, JSON.stringify(result)).toEqual([true, true, true]);
+		}
+		const left = dir === 'rtl' ? browser : files;
+		const right = dir === 'rtl' ? files : browser;
+		await review.click();
+		await review.press('ArrowLeft');
+		await expect(left).toBeFocused();
+		await review.click();
+		await review.press('ArrowRight');
+		await expect(right).toBeFocused();
+		await right.press('End');
+		await expect(browser).toBeFocused();
+		await browser.press('Home');
+		await expect(files).toBeFocused();
+	}
+	await refresh.click();
+	await close.click();
+	await expect(panel).toHaveCount(0);
+});
 
 test('SP-07 FILE-01 FILE-02 the tree lists one folder at a time and never shows .git', async () => {
 	await start();
@@ -342,9 +392,9 @@ test('FILE-06 FILE-07 open in editor and reveal hand the contained real path to 
 	await openFiles();
 	await item('src').click();
 	await item('a.ts').click();
-	const preview = page.getByRole('region', {name: 'preview of a.ts'});
-	await preview.getByRole('button', {name: 'open in editor'}).click();
-	await preview.getByRole('button', {name: 'reveal'}).click();
+	const actions = page.getByRole('group', {name: 'file actions'});
+	await actions.getByRole('button', {name: 'open in editor'}).click();
+	await actions.getByRole('button', {name: 'reveal'}).click();
 	await expect
 		.poll(() =>
 			app.evaluate(() => (globalThis as unknown as {opened: string[]}).opened),
@@ -382,7 +432,7 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 	await item('src').click();
 	await item('a.ts').click();
 	await page
-		.getByRole('region', {name: 'preview of a.ts'})
+		.getByRole('group', {name: 'file actions'})
 		.getByRole('button', {name: 'attach to chat'})
 		.click();
 	await expect(chips().getByText('src/a.ts')).toBeVisible();
@@ -404,12 +454,63 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 	expect(stored).not.toContain('export const a = 1;');
 });
 
+test('adding an overflowing chip reveals it inside the list and preserves file-tree focus', async () => {
+	await start();
+	const names = Array.from(
+		{length: 8},
+		(_, i) =>
+			`attachment-${i}-with-a-long-name-that-fills-a-row-in-the-draft.txt`,
+	);
+	for (const name of names) put(name, name);
+	await openFiles();
+	for (const name of names.slice(0, -1)) {
+		await item(name).press('Shift+Enter');
+	}
+	const list = chips();
+	await expect(list.getByRole('listitem')).toHaveCount(names.length - 1);
+	expect(
+		await list.evaluate(node => node.scrollHeight > node.clientHeight),
+	).toBe(true);
+	await list.evaluate(node => {
+		node.scrollTop = 0;
+	});
+	const newest = item(names[names.length - 1]);
+	await newest.focus();
+	const surroundingScroll = () =>
+		page
+			.locator(
+				'html, .shell-conversation-footer, .shell-composer, .shell-stream-scroll',
+			)
+			.evaluateAll(nodes => nodes.map(node => node.scrollTop));
+	const before = await surroundingScroll();
+	await newest.press('Shift+Enter');
+	await expect(newest).toBeFocused();
+	await expect(list.getByRole('listitem')).toHaveCount(names.length);
+	expect(await surroundingScroll()).toEqual(before);
+	expect(
+		await list.evaluate(node => {
+			const chip = node.lastElementChild?.getBoundingClientRect();
+			const bounds = node.getBoundingClientRect();
+			return chip && chip.top >= bounds.top && chip.bottom <= bounds.bottom + 1;
+		}),
+	).toBe(true);
+
+	await list.evaluate(node => {
+		node.scrollTop = 0;
+	});
+	await composer().fill('keep my place');
+	expect(await list.evaluate(node => node.scrollTop)).toBe(0);
+	await list.getByRole('button', {name: `remove ${names[0]}`}).click();
+	await expect(list.getByRole('listitem')).toHaveCount(names.length - 1);
+	expect(await list.evaluate(node => node.scrollTop)).toBe(0);
+});
+
 test('SP-09 an attachment can be removed before sending', async () => {
 	await start();
 	await openFiles();
 	await item('README.md').click();
 	await page
-		.getByRole('region', {name: 'preview of README.md'})
+		.getByRole('group', {name: 'file actions'})
 		.getByRole('button', {name: 'attach to chat'})
 		.click();
 	await expect(chips().getByText('README.md')).toBeVisible();
@@ -428,8 +529,7 @@ test('SP-08 GIT-02 GIT-03 the review lists the real work tree, including changes
 	put('notes.txt', 'untracked\n');
 	put('src/lib/b.ts', 'export const b = 22;\n');
 	git('add', 'src/lib/b.ts');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const list = page.getByRole('list', {name: 'changed files'});
 	await expect(list.getByRole('button', {name: /README\.md/})).toContainText(
 		'unstaged modified',
@@ -440,22 +540,98 @@ test('SP-08 GIT-02 GIT-03 the review lists the real work tree, including changes
 	await expect(list.getByRole('button', {name: /b\.ts/})).toContainText(
 		'staged modified',
 	);
-	await page.getByRole('button', {name: 'staged', exact: true}).click();
+	await changeFilter().selectOption('staged');
 	await expect(list.getByRole('listitem')).toHaveCount(1);
-	await page.getByRole('button', {name: 'unstaged', exact: true}).click();
+	await changeFilter().selectOption('unstaged');
 	await expect(list.getByRole('listitem')).toHaveCount(2);
-	await page.getByRole('button', {name: 'all changes'}).click();
+	await changeFilter().selectOption('all');
 	await list.getByRole('button', {name: /README\.md/}).click();
 	await expect(page.getByText('edited by the user')).toBeVisible();
+	const shortcuts = page.getByRole('button', {name: 'diff shortcuts'});
+	const guide = page.getByText(/click and shift-click select/);
+	await expect(guide).toBeHidden();
+	await shortcuts.press('Enter');
+	await expect(guide).toBeVisible();
+	await shortcuts.press('Space');
+	await expect(guide).toBeHidden();
 	await expect(page.getByText(/^review is unavailable/)).toHaveCount(0);
+	const source = page.getByText('review source', {exact: true});
+	await expect(page.getByText(/git 2\./)).toBeHidden();
+	await source.press('Enter');
 	await expect(page.getByText(/git 2\./)).toBeVisible();
+	await source.press('Space');
+	await expect(page.getByText(/git 2\./)).toBeHidden();
+});
+
+test('diff source Find reveals the header without moving the virtual body or losing selection', async () => {
+	await start();
+	put(
+		'README.md',
+		Array.from({length: 400}, (_, i) => `body line ${i + 1}\n`).join(''),
+	);
+	await openWorkbenchTab(page, 'review');
+	const diff = page.getByRole('region', {name: 'diff', exact: true});
+	const summary = diff.getByText('unstaged source', {exact: true});
+	await expect(summary).toHaveAccessibleName('unstaged source');
+	const headers = diff.locator('.diff-source pre');
+	await summary.press('Enter');
+	await expect(headers).toBeVisible();
+	await summary.press('Space');
+	await expect(headers).toBeHidden();
+
+	const lines = diff.getByRole('listbox');
+	await lines.getByRole('option', {name: /added line 1:/}).click();
+	const find = diff.getByRole('button', {name: 'find', exact: true});
+	await find.click();
+	const query = diff.getByRole('searchbox');
+	const top = await lines.evaluate(element => {
+		element.scrollTop = 800;
+		return element.scrollTop;
+	});
+	expect(top).toBeGreaterThan(0);
+	await query.fill('diff --git');
+	await expect(headers.locator('mark.find-hit--active')).toBeInViewport();
+	await expect(query).toBeFocused();
+	await expect(lines.locator('.diff-row--file')).toHaveCount(0);
+	expect(await lines.evaluate(element => element.scrollTop)).toBe(top);
+	await query.press('Escape');
+	await expect(headers).toBeHidden();
+	await expect(find).toBeFocused();
+	expect(await lines.evaluate(element => element.scrollTop)).toBe(top);
+	await expect(
+		lines.getByRole('option', {selected: true}),
+	).toHaveAccessibleName(/added line 1:/);
+
+	await summary.press('Enter');
+	await find.click();
+	await expect(headers.locator('mark.find-hit--active')).toBeInViewport();
+	await query.fill('body line 350');
+	await expect(lines.locator('mark.find-hit--active')).toBeInViewport();
+	await query.press('Escape');
+	await expect(headers).toBeVisible();
+});
+
+test('diff source Find keeps a header-only mode change searchable in the body', async () => {
+	await start();
+	git('config', 'core.filemode', 'false');
+	git('update-index', '--chmod=+x', 'README.md');
+	await openWorkbenchTab(page, 'review');
+	const diff = page.getByRole('region', {name: 'diff', exact: true});
+	await expect(
+		diff.getByRole('option', {name: /new mode 100755/}),
+	).toBeVisible();
+	await expect(diff.locator('.diff-source')).toHaveCount(0);
+	await diff.getByRole('button', {name: 'find', exact: true}).click();
+	await diff.getByRole('searchbox').fill('100755');
+	await expect(
+		diff.getByRole('listbox').locator('mark.find-hit--active'),
+	).toBeInViewport();
 });
 
 test('SP-08 GIT-05 GIT-04 after a turn the files its tools edited are labelled, with the real diff', async () => {
 	await start();
 	writeFileSync(path.join(project, 'README.md'), '# demo\nuser edit\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await send('please edit src/a.ts now');
 	const list = page.getByRole('list', {name: 'changed files'});
 	await expect(list.getByRole('button', {name: /src\/a\.ts/})).toContainText(
@@ -465,7 +641,7 @@ test('SP-08 GIT-05 GIT-04 after a turn the files its tools edited are labelled, 
 	await expect(
 		list.getByRole('button', {name: /README\.md/}),
 	).not.toContainText('touched');
-	await page.getByRole('button', {name: 'touched this turn'}).click();
+	await changeFilter().selectOption('touched');
 	await expect(list.getByRole('listitem')).toHaveCount(1);
 	await list.getByRole('button', {name: /src\/a\.ts/}).click();
 	const lines = page.getByRole('listbox', {
@@ -474,6 +650,7 @@ test('SP-08 GIT-05 GIT-04 after a turn the files its tools edited are labelled, 
 	await expect(
 		lines.getByRole('option', {name: /added line 2: agent edit/}),
 	).toBeVisible();
+	await page.getByText('review source', {exact: true}).click();
 	await expect(page.getByText(/the last turn edited 1 file/)).toBeVisible();
 });
 
@@ -483,8 +660,7 @@ test('GIT-09 GIT-10 a touched file shows only the agent lines when Nanocoder off
 		path.join(project, 'src/a.ts'),
 		'export const a = 1;\nuser edit\n',
 	);
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await send('please edit src/a.ts now');
 	const list = page.getByRole('list', {name: 'changed files'});
 	await list.getByRole('button', {name: /src\/a\.ts/}).click();
@@ -514,8 +690,7 @@ test('GIT-10 without the snapshot method the review shows every change and still
 		path.join(project, 'src/a.ts'),
 		'export const a = 1;\nuser edit\n',
 	);
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await send('please edit src/a.ts now');
 	const list = page.getByRole('list', {name: 'changed files'});
 	await list.getByRole('button', {name: /src\/a\.ts/}).click();
@@ -534,7 +709,9 @@ test('GIT-10 without the snapshot method the review shows every change and still
 test('SP-09 GIT-07 CHAT-16 a comment on selected diff lines reaches only the next prompt and is never stored', async () => {
 	await start();
 	await send('please edit src/a.ts now');
-	await filesButton().click();
+	await workbenchToggle(page).click();
+	await item('README.md').focus();
+	await page.keyboard.press('Shift+Enter');
 	await page.getByRole('tab', {name: 'review'}).click();
 	await page
 		.getByRole('list', {name: 'changed files'})
@@ -549,7 +726,10 @@ test('SP-09 GIT-07 CHAT-16 a comment on selected diff lines reaches only the nex
 	await expect(form.getByText(/lines 1 to 2/)).toBeVisible();
 	const secret = 'unique-review-comment-7f3a';
 	await form.getByRole('textbox').fill(`${secret}: why this change?`);
-	await form.getByRole('button', {name: 'add to next message'}).click();
+	const add = form.getByRole('button', {name: 'add to next message'});
+	await expect(chips().getByText('README.md')).toBeVisible();
+	await expect(page.locator('.overlay-toast')).toHaveCount(0);
+	await add.click();
 	await expect(chips().getByText('src/a.ts:1-2 (comment)')).toBeVisible();
 	await composer().fill('please address the comment');
 	await page.getByRole('button', {name: 'send', exact: true}).click();
@@ -573,8 +753,7 @@ test('SP-09 GIT-07 CHAT-16 a comment on selected diff lines reaches only the nex
 test('SP-09 GIT-07 a diff line range can be chosen from the keyboard', async () => {
 	await start();
 	await send('please edit src/a.ts now');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await page
 		.getByRole('list', {name: 'changed files'})
 		.getByRole('button', {name: /src\/a\.ts/})
@@ -589,11 +768,10 @@ test('SP-09 GIT-07 a diff line range can be chosen from the keyboard', async () 
 	await expect(page.getByRole('form', {name: 'review comment'})).toHaveCount(0);
 });
 
-test('SP-08 GIT-04 one text change opens with its diff visible and a bounded file list', async () => {
+test('SP-08 GIT-04 one text change opens inline with signed counts in its row', async () => {
 	await start();
 	writeFileSync(path.join(project, 'README.md'), '# demo\nvisible now\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const lines = page.getByRole('listbox', {
 		name: /unstaged changes in README\.md/,
 	});
@@ -602,31 +780,22 @@ test('SP-08 GIT-04 one text change opens with its diff visible and a bounded fil
 	await expect(
 		lines.getByRole('option', {name: /added line 2: visible now/}),
 	).toBeVisible();
-	const sizes = await page.evaluate(() => {
-		const panel = document.querySelector('.review-panel') as HTMLElement;
-		const list = document.querySelector('.review-list') as HTMLElement;
-		const workbench = document.querySelector('.shell-workbench') as HTMLElement;
-		return {
-			panel: panel.clientHeight,
-			list: list.clientHeight,
-			workbenchTop: workbench.scrollTop,
-		};
-	});
-	expect(sizes.list).toBeGreaterThan(0);
-	expect(sizes.list).toBeLessThanOrEqual(sizes.panel * 0.34);
-	expect(sizes.workbenchTop).toBe(0);
+	const row = page.getByRole('button', {name: /README\.md/, expanded: true});
+	await expect(row.locator('.diff-counts')).toHaveText('+1 −0');
+	await expect(row.locator('+ section')).toContainText('visible now');
 });
 
 test('SP-09 GIT-07 file arrows swap the diff without leaving the list and restore each file draft and range', async () => {
 	await start();
 	writeFileSync(path.join(project, 'README.md'), '# demo\nreadme edit\n');
 	writeFileSync(path.join(project, 'src/a.ts'), 'export const a = 2;\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const list = page.getByRole('list', {name: 'changed files'});
 	const readme = list.getByRole('button', {name: /README\.md/});
 	const source = list.getByRole('button', {name: /src\/a\.ts/});
+	await expect(source.locator('.diff-counts')).toHaveText('+1 −1');
 	await readme.click();
+	await expect(readme.locator('+ section')).toBeVisible();
 	await page.getByRole('option', {name: /added line 2: readme edit/}).click();
 	await page
 		.getByRole('form', {name: 'review comment'})
@@ -666,8 +835,7 @@ test('SP-08 GIT-04 long lines scroll horizontally and binary changes keep their 
 		`# demo\n${'x'.repeat(500)}${marker}\n`,
 	);
 	put('data/blob.bin', Buffer.from([9, 0, 8, 1]));
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const list = page.getByRole('list', {name: 'changed files'});
 	await list.getByRole('button', {name: /README\.md/}).click();
 	const lines = page.getByRole('listbox', {
@@ -702,18 +870,16 @@ test('SP-09 GIT-04 GIT-07 a 5,000-row diff stays virtual and comments use full-m
 	git('add', 'src/large.ts');
 	git('commit', '-q', '-m', 'add large fake fixture');
 	put('src/large.ts', `${newText}\n`);
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const lines = page.getByRole('listbox', {
 		name: /unstaged changes in src\/large\.ts/,
 	});
 	await expect(lines).toBeVisible();
-	await expect(lines.getByRole('option').first()).toHaveAttribute(
-		'aria-setsize',
-		'5000',
-	);
+	const first = lines.getByRole('option').first();
+	await expect(first).toHaveAttribute('aria-posinset', '1');
+	await expect(first).toHaveAttribute('aria-setsize', '4995');
 	await expect.poll(() => lines.getByRole('option').count()).toBeLessThan(80);
-	await expect(lines.locator('[aria-posinset="5000"]')).toHaveCount(0);
+	await expect(lines.locator('[aria-posinset="4995"]')).toHaveCount(0);
 	await expect(page.getByText('15 more lines not shown.')).toBeVisible();
 	writeFileSync(path.join(project, 'README.md'), '# demo\nsecond change\n');
 	writeFileSync(path.join(project, 'src/a.ts'), 'export const a = 2;\n');
@@ -721,15 +887,15 @@ test('SP-09 GIT-04 GIT-07 a 5,000-row diff stays virtual and comments use full-m
 	const changedFiles = page.getByRole('list', {name: 'changed files'});
 	await expect(changedFiles.getByRole('listitem')).toHaveCount(4);
 	expect((await changedFiles.boundingBox())?.height ?? 0).toBeGreaterThan(40);
-	await lines.locator('[aria-posinset="6"]').focus();
+	await first.focus();
 	await page.keyboard.press('End');
-	const last = lines.locator('[aria-posinset="5000"]');
+	const last = lines.locator('[aria-posinset="4995"]');
 	await expect(last).toBeFocused();
-	await expect(last).toHaveAttribute('aria-posinset', '5000');
-	await expect(last).toHaveAttribute('aria-setsize', '5000');
+	await expect(last).toHaveAttribute('aria-posinset', '4995');
+	await expect(last).toHaveAttribute('aria-setsize', '4995');
 	await expect(last).toHaveAccessibleName(/added line 2490: new line 2490/);
 	expect(await lines.getByRole('option').count()).toBeLessThan(80);
-	await expect(lines.locator('[aria-posinset="5001"]')).toHaveCount(0);
+	await expect(lines.locator('[aria-posinset="4996"]')).toHaveCount(0);
 	await expect(lines.getByRole('option', {name: /new line 2491/})).toHaveCount(
 		0,
 	);
@@ -776,11 +942,90 @@ test('SP-09 GIT-04 GIT-07 a 5,000-row diff stays virtual and comments use full-m
 	).toBeVisible();
 });
 
+test('terminal dock keeps the transcript and composer usable in short windows', async () => {
+	await start({repository: false});
+	await send('Check the fixture layout.');
+	const message = composer();
+	const draft = Array(10).fill('draft kept while resizing').join('\n');
+	await message.fill(draft);
+	const open = page.getByRole('button', {name: 'open terminal', exact: true});
+	const close = page.getByRole('button', {name: 'close terminal panel'});
+	const resize = page.getByRole('separator', {name: 'resize bottom panel'});
+	const panel = page.getByRole('region', {name: 'your project terminal'});
+	const height = () =>
+		panel.evaluate(element => element.getBoundingClientRect().height);
+	const expectUsable = async () => {
+		// Intersection includes the clip from the independently scrollable composer footer.
+		// Check before a click or focus can scroll a control into view.
+		await expect(message).toBeInViewport({ratio: 1});
+		await expect(message).toHaveValue(draft);
+		const form = page.getByRole('form', {name: 'composer'});
+		const controls = form.getByRole('button').or(form.getByRole('combobox'));
+		for (const control of await controls.all())
+			await expect(control).toBeInViewport({ratio: 1});
+		await expect(close).toBeInViewport({ratio: 1});
+		const transcript = page.getByRole('region', {
+			name: 'conversation',
+			exact: true,
+		});
+		await expect(transcript).toBeInViewport({ratio: 1});
+		await expect
+			.poll(() => transcript.evaluate(element => element.clientHeight))
+			.toBeGreaterThanOrEqual(32);
+	};
+	for (const width of [640, 1024]) {
+		await page.setViewportSize({width, height: 480});
+		await open.click();
+		await expectUsable();
+		await close.click();
+		await expect(open).toBeFocused();
+	}
+
+	await page.setViewportSize({width: 1240, height: 900});
+	await open.click();
+	await expect.poll(height).toBe(360);
+	await resize.focus();
+	await resize.press('Home');
+	const minimum = Number(await resize.getAttribute('aria-valuemin'));
+	await expect.poll(height).toBe(minimum);
+	await resize.press('ArrowUp');
+	await expect.poll(height).toBe(minimum + 16);
+	await resize.press('ArrowDown');
+	await expect.poll(height).toBe(minimum);
+	await resize.press('Enter');
+	await expect.poll(height).toBe(360);
+	await resize.press('End');
+	const maximum = Number(await resize.getAttribute('aria-valuemax'));
+	await expect.poll(height).toBe(maximum);
+	await page.setViewportSize({width: 640, height: 480});
+	await expect.poll(height).toBeLessThan(maximum);
+	await expectUsable();
+	await expect(resize).toBeFocused();
+	await resize.press('ArrowUp');
+	await page.setViewportSize({width: 1240, height: 900});
+	await expect.poll(height).toBe(maximum);
+
+	const bounds = await resize.boundingBox();
+	if (!bounds) throw new Error('Missing terminal separator');
+	const x = bounds.x + bounds.width / 2;
+	const y = bounds.y + bounds.height / 2;
+	await page.mouse.move(x, y);
+	await page.mouse.down();
+	// Deliver a drag away and back before React paints the intermediate height.
+	await resize.evaluate((handle, y) => {
+		for (const clientY of [y + 16, y])
+			handle.dispatchEvent(
+				new PointerEvent('pointermove', {bubbles: true, clientY}),
+			);
+	}, y);
+	await page.mouse.up();
+	await expect.poll(height).toBe(maximum);
+});
+
 test('GIT-04 review remains keyboard reachable above a maximised terminal', async () => {
 	await start();
 	put('README.md', '# demo\ncompact fake edit\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
 	await page.setViewportSize({width: 1240, height: 600});
 	const resize = page.getByRole('separator', {name: 'resize bottom panel'});
@@ -799,8 +1044,7 @@ test('GIT-04 review remains keyboard reachable above a maximised terminal', asyn
 test('GIT-07 a one-line excerpt over the IPC character cap cannot attach', async () => {
 	await start();
 	put('README.md', `# demo\n${'x'.repeat(20_001)}\n`);
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await page
 		.getByRole('listbox')
 		.getByRole('option', {name: /^added line 2:/})
@@ -818,8 +1062,7 @@ test('GIT-07 drafts survive tabs while offscreen edits invalidate saved ranges',
 	await start();
 	put('README.md', '# demo\nreadme edit\n');
 	put('src/a.ts', 'export const a = 2;\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const list = page.getByRole('list', {name: 'changed files'});
 	const readme = list.getByRole('button', {name: /README\.md/});
 	const source = list.getByRole('button', {name: /src\/a\.ts/});
@@ -852,19 +1095,21 @@ test('GIT-03 mixed staged and unstaged files honour the active filter for click 
 		git('add', name);
 		put(name, 'unstaged fake line\n');
 	}
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const filters = page.getByRole('group', {name: 'filter changes'});
-	await filters.getByRole('button', {name: 'staged', exact: true}).click();
+	await filters
+		.getByRole('combobox', {name: 'filter changes'})
+		.selectOption('staged');
 	const list = page.getByRole('list', {name: 'changed files'});
-	const first = list.getByRole('button').first();
+	const rows = list.locator('button.review-entry');
+	const first = rows.first();
 	await first.click();
 	await expect(page.getByRole('listbox')).toHaveAccessibleName(
 		/^staged changes in README/,
 	);
 	await first.focus();
 	await page.keyboard.press('ArrowDown');
-	await expect(list.getByRole('button').last()).toBeFocused();
+	await expect(rows.last()).toBeFocused();
 	await expect(page.getByRole('listbox')).toHaveAccessibleName(
 		/^staged changes in src/,
 	);
@@ -888,8 +1133,7 @@ test('GIT-04 clean Files hydration does not consume the Review-open sole-change 
 test('GIT-07 same relative paths in different projects never share ranges or drafts', async () => {
 	await start();
 	put('README.md', '# demo\nfirst project edit\n');
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	await page
 		.getByRole('option', {name: /added line 2: first project edit/})
 		.click();
@@ -958,8 +1202,7 @@ test('GIT-04 virtual scrolling preserves tab entry, DOM order and horizontal ext
 		'src/large.ts',
 		`fake long line ${'x'.repeat(800)}\n${Array.from({length: 1_000}, (_, index) => `fake line ${index}`).join('\n')}\n`,
 	);
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const lines = page.getByRole('listbox');
 	await expect(lines).toBeVisible();
 	const width = await lines.evaluate(element => element.scrollWidth);
@@ -969,6 +1212,17 @@ test('GIT-04 virtual scrolling preserves tab entry, DOM order and horizontal ext
 	await expect.poll(() => lines.getByRole('option').count()).toBeLessThan(80);
 	await expect(lines.locator('[tabindex="0"]')).toHaveCount(1);
 	expect(await lines.evaluate(element => element.scrollWidth)).toBe(width);
+	await lines.evaluate(element => {
+		element.scrollLeft = 120;
+	});
+	const position = () =>
+		lines.evaluate(element => [element.scrollTop, element.scrollLeft]);
+	const before = await position();
+	expect(before[0]).toBeGreaterThan(0);
+	expect(before[1]).toBeGreaterThan(0);
+	await page.getByRole('tab', {name: 'files', exact: true}).click();
+	await page.getByRole('tab', {name: 'review', exact: true}).click();
+	await expect.poll(position).toEqual(before);
 	const order = await lines
 		.getByRole('option')
 		.evaluateAll(elements =>
@@ -982,7 +1236,7 @@ test('GIT-04 virtual scrolling preserves tab entry, DOM order and horizontal ext
 
 test('GIT-13 a project that is not a Git repository shows review as unavailable while files still work', async () => {
 	await start({repository: false});
-	await filesButton().click();
+	await workbenchToggle(page).click();
 	await expect(item('README.md')).toBeVisible();
 	await page.getByRole('tab', {name: 'review'}).click();
 	await expect(
@@ -995,8 +1249,7 @@ test('GIT-13 a project that is not a Git repository shows review as unavailable 
 
 test('GIT-14 the page can only read from Git, so no destructive action is reachable', async () => {
 	await start();
-	await filesButton().click();
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	// The proof: the review namespace is the page's only route to Git, and it
 	// has three read methods. Main refuses every other Git subcommand as well
 	// (source/main/git/run.spec.ts), so a new write method would fail both.

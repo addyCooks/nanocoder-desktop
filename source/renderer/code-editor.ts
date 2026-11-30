@@ -78,9 +78,10 @@ const theme = EditorView.theme({
 		height: '100%',
 	},
 	'.cm-scroller': {
-		fontFamily: 'var(--typography-code-font-family, inherit)',
+		fontFamily: 'var(--typography-code-sm-font-family, inherit)',
 		lineHeight: '1.6',
 		overflow: 'auto',
+		scrollbarWidth: 'var(--scrollbar-width, auto)',
 	},
 	'.cm-content': {caretColor: 'transparent', padding: '6px 0'},
 	'.cm-gutters': {

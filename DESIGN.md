@@ -1,7 +1,7 @@
 ---
 version: alpha
 name: Nanocoder Desktop
-description: Dense, monospace, terminal-native workspace around Nanocoder. Neutral-black chassis, hairline strokes, one blue accent, dark first.
+description: Compact coding workspace with system UI typography, monospaced code, neutral surfaces and a blue accent.
 colors:
   primary: "#7aa2f7"
   primary-soft: "#202a3b"
@@ -41,43 +41,43 @@ colors:
   logo-tile-light: "#ffffff"
 typography:
   body-md:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 15px
     fontWeight: 400
     lineHeight: 1.8
   body-sm:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.8
   tab:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.8
   code-sm:
-    fontFamily: Fira Code
+    fontFamily: code
     fontSize: 13px
     fontWeight: 400
     lineHeight: 1.6
   meta:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 12px
     fontWeight: 400
     lineHeight: 1.6
   caption:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 12px
     fontWeight: 400
     lineHeight: 1.6
   label-section:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 11px
     fontWeight: 400
     lineHeight: 1.6
     letterSpacing: 0.12em
   label-inline:
-    fontFamily: Fira Code
+    fontFamily: body
     fontSize: 12px
     fontWeight: 400
     lineHeight: 1.6
@@ -177,19 +177,16 @@ components:
     typography: "{typography.body-sm}"
     rounded: "{rounded.lg}"
   composer:
-    backgroundColor: "{colors.surface-panel}"
+    backgroundColor: "{colors.surface-elevated}"
     textColor: "{colors.on-surface}"
-    rounded: "{rounded.xl}"
-    padding: 10px
+    rounded: 18px
+    padding: 12px 12px 8px
   composer-pill:
     textColor: "{colors.on-surface-muted}"
     typography: "{typography.caption}"
     rounded: "{rounded.full}"
   composer-pill-mode:
     textColor: "{colors.primary}"
-  context-gauge:
-    backgroundColor: "{colors.primary}"
-    height: 2px
   button:
     backgroundColor: "{colors.surface-panel}"
     textColor: "{colors.on-surface}"
@@ -229,7 +226,7 @@ components:
     height: "{spacing.bottom-panel-height}"
   terminal:
     textColor: "{colors.on-surface}"
-    typography: "{typography.body-sm}"
+    typography: "{typography.code-sm}"
   browser-address:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.on-surface}"
@@ -320,7 +317,7 @@ How Nanocoder Desktop looks. Behaviour, authority and accessibility requirements
 
 ## Overview
 
-One quiet project workspace, with the conversation at its centre. The official coloured Nano Collective logo is bundled locally, unchanged. Fira Code is the only UI typeface; the logo is artwork, not a recreated wordmark.
+One quiet project workspace, with the conversation at its centre. The official coloured Nano Collective logo is bundled locally, unchanged. Appearance sets body and code fonts independently; the logo is artwork, not a recreated wordmark.
 
 Navigation is compact, reading is comfortable, and secondary work surfaces open only when useful. Nanocoder owns messages, tools, modes and approval options. The desktop never invents activity, context use or capabilities to fill a design.
 
@@ -331,7 +328,7 @@ Dark surfaces, ink and strokes are neutral black and grey, with equal RGB channe
 | Role | Dark | Light | Used for |
 |---|---|---|---|
 | `surface` | `#161616` | `#ffffff` | Window and conversation. |
-| `surface-panel` | `#1d1d1d` | `#fafafa` | Sidebar, composer, cards and workbench. |
+| `surface-panel` | `#1d1d1d` | `#fafafa` | Composer, cards and workbench. |
 | `surface-elevated` | `#262626` | `#f0f0f0` | Dialogs, menus and raised controls. |
 | `on-surface` | `#e6e6e6` | `#0a0a0a` | Primary text. |
 | `on-surface-muted` | `#a8a8a8` | `#525252` | Secondary text and labels. |
@@ -358,7 +355,7 @@ The twelve previous exceptions are retired. Tests check semantic colours on wind
 
 ## Typography
 
-Only locally bundled Fira Code 400, with Consolas, Menlo and monospace fallbacks. Hierarchy comes from size, spacing and colour, never bold. Code disables ligatures.
+Body defaults to SF Pro on Apple platforms and bundled Inter elsewhere. Code defaults to Fira Code. Appearance choices load locally. Code disables ligatures.
 
 | Token | Size and line height | Used for |
 |---|---|---|
@@ -377,20 +374,20 @@ Chat headings may step up to 18px. The centred first action uses a 29px heading.
 
 A compact full-height sidebar beside the conversation canvas. The title bar belongs to the canvas, not above the sidebar. No static session tabs, empty inspector or unfinished-feature placeholders.
 
-- Sidebar: official logo, compact project switcher, new-thread action, then today/earlier threads in last-activity order. Archived threads stay separate. One glyph, compact age and selected-thread state copy, without attention reordering. The project switcher and new-thread action open their dialogs (see Overlays and dialogs).
-- Header: project/thread identity, the turn state, command palette and purposeful available actions. The ACP state sits in the sidebar footer.
-- Conversation: constrained to 740px, centred in spare space. Transcript scrolls independently. The approval shelf sits above the composer within that same column, not in scrollback.
-- Empty workspace: a centred useful first action, choose a folder. After opening a new thread, centre the draft composer until there is conversation content. Never invent prompt starters.
-- Workbench: an optional right slot for later files/review/browser tools. It is absent when unused. At 840px and below an open workbench owns the conversation canvas and has an explicit back-to-chat action, while project navigation remains reachable.
-- Bottom area: optional terminal slot, absent when unused. No Milestone 2 or 3 controls ship as part of this overhaul.
+- The sidebar groups threads under their project. Its disclosure toggles the thread list. The project menu offers New thread, Show files, Import saved sessions and Manage projects. New thread focuses a local composer. Sending the first message starts the session.
+- The header shows the project, active thread, turn state and command palette. Thread details, the terminal drawer and the right workbench use named icon buttons. Files, Review and Browser are tabs inside the workbench. Settings contains Appearance and Runtime.
+- The transcript scrolls above the docked composer. The composer and approval shelf use 24px side insets and a maximum width of 1120px. The transcript uses a maximum width of 1088px. Assistant prose wraps at 78ch and short user messages fit their contents against the right edge.
+- Empty workspace: a centred useful first action, choose a folder. After opening a new thread, centre the draft composer at up to 672px wide until there is conversation content. Never invent prompt starters.
+- Files, Review and Browser share the right workbench. In a split, the workbench toolbar aligns with the top of the chat title bar. A 5px gutter surrounds the canvas and separates the two full-height surfaces. Both use 10px corners. A split requires 420px for chat and 280px for the workbench. At 840px and below, or whenever the current sidebar makes that split too narrow, the workbench takes the conversation canvas and offers Back to chat.
+- The terminal opens beneath chat and shares its column with the composer. An open browser preview keeps the full height of the adjacent workbench. Opening Terminal during workbench takeover reveals the chat column.
 
-Reference sidebar widths are 260px wide, 232px at 1050 and 212px at 840. The sidebar, the right workbench and the bottom terminal can each be resized by dragging their inner edge or with the arrow keys on that edge (a labelled separator); double-click or Enter restores the default, and the chosen sizes are kept on this device only. The sidebar stays between 180px and 420px, the workbench opens at 42% of the space beside the sidebar (720px at most) and leaves at least 420px for the conversation, and the bottom panel stays between 160px and three quarters of the window. A saved size outside these limits is brought back inside them. Reading-region horizontal padding is 40px, 30px and 24px. Do not squeeze three reading surfaces together at narrow widths. The window cannot be made narrower than 640px, because below about 560px the header actions leave it. A long project name is cut with an ellipsis in the header.
+Reference sidebar widths are 260px wide, 232px at 1050 and 212px at 840. The sidebar, the right workbench and the bottom terminal can each be resized by dragging their inner edge or with the arrow keys on that edge (a labelled separator); double-click or Enter restores the default, and the chosen sizes are kept on this device only. The sidebar stays between 180px and 420px, the workbench opens at 45% of the space beside the sidebar after reserving the gutters (720px at most) and leaves at least 420px for the conversation, and the bottom panel stays between 160px and three quarters of the window. A saved size outside these limits is brought back inside them. Reading-region horizontal padding is 40px, 30px and 24px. Do not squeeze three reading surfaces together at narrow widths. The window cannot be made narrower than 640px, because below about 560px the header actions leave it. A long project name is cut with an ellipsis in the header.
 
-Browser placement in the right workbench is the approved visual direction only. Browser capabilities and any upstream whitepaper placement change remain with Milestone 3; this change builds no browser.
+Files search opens inside the workbench. Review expands the selected diff beneath its file row. Changed lines appear first. Disclosures hold the repository details and Git headers, and Find can reveal a matching header. Browser navigation and profile choice use the native view owned by the main process.
 
 ## Elevation & Depth
 
-Flat tonal surfaces and hairlines. Cards use panel; dialogs use elevated. Only overlays cast shadows. Dialog scrims use the window surface at 80%. Avoid colour transitions on theme changes so text and its background change together.
+Flat tonal surfaces and hairlines. Cards use panel; dialogs use elevated. Only overlays cast shadows. Light floating dialogs dim the workspace using a 29% neutral overlay. The dark appearance retains its surface scrim. Avoid colour transitions on theme changes so text and its background change together.
 
 ## Shapes
 
@@ -400,9 +397,9 @@ Small control radii, comfortable message and composer radii. User messages have 
 
 ### Sidebar and header
 
-Project switcher shows the selected project and a compact root label. Activating it opens the projects dialog: recent roots with the selected one marked, locate for a missing folder, and add project folder. No persistent visible-project list. Thread actions remain scoped to the project and explain busy refusals. Full titles and roots remain accessible even when visually truncated.
+The project row exposes its full root to assistive technology. Manage projects opens the recent folders dialog, including actions for adding or relocating a project. Thread actions belong to the active project and explain busy refusals.
 
-The header shows actual thread identity, not pretend tabs. The turn state is one dot and word: running uses the primary blue dot, approval required uses the warning dot, and ready uses a neutral dot. ACP readiness comes only from supervisor state, independently from turn state. It sits in the sidebar footer, and its ready marker is success green. Version/runtime details are secondary, not the first-launch content.
+The header emphasises the active thread title and places its actions behind an adjacent horizontal ellipsis. Related controls use the same icons in the header, settings and command palette. The header also shows the thread’s turn state. Runtime in Settings reports the selected project’s connection, independently of the current turn. A process error exposes recovery actions.
 
 ### Conversation
 
@@ -412,17 +409,21 @@ Message times are live only. A user message shows the moment it was sent, and an
 
 Subagents use flat panel cards with reported task/state and truthful unknown values. The only stop action stops the whole owning turn, with its refusal and busy states unchanged. No child transcript tree or per-child cancellation.
 
+The transcript scrolls without a visible track in ordinary color modes. Code, file previews and diffs retain narrow draggable handles when content overflows. System scrollbars take precedence in forced-colors mode.
+
+The sidebar footer opens Usage for the selected conversation. Counts describe the loaded transcript; context, token breakdowns and costs appear only when available. Shortcuts remain in Settings. An idle conversation leaves the header status area empty.
+
 ### Approval shelf
 
-A warning-bordered panel immediately above the composer. Its title, "approval required", uses on-surface ink beside the warning marker. Show the full offered action, source and effect, with only Nanocoder's own choices and request-scoped shortcuts. Allow and reject buttons use on-surface labels, with success and error borders. Keep request focus, assertive announcement and fallback focus return. Failures remain visible.
+The permission sheet names the action and shows its source, effect and the options Nanocoder offered. Keep one decision prominent, keep the draft available, and make the queued requests discoverable. Keyboard selection, confirmation and the return to the composer belong to the current request. Failed answers remain visible.
 
 A question offers only provided choices, no invented free-text reply. The desktop recognises a question from the exact shape Nanocoder uses for `ask_user`: the same tool call announced this turn, matching question and option names, and `answer-N` option ids. It shows that question in the question dialog, titled "Nanocoder needs a choice", with each offered option as a numbered button. Closing that dialog does not answer it. The question collapses to the approval shelf above the composer and stays pending until the user chooses an offered option there or the turn is cancelled. A request that does not match that shape keeps the approval shelf.
 
 ### Composer
 
-Panel fill, 15px reading input, 13px corners, blue focus border. That border is the only focus mark while typing: the input draws no inner ring. Send is a round button with an arrow icon, filled primary when ready. Compact model/mode controls below the input, with send aligned right. Model, mode and browser profile choices use one custom dropdown: a combobox button with a listbox that opens above the composer, keyboard-driven (arrows, Home, End, Enter, Space, Escape, and typing the start of an option's name to move to it, which opens a closed list on the match without changing the value), with the active option on a primary-soft fill and the selected one in primary ink. Model applies to the whole project; mode changes only between turns; yolo needs native consent and is never restored or a default. State refusals appear beside the locked control. Drafts remain editable and unqueued where allowed.
+The composer uses the elevated surface, 18px corners, a 15px input and a blue focus border. Attached files and pages sit beside the draft. Their chips provide visible confirmation whenever the draft is in view. That border is the only focus mark while typing: the input draws no inner ring. Send is a round button with an arrow icon, filled primary when ready. Compact model/mode controls below the input, with send aligned right. Model, mode and browser profile choices use one custom dropdown: a combobox button with a listbox that opens above the composer, keyboard-driven (arrows, Home, End, Enter, Space, Escape, and typing the start of an option's name to move to it, which opens a closed list on the match without changing the value), with the active option on a primary-soft fill and the selected one in primary ink. Model applies to the whole project; mode changes only between turns; yolo needs native consent and is never restored or a default. State refusals appear beside the locked control. Drafts remain editable and unqueued where allowed.
 
-Only reported context use can produce the context pill/gauge. No token estimate or context figure is fabricated. Helper text uses readable muted ink. Disabled input is not faded to unreadable opacity.
+When Nanocoder reports context use, one read-only indicator beside Send shows the percentage. Its tooltip and accessible value give the exact token counts. Helper text uses readable muted ink. Disabled input is not faded to unreadable opacity.
 
 ### First launch and recovery
 
@@ -434,25 +435,23 @@ Failure keeps draft and thread identity, with retry and reviewed diagnostics. Vi
 
 One shared elevated shell with readable target and consequence. Trap keyboard focus; Escape/dismiss returns to the original opener even when another dialog replaces it. Rename supports Enter and Escape. Native trust, yolo, history deletion and diagnostics review retain their existing safe defaults and main-process authority.
 
-Renderer dialogs, all in the shared shell:
+Projects, Archive and Remove use the shared dialog shell.
 
-- New thread: "new thread in" the project, with a draft field and the note that the session is created on the first send. Cancel and "keep as new thread draft" close it. An empty thread then centres the draft composer.
-- Projects: "your projects", with recent roots, the selected one marked, locate for a missing folder, and "add project folder". It opens from the project switcher.
+- Manage projects opens recent folders, marks the selected project and offers actions to locate a missing folder or add a project.
 - Archive: "archive this thread?", with the thread title and root. It says the desktop row moves to archived threads, can be unarchived, and does not change Nanocoder history. Cancel holds initial focus, and Escape cancels.
 - Remove from desktop: "remove this thread from desktop?", with the thread title and root. It says only desktop metadata is removed and Nanocoder's chat history stays where it is. Cancel holds initial focus, and Escape cancels.
-- Question: described under Approval shelf.
 
 Archive and remove return focus to the opener when they close. Delete chat history keeps its separate native confirmation and its existing safe default.
 
-Palette: 520px, one search, one pointer/keyboard active result, scrolling list and explicit no-results state. Empty results do not expose a misleading expanded listbox. Shortcuts use the same shell. Toasts are quiet local feedback, never focus-taking, and sit near the lower centre of the conversation.
+The command palette has one search field, a scrollable results list and an explicit empty state. The active result follows keyboard or pointer input. Shortcuts use the shared dialog shell. Workspace notifications use a row directly below the header so Undo, the composer, Review actions and the native browser can remain visible together. The row takes up space while a notice is visible. Dialogs keep their own notification region. Notifications preserve keyboard focus.
 
-### Later slots
+### Workbench and terminal
 
-Files/review/browser and the user terminal are not implemented by the overhaul. Preserve their layout seams without empty placeholders. Later diff text uses primary ink on add/delete fills, with semantic markers. The user's terminal must remain distinct from agent tool output.
+Diffs use signed counts and semantic markers alongside colour. Review comments attach the selected range to the next message. The terminal shows user shell output separately from commands reported by the agent.
 
 ## Iconography
 
-Words first. Where an icon earns its place (send, new thread, archived, import, runtime details, shortcuts, dialog close, browser back, forward and reload, file tree chevrons), it is a Lucide line icon at 1.75 stroke, bundled locally as inline SVG, in current text colour, never an icon font, and always beside a word or behind an accessible name. Decorative text glyphs are retired; coloured state dots stay. Header actions (files, browser, terminal) are plain muted words with an elevated fill on hover and while their panel is open. Focus is one 2px primary ring, 1px from the control, shown for keyboard focus only; a control never draws a second ring inside a focused container. Disabled controls keep a solid border. The untouched official coloured logo is the only image in the M1 chrome, served locally under the existing CSP.
+Words first. Where an icon earns its place (send, new thread, archived, import, runtime details, shortcuts, dialog close, browser back, forward and reload, file tree chevrons), it is a Lucide line icon at 1.75 stroke, bundled locally as inline SVG, in current text colour, never an icon font, and always beside a word or behind an accessible name. Decorative text glyphs are retired; coloured state dots stay. Header actions (Thread details, Terminal and Workbench) are labelled icon buttons with an elevated fill on hover and while their panel is open. Focus is one 2px primary ring, 1px from the control, shown for keyboard focus only; a control never draws a second ring inside a focused container. Disabled controls keep a solid border. The untouched official coloured logo is the only image in the M1 chrome, served locally under the existing CSP.
 
 ## Motion
 

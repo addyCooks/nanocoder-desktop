@@ -23,7 +23,7 @@ export function importPalette(controls: {
 		{
 			id: 'session-import',
 			label: 'import saved sessions',
-			glyph: '↳',
+			icon: 'import',
 			keywords: 'resume history saved metadata',
 			disabledReason: controls.ready
 				? undefined
@@ -46,7 +46,7 @@ export function threadSearchPalette(controls: {
 		.map(thread => ({
 			id: `thread-open-${thread.id}`,
 			label: thread.title,
-			glyph: thread.archiveState === 'archived' ? '░' : '○',
+			icon: thread.archiveState === 'archived' ? 'archive' : 'thread',
 			archived: thread.archiveState === 'archived',
 			current: thread.id === controls.activeThreadId,
 			disabledReason: controls.pending
@@ -74,10 +74,9 @@ export function threadPalette(controls: ThreadControls): PaletteAction[] {
 			label: controls.projectName
 				? `new thread in ${controls.projectName}`
 				: 'new thread',
-			glyph: '＋',
+			icon: 'newThread',
 			keywords: 'new chat session',
 			shortcut: controls.newShortcut,
-			opensDialog: true,
 			disabledReason:
 				busy ?? (controls.projectId ? undefined : 'select a project first'),
 			run: () => {
@@ -87,7 +86,7 @@ export function threadPalette(controls: ThreadControls): PaletteAction[] {
 		{
 			id: 'thread-rename',
 			label: 'rename thread',
-			glyph: '▸',
+			icon: 'rename',
 			keywords: 'name chat session',
 			opensDialog: true,
 			disabledReason: reason ?? controls.renameDisabledReason,
@@ -98,7 +97,7 @@ export function threadPalette(controls: ThreadControls): PaletteAction[] {
 		{
 			id: 'thread-archive',
 			label: archived ? 'archive thread' : 'unarchive thread',
-			glyph: '░',
+			icon: 'archive',
 			keywords: 'history chat session',
 			opensDialog: archived,
 			disabledReason: reason,

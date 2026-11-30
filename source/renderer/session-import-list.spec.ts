@@ -33,7 +33,8 @@ test('ACP-18 import list uses labelled native actions and escaped plain metadata
 	t.true(html.includes('aria-label="import saved session:'));
 	t.true(html.includes('refresh offers'));
 	t.true(html.includes('dateTime="2026-10-29T12:00:00.000Z"'));
-	t.true(html.includes('importing adds a desktop thread only'));
+	t.true(html.includes('Import adds a thread to this project.'));
+	t.false(html.includes('while a project turn runs'));
 	t.is((html.match(/<button/g) ?? []).length, 2);
 	t.notRegex(html, /<script\b/i);
 	t.false(html.includes('session/resume'));

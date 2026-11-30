@@ -80,6 +80,15 @@ test('App composer presentation preserves process, pending, replay and archive d
 	);
 });
 
+test('a new desktop thread accepts a local draft during process recovery', t => {
+	const state = threadComposerState({
+		...context,
+		thread: {...thread, runState: 'new', nanocoderSessionId: null},
+		replay: undefined,
+	});
+	t.deepEqual(state, {visible: true, editable: true});
+});
+
 test('App failed-with-reason props render an enabled retained textarea and retry while send and controls remain refused', t => {
 	const calls: string[] = [];
 	const state = threadComposerState(context);

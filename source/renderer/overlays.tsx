@@ -14,7 +14,6 @@ import {
 import {DialogShell} from '@/renderer/dialog-shell';
 import {Icon} from '@/renderer/icons';
 import {
-	commandModifier,
 	type DialogApi,
 	type DialogRequest,
 	dialogLabel,
@@ -48,57 +47,44 @@ export interface OverlayHandle {
 	open(request: OverlayRequest, opener?: HTMLElement | null): void;
 	close(): void;
 	closeIf(request: OverlayRequest): void;
-	notify(message: string): void;
+	notify(message: string, attachmentScope?: string): void;
 	notifyUndo(action: UndoAction): void;
 	selectTheme(theme: ThemeChoice): Promise<boolean>;
 }
 
 const OverlayContext = createContext<{
 	open(request: OverlayRequest): void;
-	shortcut: string;
-	theme: EffectiveTheme;
-	themeChoice: ThemeChoice;
-	toggleTheme(): void;
+	mac: boolean;
 } | null>(null);
 
-export function ThemeButton() {
-	const overlays = useContext(OverlayContext);
-	if (!overlays) return null;
-	const next = nextToggleTheme(overlays.theme);
-	const title =
-		overlays.themeChoice === 'system'
-			? `theme: ${describeTheme(overlays.themeChoice, overlays.theme)} · switch to ${next} theme`
-			: `switch to ${next} theme`;
-	return (
-		<Button
-			className="theme-toggle"
-			aria-label={`switch to ${next} theme`}
-			title={title}
-			data-theme-choice={overlays.themeChoice}
-			onClick={overlays.toggleTheme}
-		>
-			<Icon name={next === 'light' ? 'sun' : 'moon'} size={16} />
-		</Button>
-	);
-}
-
-export function PaletteButton() {
+export function PaletteButton({ref}: {ref?: Ref<HTMLButtonElement>}) {
 	const overlays = useContext(OverlayContext);
 	if (!overlays) return null;
 	return (
 		<Button
+			ref={ref}
+			className="workspace-tool-button"
+			title={`Command palette (${overlays.mac ? '⌘K' : 'Ctrl+K'})`}
+			aria-keyshortcuts={overlays.mac ? 'Meta+K' : 'Control+K'}
 			aria-label="command palette"
 			aria-haspopup="dialog"
 			onClick={() => overlays.open('palette')}
 		>
-			<kbd>{overlays.shortcut}</kbd>
+			<Icon name="search" />
 		</Button>
 	);
+}
+
+const WorkspaceNotificationContext = createContext<React.ReactNode>(null);
+
+export function WorkspaceNotifications() {
+	return useContext(WorkspaceNotificationContext);
 }
 
 function Notifications({
 	active,
 	toast,
+	quiet = false,
 	undoToasts,
 	onUndo,
 	error,
@@ -106,6 +92,7 @@ function Notifications({
 }: {
 	active: boolean;
 	toast: Toast | null;
+	quiet?: boolean;
 	undoToasts: UndoToast[];
 	onUndo(toast: UndoToast): void;
 	error: string;
@@ -114,6 +101,7 @@ function Notifications({
 	return (
 		<div
 			className="toast-region"
+			tabIndex={-1}
 			role="status"
 			aria-label="notification"
 			aria-live={active ? 'polite' : 'off'}
@@ -129,7 +117,7 @@ function Notifications({
 			{active && toast && (
 				<div
 					key={toast.id}
-					className="overlay-toast"
+					className={quiet ? 'overlay-sr-only' : 'overlay-toast'}
 					data-exiting={toast.exiting}
 				>
 					{toast.message}
@@ -178,11 +166,17 @@ const notificationClock = {
 	},
 };
 
+function showsSettings(request: OverlayRequest | null) {
+	return request === 'settings' || request === 'runtime';
+}
+
 export function OverlayProvider({
 	ref,
 	actions,
 	threads = [],
 	undoProjectId = null,
+	attachmentScope = null,
+	composerVisible = false,
 	pendingApprovalCount = 0,
 	themeChoice = 'dark',
 	effectiveTheme = 'dark',
@@ -199,6 +193,8 @@ export function OverlayProvider({
 	actions: PaletteAction[];
 	threads?: PaletteThread[];
 	undoProjectId?: string | null;
+	attachmentScope?: string | null;
+	composerVisible?: boolean;
 	pendingApprovalCount?: number;
 	themeChoice?: ThemeChoice;
 	effectiveTheme?: EffectiveTheme;
@@ -220,6 +216,7 @@ export function OverlayProvider({
 	const [toast, setToast] = useState<Toast | null>(null);
 	const [undoToasts, setUndoToasts] = useState<UndoToast[]>([]);
 	const [themeError, setThemeError] = useState('');
+	const themeAttempt = useRef(0);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const latestHooks = useRef({
 		canClose,
@@ -256,14 +253,17 @@ export function OverlayProvider({
 		}),
 	);
 	const mac = navigator.platform.startsWith('Mac');
-	const shortcut = `${commandModifier(navigator.platform)}K`;
 	const opened = current !== null;
 
-	useEffect(() => {
+	useLayoutEffect(() => {
 		const queue = toastQueue(notificationClock, setToast);
 		notifications.current = queue;
 		return () => queue.dispose();
 	}, []);
+
+	useLayoutEffect(() => {
+		notifications.current?.setAttachmentScope(attachmentScope);
+	}, [attachmentScope]);
 
 	useLayoutEffect(() => {
 		setUndoToasts(current => (current.length ? [] : current));
@@ -304,8 +304,8 @@ export function OverlayProvider({
 		}
 	}, [current]);
 
-	const notify = useCallback((message: string) => {
-		notifications.current?.push(message);
+	const notify = useCallback((message: string, attachmentScope?: string) => {
+		notifications.current?.push(message, attachmentScope);
 	}, []);
 	const notifyUndo = useCallback((action: UndoAction) => {
 		undoNotifications.current?.push(action);
@@ -319,6 +319,7 @@ export function OverlayProvider({
 	const open = useCallback(
 		(request: OverlayRequest, opener?: HTMLElement | null) => {
 			if (!rules.open(request)) return;
+			if (showsSettings(request)) setThemeError('');
 			if (!dialog.current?.open) {
 				const target = opener === undefined ? document.activeElement : opener;
 				returnFocus.current = focusReturn(
@@ -347,7 +348,6 @@ export function OverlayProvider({
 	);
 
 	const api = useMemo<DialogApi>(() => ({open, close}), [open, close]);
-	const toggleTheme = useRef(() => {});
 	const selectThemeRef = useRef<(theme: ThemeChoice) => Promise<boolean>>(
 		async () => false,
 	);
@@ -358,12 +358,9 @@ export function OverlayProvider({
 	const context = useMemo(
 		() => ({
 			open,
-			shortcut,
-			theme: effectiveTheme,
-			themeChoice,
-			toggleTheme: () => toggleTheme.current(),
+			mac,
 		}),
-		[open, shortcut, effectiveTheme, themeChoice],
+		[open, mac],
 	);
 	useImperativeHandle(
 		ref,
@@ -427,6 +424,11 @@ export function OverlayProvider({
 				undoNotifications.current?.releaseShortcut();
 			if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
 				return;
+			const activeModal =
+				event.target instanceof Element
+					? event.target.closest('dialog:modal')
+					: null;
+			if (activeModal && activeModal !== dialog.current) return;
 			if (event.key === 'Escape' && dialog.current?.open) {
 				event.preventDefault();
 				close();
@@ -471,7 +473,8 @@ export function OverlayProvider({
 					event.preventDefault();
 			} else if (
 				event.key === '?' &&
-				!typing &&
+				(!typing ||
+					(target instanceof HTMLInputElement && target.type === 'radio')) &&
 				!event.metaKey &&
 				!event.ctrlKey &&
 				!event.altKey
@@ -488,12 +491,17 @@ export function OverlayProvider({
 		};
 	}, [close, mac, open, runNewThread]);
 
-	const changeTheme = async (theme: ThemeChoice): Promise<boolean> => {
+	const changeTheme = async (
+		theme: ThemeChoice,
+		source: 'palette' | 'settings',
+	): Promise<boolean> => {
+		const attempt = ++themeAttempt.current;
 		setThemeError('');
 		const resolved = (await latestHooks.current.onSelectTheme?.(theme)) ?? null;
+		if (attempt !== themeAttempt.current) return resolved !== null;
 		if (!resolved) {
-			setThemeError('theme could not be saved. try again.');
-			notifications.current?.push('theme could not be saved. try again.');
+			if (source === 'palette' && !showsSettings(rules.current()))
+				setThemeError('theme could not be saved. try again.');
 			return false;
 		}
 		notifications.current?.push(
@@ -503,15 +511,12 @@ export function OverlayProvider({
 		);
 		return true;
 	};
-	selectThemeRef.current = changeTheme;
+	selectThemeRef.current = theme => changeTheme(theme, 'settings');
 	const paletteEffectiveTheme =
 		paletteThemeOverride && paletteThemeOverride.forTheme === effectiveTheme
 			? paletteThemeOverride.domTheme
 			: effectiveTheme;
 	const nextTheme = nextToggleTheme(paletteEffectiveTheme);
-	toggleTheme.current = () => {
-		void changeTheme(nextToggleTheme(effectiveTheme));
-	};
 	const commands: PaletteAction[] = [
 		...actions,
 		{
@@ -520,16 +525,16 @@ export function OverlayProvider({
 				themeChoice === 'system'
 					? `switch to ${nextTheme} theme (currently ${describeTheme(themeChoice, paletteEffectiveTheme)})`
 					: `switch to ${nextTheme} theme`,
-			glyph: '◐',
+			icon: 'sun',
 			keywords: 'appearance colour',
 			run: () => {
-				void changeTheme(nextTheme);
+				void changeTheme(nextTheme, 'palette');
 			},
 		},
 		{
 			id: 'shortcuts',
 			label: 'keyboard shortcuts',
-			glyph: '?',
+			icon: 'keyboard',
 			shortcut: '?',
 			opensDialog: true,
 			run: () => open('shortcuts'),
@@ -560,9 +565,30 @@ export function OverlayProvider({
 		if (!action.opensDialog) closeIf('palette');
 	};
 
+	const visibleToast =
+		toast?.attachmentScope === undefined ||
+		toast.attachmentScope === attachmentScope
+			? toast
+			: null;
+
 	return (
 		<OverlayContext value={context}>
-			{children}
+			<WorkspaceNotificationContext
+				value={
+					<Notifications
+						active={!opened}
+						quiet={
+							composerVisible && visibleToast?.attachmentScope !== undefined
+						}
+						toast={visibleToast}
+						undoToasts={undoToasts}
+						onUndo={runUndo}
+						error={themeError}
+					/>
+				}
+			>
+				{children}
+			</WorkspaceNotificationContext>
 			<dialog
 				ref={dialog}
 				className="overlay-dialog"
@@ -600,13 +626,9 @@ export function OverlayProvider({
 				}}
 			>
 				{current === 'palette' && (
-					<DialogShell
-						title="command palette"
-						closeLabel="close command palette"
-						onClose={close}
-						className="dialog-shell--palette"
-					>
+					<div className="dialog-shell dialog-shell--palette">
 						<div className="palette-search">
+							<Icon name="search" />
 							<input
 								data-autofocus
 								role="combobox"
@@ -620,7 +642,7 @@ export function OverlayProvider({
 										: undefined
 								}
 								value={query}
-								placeholder="find a thread or action…"
+								placeholder="Search threads and actions…"
 								onChange={event => {
 									setQuery(event.target.value);
 									setSelectedId(null);
@@ -647,6 +669,14 @@ export function OverlayProvider({
 									}
 								}}
 							/>
+							<button
+								type="button"
+								className="dialog-close"
+								aria-label="close command palette"
+								onClick={close}
+							>
+								<Icon name="close" />
+							</button>
 						</div>
 						{filtered.length ? (
 							<div
@@ -695,7 +725,7 @@ export function OverlayProvider({
 														if (event.key === 'Enter') execute(result);
 													}}
 												>
-													<span aria-hidden="true">{result.glyph}</span>
+													<Icon name={result.icon} />
 													<span className="palette-label">
 														{result.label}
 														{result.kind === 'thread' && result.current && (
@@ -720,13 +750,15 @@ export function OverlayProvider({
 							</div>
 						) : (
 							<p className="palette-empty" role="status">
-								no threads or actions found. try a different search.
+								No matches
 							</p>
 						)}
-						<p className="overlay-hint">
-							{keyHint('↑↓ move · ↵ choose · esc close')}
-						</p>
-					</DialogShell>
+						{filtered.length > 0 && (
+							<p className="overlay-hint">
+								{keyHint('↑↓ move · ↵ choose · esc close')}
+							</p>
+						)}
+					</div>
 				)}
 				{current === 'shortcuts' && (
 					<DialogShell
@@ -745,20 +777,13 @@ export function OverlayProvider({
 				<div data-stream-announcement-host="modal" />
 				<Notifications
 					active={opened}
-					toast={toast}
+					toast={visibleToast}
 					undoToasts={undoToasts}
 					onUndo={runUndo}
 					error={themeError}
 					pendingApprovalCount={pendingApprovalCount}
 				/>
 			</dialog>
-			<Notifications
-				active={!opened}
-				toast={toast}
-				undoToasts={undoToasts}
-				onUndo={runUndo}
-				error={themeError}
-			/>
 		</OverlayContext>
 	);
 }

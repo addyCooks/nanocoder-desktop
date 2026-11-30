@@ -240,7 +240,8 @@ const drivers: CaptureState[] = [
 			const card = capture.page.getByRole('region', {
 				name: 'permission request',
 			});
-			await expect(card.getByRole('button')).toHaveCount(3);
+			await expect(card.getByRole('radio')).toHaveCount(3);
+			await expect(card.getByRole('button', {name: 'Confirm'})).toBeDisabled();
 			await expect(capture.page.getByRole('alertdialog')).toBeFocused();
 		},
 	},
@@ -269,7 +270,7 @@ const drivers: CaptureState[] = [
 				.first();
 			await expect(recovery).toContainText('exit code 3');
 			await expect(recovery).toContainText(
-				'Nanocoder stopped before it was ready (exit code 3)',
+				'Nanocoder could not start (exit code 3)',
 				{timeout: 15_000},
 			);
 			await expect(recovery.getByRole('button')).toHaveText([
@@ -373,7 +374,7 @@ const drivers: CaptureState[] = [
 		// The modal question makes the transcript inert, so it cannot be wheel-scrolled.
 		async beforeShot(capture) {
 			await capture.page
-				.getByRole('list', {name: 'conversation'})
+				.locator('ol[aria-label="conversation"]')
 				.evaluate(element => {
 					let node: Element | null = element;
 					while (node && node.scrollHeight <= node.clientHeight + 1)
@@ -391,31 +392,19 @@ const drivers: CaptureState[] = [
 		stem: 'new',
 		manifestId: 'new',
 		fixture: READY_FIXTURE,
-		how: 'reach conversation-ready, click "new thread" in the sidebar; the new thread dialog stays open with its draft field, "cancel" and "keep as new thread draft" (the session is created on the first send)',
+		how: 'reach conversation-ready, click "new thread" in the sidebar; the new thread is selected with an empty, focused composer (the session is created on the first send)',
 		fixtureEdits: READY_EDITS,
 		async reach(capture) {
 			await readyConversation(capture);
 			await capture.page
-				.getByRole('region', {name: 'project threads'})
 				.getByRole('button', {name: 'new thread', exact: true})
 				.click();
-			const dialog = capture.page.getByRole('dialog', {
-				name: 'new thread',
-				exact: true,
-			});
-			await expect(dialog).toBeVisible();
 			await expect(
-				dialog.getByRole('heading', {name: 'new thread in tide', exact: true}),
-			).toBeVisible();
-			await expect(
-				dialog.getByRole('button', {
-					name: 'keep as new thread draft',
-					exact: true,
-				}),
-			).toBeVisible();
+				selectedRow(capture.page).locator('.thread-title'),
+			).toHaveText('new thread');
+			await expect(input(capture.page)).toBeFocused();
+			await expect(input(capture.page)).toHaveValue('');
 		},
-		// Keep the transcript where it is under the dialog.
-		async beforeShot() {},
 	},
 	{
 		stem: 'mode-control',

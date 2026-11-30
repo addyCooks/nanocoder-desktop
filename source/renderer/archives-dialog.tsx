@@ -2,11 +2,11 @@ import * as React from 'react';
 import {Button} from '@/renderer/ui';
 import type {ThreadInfo} from '@/shared/ipc';
 
-export interface ArchivesDialogProps {
+interface ArchivesProps {
 	threads: readonly ThreadInfo[];
-	projectName: string | undefined;
 	now: Date;
 	pending: boolean;
+	onBack(): void;
 	onUnarchive(threadId: string): void;
 }
 
@@ -21,14 +21,18 @@ export function archivedAge(lastActivityAt: string, now: Date): string {
 	return weeks === 1 ? '1 week ago' : `${weeks} weeks ago`;
 }
 
-export function ArchivesDialogBody({
+export function ArchivedThreads({
 	threads,
-	projectName,
 	now,
 	pending,
 	onUnarchive,
-}: ArchivesDialogProps): React.ReactElement {
+	onBack,
+}: ArchivesProps): React.ReactElement {
 	const root = React.useRef<HTMLDivElement>(null);
+	const back = React.useRef<HTMLButtonElement>(null);
+	React.useLayoutEffect(() => {
+		back.current?.focus();
+	}, []);
 	const rows = threads.length;
 	// Disabling the clicked button drops focus, so move it to a neighbouring row.
 	const focusIndex = React.useRef<number | null>(null);
@@ -37,10 +41,7 @@ export function ArchivesDialogBody({
 		const index = focusIndex.current;
 		focusIndex.current = null;
 		if (rows === 0) {
-			root.current
-				?.closest('dialog')
-				?.querySelector<HTMLButtonElement>('.dialog-close')
-				?.focus();
+			back.current?.focus();
 			return;
 		}
 		root.current
@@ -48,47 +49,48 @@ export function ArchivesDialogBody({
 			[Math.min(index, rows - 1)]?.focus();
 	}, [pending, rows]);
 	return (
-		<div ref={root}>
-			<p>
-				desktop metadata only. restoring a row does not select, resume or send
-				to Nanocoder.
-			</p>
-			{rows === 0 ? (
-				<p>no archived threads</p>
-			) : (
-				<ol className="archives-dialog-list" aria-label="archived threads">
-					{threads.map((thread, index) => (
-						<li key={thread.id} className="archives-dialog-row">
-							<span className="archives-dialog-text">
-								<span className="archives-dialog-title">{thread.title}</span>
-								<span className="archives-dialog-meta">
-									{[projectName, archivedAge(thread.lastActivityAt, now)]
-										.filter(Boolean)
-										.join(' · ')}
+		<section
+			className="archive-page"
+			aria-label="archived threads"
+			onKeyDown={event => {
+				if (event.key === 'Escape') onBack();
+			}}
+		>
+			<Button ref={back} onClick={onBack}>
+				Back to conversation
+			</Button>
+			<div ref={root}>
+				<p>
+					Unarchive a thread to return it to the project list. Open it
+					separately to resume in Nanocoder.
+				</p>
+				{rows === 0 ? (
+					<p>no archived threads</p>
+				) : (
+					<ol className="archives-dialog-list" aria-label="archived threads">
+						{threads.map((thread, index) => (
+							<li key={thread.id} className="archives-dialog-row">
+								<span className="archives-dialog-text">
+									<span className="archives-dialog-title">{thread.title}</span>
+									<span className="archives-dialog-meta">
+										{archivedAge(thread.lastActivityAt, now)}
+									</span>
 								</span>
-							</span>
-							<Button
-								aria-label={`unarchive ${thread.title}`}
-								disabled={pending}
-								onClick={() => {
-									focusIndex.current = index;
-									onUnarchive(thread.id);
-								}}
-							>
-								unarchive
-							</Button>
-						</li>
-					))}
-				</ol>
-			)}
-		</div>
+								<Button
+									aria-label={`unarchive ${thread.title}`}
+									disabled={pending}
+									onClick={() => {
+										focusIndex.current = index;
+										onUnarchive(thread.id);
+									}}
+								>
+									unarchive
+								</Button>
+							</li>
+						))}
+					</ol>
+				)}
+			</div>
+		</section>
 	);
-}
-
-export function ArchivesDialogFooter({
-	onClose,
-}: {
-	onClose(): void;
-}): React.ReactElement {
-	return <Button onClick={onClose}>close</Button>;
 }

@@ -34,7 +34,11 @@ const filesSchemas: {[K in keyof FilesRequests]: z.ZodType<FilesRequests[K]>} =
 const reviewSchemas: {
 	[K in keyof ReviewRequests]: z.ZodType<ReviewRequests[K]>;
 } = {
-	status: z.strictObject(project),
+	status: z.strictObject({
+		...project,
+		includeLineCounts: z.boolean().optional(),
+		refresh: z.boolean().optional(),
+	}),
 	diff: z.strictObject({...project, path: path.min(1), staged: z.boolean()}),
 	agentDiff: z.strictObject({...project, path: path.min(1)}),
 };

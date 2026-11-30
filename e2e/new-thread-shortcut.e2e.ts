@@ -14,7 +14,7 @@ import {qaEnvironment} from './qa/environment';
 
 const newThreadKey = process.platform === 'darwin' ? 'Meta+n' : 'Control+n';
 
-test('the new thread shortcut refuses without a project and opens the draft dialog with one', async () => {
+test('the new thread shortcut refuses without a project and focuses the inline draft with one', async () => {
 	const root = path.resolve(import.meta.dirname, '..');
 	const work = realpathSync.native(
 		mkdtempSync(path.join(tmpdir(), 'nd-new-thread-shortcut-')),
@@ -81,20 +81,21 @@ test('the new thread shortcut refuses without a project and opens the draft dial
 		const selectedRow = (id: string) =>
 			page.locator(`.thread-row[data-thread-id="${id}"]`);
 		const message = page.getByRole('textbox', {name: 'message', exact: true});
-		const newThreadButton = page
-			.getByRole('region', {name: 'project threads'})
-			.getByRole('button', {name: 'new thread', exact: true});
+		const newThreadButton = page.getByRole('button', {
+			name: 'new thread',
+			exact: true,
+		});
 		const draft = 'draft for the second new thread';
 
 		await expect.poll(rowIds).toHaveLength(1);
 		await expect(newThreadButton).toBeEnabled();
 		const beforeFirst = await rowIds();
 		await page.keyboard.press(newThreadKey);
-		await expect(dialog).toBeVisible();
-		await dialog
-			.getByRole('button', {name: 'keep as new thread draft', exact: true})
-			.click();
-		await expect(dialog).toBeHidden();
+		await expect(message).toBeFocused();
+		await expect(dialog).toHaveCount(0);
+		expect(await rowIds()).toEqual(beforeFirst);
+		await message.fill('original draft');
+		await page.keyboard.press(newThreadKey);
 		const first = await addedRow(beforeFirst);
 		await expect(selectedRow(first)).toHaveAttribute('data-selected', 'true');
 		await expect(
@@ -102,22 +103,18 @@ test('the new thread shortcut refuses without a project and opens the draft dial
 		).toHaveText('new thread');
 
 		await expect(newThreadButton).toBeEnabled();
+		await message.fill('first draft');
 		const beforeSecond = await rowIds();
 		await page.keyboard.press(newThreadKey);
-		await expect(dialog).toBeVisible();
-		await dialog.getByRole('textbox').fill(draft);
-		await dialog
-			.getByRole('button', {name: 'keep as new thread draft', exact: true})
-			.click();
-		await expect(dialog).toBeHidden();
 		const second = await addedRow(beforeSecond);
 		await expect(selectedRow(second)).toHaveAttribute('data-selected', 'true');
-		await expect(message).toHaveValue(draft);
+		await expect(message).toBeFocused();
+		await message.fill(draft);
 		await page
 			.locator(`.thread-row[data-thread-id="${first}"] .thread-open`)
 			.click();
 		await expect(selectedRow(first)).toHaveAttribute('data-selected', 'true');
-		await expect(message).toHaveValue('');
+		await expect(message).toHaveValue('first draft');
 		await page
 			.locator(`.thread-row[data-thread-id="${second}"] .thread-open`)
 			.click();

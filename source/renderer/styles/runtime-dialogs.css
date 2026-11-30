@@ -109,3 +109,15 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+.archive-page {
+	display: grid;
+	gap: var(--spacing-md);
+	padding-block: 24px;
+}
+.archive-page > .ui-button {
+	justify-self: start;
+}
+.archive-page h2 {
+	font-size: 20px;
+}

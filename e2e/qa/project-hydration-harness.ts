@@ -79,6 +79,14 @@ export const projectHydrationHarness = {
 					selected: controls.projects.find(
 						project => project.id === controls.activeProjectId,
 					),
+					expanded: true,
+					pending: controls.pending,
+					importReady: false,
+					shortcut: '⌘N',
+					onToggle() {},
+					onNew() {},
+					onFiles() {},
+					onImport() {},
 					onOpen: () => setOpen(true),
 				}),
 				open

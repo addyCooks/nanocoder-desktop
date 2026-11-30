@@ -157,19 +157,20 @@ export class ReviewController {
 		return this.state;
 	}
 
-	setOpen(open: boolean): void {
-		if (open === this.open) return;
+	select(projectId: string | null, open = this.open): void {
+		const opening = open && !this.open;
 		this.open = open;
-		if (!open) return;
-		if (!this.state.selected) this.selectOnRead = true;
-		void this.refresh();
-	}
-
-	select(projectId: string | null): void {
-		if (projectId === this.state.projectId) return;
+		if (projectId === this.state.projectId) {
+			if (opening && projectId) {
+				this.selectOnRead = !this.state.selected;
+				void this.refresh();
+			}
+			return;
+		}
 		++this.epoch;
 		this.running = false;
 		this.dirty = false;
+		this.selectOnRead = false;
 		this.update(emptyReviewState(projectId));
 		if (projectId) void this.refresh();
 	}
@@ -220,7 +221,9 @@ export class ReviewController {
 			status: this.state.value ? 'ready' : 'loading',
 			error: null,
 		});
-		const result = await this.bridge.status({projectId}).catch(() => null);
+		const result = await this.bridge
+			.status({projectId, includeLineCounts: this.open})
+			.catch(() => null);
 		if (this.disposed || epoch !== this.epoch) return;
 		this.running = false;
 		if (token === this.statusToken) {

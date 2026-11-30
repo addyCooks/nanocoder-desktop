@@ -59,7 +59,7 @@ export function ThreadRecoveryNotice({
 	const when = recencyLabel(thread.lastActivityAt, new Date());
 	return (
 		<section className="thread-view-only" aria-label="view-only thread">
-			<p className="workspace-eyebrow">thread metadata / history unavailable</p>
+			{projectName && <p className="thread-recovery-project">{projectName}</p>}
 			<h2 className="thread-view-only-title">{thread.title}</h2>
 			<div className="thread-view-only-notice">
 				<p className="thread-view-only-status">
@@ -67,17 +67,11 @@ export function ThreadRecoveryNotice({
 				</p>
 				<p>{thread.viewOnlyReason ?? REPLAY_MISSING_REASON}</p>
 				<p>
-					there is no saved conversation to display. the desktop has the
-					thread’s metadata only.
+					The desktop keeps thread metadata. Any messages still visible are held
+					in memory in this window only.
 				</p>
 			</div>
 			<dl className="thread-recovery-metadata">
-				{projectName && (
-					<div>
-						<dt>project</dt>
-						<dd>{projectName}</dd>
-					</div>
-				)}
 				<div>
 					<dt>last activity</dt>
 					<dd>
@@ -85,10 +79,6 @@ export function ThreadRecoveryNotice({
 							{when ?? 'unavailable'}
 						</time>
 					</dd>
-				</div>
-				<div>
-					<dt>history</dt>
-					<dd>not found by Nanocoder</dd>
 				</div>
 			</dl>
 			{pending && (
@@ -114,16 +104,5 @@ export function ThreadRecoveryNotice({
 				separate, confirmed action.
 			</p>
 		</section>
-	);
-}
-
-export function ViewOnlyFooter(): React.ReactElement {
-	return (
-		<p className="view-only-footer">
-			<span aria-hidden="true">● </span>composer hidden. saved history is
-			unavailable from Nanocoder. any messages still shown are held in memory in
-			this window only. removing desktop metadata does not delete Nanocoder
-			history.
-		</p>
 	);
 }

@@ -312,22 +312,24 @@ test('the clipped status never creates document overflow or steals shell width i
 				document.documentElement.dataset.theme = theme;
 			}, theme);
 			for (const width of [1240, 1020, 840, 841, 839]) {
+				const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
 				await page.setViewportSize({width, height: 900});
-				const geometry = await page.evaluate(() => ({
-					html: [
-						document.documentElement.scrollWidth,
-						document.documentElement.scrollHeight,
-						document.documentElement.clientWidth,
-					],
-					body: [document.body.scrollWidth, document.body.scrollHeight],
-					stream: document
-						.querySelector('.shell-stream')
-						?.getBoundingClientRect().width,
-				}));
-				expect(geometry).toEqual({
+				const geometry = () =>
+					page.evaluate(() => ({
+						html: [
+							document.documentElement.scrollWidth,
+							document.documentElement.scrollHeight,
+							document.documentElement.clientWidth,
+						],
+						body: [document.body.scrollWidth, document.body.scrollHeight],
+						stream: document
+							.querySelector('.shell-stream')
+							?.getBoundingClientRect().width,
+					}));
+				await expect.poll(geometry).toEqual({
 					html: [width, 900, width],
 					body: [width, 900],
-					stream: width - (width <= 840 ? 212 : width <= 1050 ? 232 : 260),
+					stream: width - railWidth - 10, // Two 5px shell gutters.
 				});
 			}
 		}
@@ -394,7 +396,7 @@ test('approval with palette open uses its existing count, without duplicate wait
 	await page.keyboard.press('Escape');
 	const approval = page.getByRole('alertdialog');
 	await expect(approval).toBeFocused();
-	await approval.getByRole('button', {name: 'Allow', exact: true}).click();
+	await approval.getByRole('radio', {name: 'Allow', exact: true}).press('1');
 	await expect(announcement()).toContainText('turn completed');
 	await expect(announcement()).toContainText('response finished: Tool ran.');
 });

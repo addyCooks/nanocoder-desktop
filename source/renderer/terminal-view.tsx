@@ -207,7 +207,7 @@ export function TerminalView(props: {
 			});
 			theme.observe(document.documentElement, {
 				attributes: true,
-				attributeFilter: ['data-theme'],
+				attributeFilter: ['data-theme', 'data-code-font'],
 			});
 			sync.current();
 			if (focusPending.current?.canReturn()) terminal.focus();

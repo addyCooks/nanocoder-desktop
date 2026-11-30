@@ -34,6 +34,7 @@ const render = (
 			onData() {},
 			onResize() {},
 			onClose() {},
+			onOpenUrl() {},
 		}),
 	);
 
@@ -41,17 +42,17 @@ test('terminal panel offers explicit lifecycle controls and documented screen-re
 	const html = render();
 	for (const label of [
 		'start terminal',
-		'clear',
+		'Clear output',
 		'stop',
-		'screen-reader mode',
-		'ctrl+shift+tab',
+		'Screen-reader mode',
+		'Ctrl+Shift+Tab',
 		'close terminal panel',
 		'your terminal',
 	])
 		t.true(html.includes(label));
 	t.true(html.includes('aria-pressed="false"'));
-	t.false(html.includes('open preview'));
-	t.true(render({...snapshot, status: 'running'}).includes('restart'));
+	t.false(html.includes('>Preview<'));
+	t.true(render({...snapshot, status: 'running'}).includes('Restart terminal'));
 	t.true(
 		render(snapshot, 'trust before starting').includes('trust before starting'),
 	);

@@ -17,6 +17,13 @@
 	background: color-mix(in srgb, var(--colors-surface) 80%, transparent);
 }
 
+[data-theme="light"]
+	.overlay-dialog:not(
+		:has(.dialog-shell--settings, .dialog-shell--thread-menu)
+	)::backdrop {
+	background: color-mix(in srgb, var(--colors-on-surface) 29%, transparent);
+}
+
 .dialog-shell {
 	display: flex;
 	flex-direction: column;
@@ -79,10 +86,6 @@
 	margin-top: 14px;
 }
 
-.dialog-body > .dialog-target:first-child {
-	margin-top: 14px;
-}
-
 .dialog-note,
 .dialog-reason {
 	margin: 0;
@@ -93,39 +96,6 @@
 
 .dialog-reason {
 	color: var(--colors-on-surface-muted);
-}
-
-.dialog-target {
-	margin: 0;
-	padding: 14px;
-	border-radius: var(--rounded-md);
-	background: var(--colors-surface);
-	color: var(--colors-on-surface);
-	font-size: var(--typography-body-sm-font-size);
-	line-height: 1.6;
-	overflow-wrap: anywhere;
-}
-
-.dialog-card {
-	box-sizing: border-box;
-	padding: 20px 14px;
-	border-radius: var(--rounded-md);
-	background: var(--colors-surface);
-	color: var(--colors-on-surface);
-	font-size: var(--typography-body-sm-font-size);
-	line-height: 1.6;
-}
-
-.dialog-card p {
-	margin: 0;
-}
-
-.dialog-card p + p {
-	margin-top: 8px;
-}
-
-.dialog-card .dialog-note {
-	line-height: 1.8;
 }
 
 .dialog-form {
@@ -183,41 +153,62 @@
 	background: var(--colors-surface-elevated);
 }
 
-/* Approved shell heights at 1240px; the body takes the spare height so the footer stays at the foot. */
-.dialog-shell--rename {
-	min-height: 253px;
+.dialog-shell--confirm .dialog-note {
+	overflow-wrap: anywhere;
 }
 
-.dialog-shell--other-thread {
-	min-height: 325px;
+.dialog-shell--confirm .dialog-note strong {
+	color: var(--colors-on-surface);
 }
 
-.dialog-shell--confirm {
-	min-height: 305px;
+:is(.dialog-shell--confirm, .dialog-shell--rename, .dialog-shell--other-thread)
+	.dialog-body {
+	padding-bottom: 4px;
 }
 
-.dialog-shell--new {
-	min-height: 365px;
+.dialog-shell--other-thread .dialog-head {
+	height: auto;
+	min-height: 60px;
+}
+
+.dialog-shell--other-thread h2 {
+	overflow-wrap: anywhere;
+}
+
+.shell-menu-button {
+	anchor-name: --thread-actions;
+}
+
+.overlay-dialog:has(.dialog-shell--thread-menu) {
+	position-anchor: --thread-actions;
+	position-area: bottom span-right;
+	justify-self: start;
+	position-try-fallbacks: flip-inline, flip-block;
+	inset: auto;
+	width: min(270px, calc(100vw - 16px));
+	max-width: none;
+	margin: 4px 0;
+}
+
+.overlay-dialog:has(.dialog-shell--thread-menu)::backdrop {
+	background: transparent;
 }
 
 .dialog-shell--thread-menu {
-	min-height: 275px;
-}
-
-.thread-menu-items {
-	display: grid;
-	gap: 0;
-}
-
-.thread-menu-items .thread-menu-item {
-	justify-content: flex-start;
-	box-sizing: border-box;
-	width: 100%;
-	min-height: 0;
-	margin: 0;
-	padding: 7px 14px;
-	border: 1px solid transparent;
+	max-height: calc(100dvh - 64px);
+	padding: 4px;
+	overflow-y: auto;
 	border-radius: var(--rounded-md);
+	background: var(--colors-surface-elevated);
+}
+
+.thread-menu-item.ui-button {
+	justify-content: flex-start;
+	width: 100%;
+	min-height: 32px;
+	padding: 6px 8px;
+	border: 1px solid transparent;
+	border-radius: 4px;
 	background: transparent;
 	color: var(--colors-on-surface);
 	font-size: var(--typography-body-sm-font-size);
@@ -225,20 +216,44 @@
 	text-align: left;
 }
 
-.thread-menu-items .thread-menu-item:hover:not(:disabled) {
+.thread-menu-item.ui-button:hover:not(:disabled),
+.thread-menu-item.ui-button:focus-visible {
 	border-color: transparent;
 	background: var(--components-palette-row-selected-background-color);
 }
 
-.thread-menu-items .thread-menu-item:disabled {
+.thread-menu-row:last-of-type {
+	border-top: 1px solid var(--colors-stroke-soft);
+}
+
+.thread-menu-item--danger.ui-button {
+	color: var(--colors-error);
+}
+
+.thread-menu-item.ui-button:disabled {
 	border-color: transparent;
 	color: var(--colors-on-surface-muted);
 }
 
-.thread-menu-items .thread-menu-item--danger,
-.thread-menu-items .thread-menu-item--danger:disabled {
-	border-color: var(--colors-error);
-	color: var(--colors-error);
+.thread-menu-reason,
+.thread-menu-status p {
+	margin: 0;
+	color: var(--colors-on-surface-muted);
+	font-size: var(--typography-body-sm-font-size);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.thread-menu-reason {
+	padding: 0 8px 6px 32px;
+}
+
+.thread-menu-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border-top: 1px solid var(--colors-stroke-soft);
 }
 
 .palette-search input {
@@ -261,18 +276,48 @@
 	opacity: 1;
 }
 
-.dialog-shell--palette {
-	max-height: 517px;
+.overlay-dialog:has(.dialog-shell--palette) {
+	width: min(512px, calc(100vw - 32px));
+	margin: clamp(12px, 9.76vh, 80px) auto auto;
 }
 
-.dialog-shell--palette .dialog-body {
+.dialog-shell--palette,
+.dialog-shell--thread-menu {
+	box-shadow: 0 2px 10px rgb(0 0 0 / 14%);
+}
+
+.dialog-shell--palette {
+	padding: 10px 12px 12px;
+	border-radius: 12px;
+	max-height: min(517px, calc(100dvh - clamp(12px, 9.76vh, 80px) - 16px));
+}
+
+.dialog-shell--palette .palette-option {
+	padding: 6px 10px;
+}
+
+.dialog-shell--palette .palette-search {
+	position: relative;
 	display: flex;
-	flex: 1 1 auto;
-	flex-direction: column;
-	min-height: 0;
+	align-items: center;
+	gap: var(--spacing-sm);
+}
+
+.dialog-shell--palette .palette-search > svg {
+	position: absolute;
+	left: 12px;
+	color: var(--colors-on-surface-muted);
+	pointer-events: none;
+}
+
+.dialog-shell--palette .palette-search input {
+	padding-inline-start: 36px;
 }
 
 .dialog-shell--palette .palette-results {
+	margin-top: 6px;
+	border-top: 1px solid var(--colors-stroke-soft);
+	padding-top: 4px;
 	flex: 1 1 auto;
 	min-height: 0;
 	max-height: none;
@@ -317,7 +362,7 @@
 
 .palette-option {
 	display: grid;
-	grid-template-columns: 14px minmax(0, 1fr) auto;
+	grid-template-columns: 16px minmax(0, 1fr) auto;
 	align-items: center;
 	gap: 6px;
 	padding: 11px 14px;
@@ -443,16 +488,36 @@
 .toast-region {
 	position: fixed;
 	z-index: 10;
-	right: auto;
-	bottom: 22px;
-	left: calc(
-		var(--spacing-rail-width) +
-		(100vw - var(--spacing-rail-width)) /
-		2
-	);
-	max-width: calc(100vw - var(--spacing-rail-width) - 48px);
-	transform: translateX(-50%);
+	right: 16px;
+	bottom: 16px;
+	width: max-content;
+	max-width: min(440px, calc(100vw - 32px));
+	overflow-wrap: anywhere;
 	pointer-events: none;
+}
+
+.shell-main-area > .toast-region {
+	position: relative;
+	inset: auto;
+	align-self: flex-start;
+	flex: none;
+	width: fit-content;
+	max-width: min(480px, calc(100% - 24px));
+	max-height: 24dvh;
+	margin-inline: 12px;
+	overflow-y: auto;
+	pointer-events: auto;
+}
+
+.shell-main-area > .toast-region .overlay-undo-list {
+	justify-items: start;
+	gap: 4px;
+	margin: 0;
+}
+
+.shell-main-area > .toast-region :is(.overlay-toast, .overlay-undo-toast) {
+	margin-block: 2px;
+	padding: 4px 8px;
 }
 
 .overlay-toast {
@@ -503,6 +568,7 @@
 }
 
 .overlay-undo-toast .overlay-error {
+	grid-row: 2;
 	grid-column: 1 / -1;
 	padding: 0;
 	border: 0;
@@ -532,16 +598,60 @@
 	line-height: 1.8;
 }
 
-@media (max-width: 1050px) {
-	.toast-region {
-		left: calc(204px + (100vw - 204px) / 2);
-		max-width: calc(100vw - 252px);
-	}
+.dialog-shell--usage {
+	max-height: calc(100dvh - 48px);
 }
 
-@media (max-width: 840px) {
-	.toast-region {
-		left: calc(188px + (100vw - 188px) / 2);
-		max-width: calc(100vw - 236px);
+.dialog-shell--usage .dialog-body {
+	flex-shrink: 1;
+	min-height: 0;
+	overflow-y: auto;
+}
+
+.usage-metrics {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr) auto;
+	column-gap: var(--spacing-xl);
+	margin: 0;
+	font-variant-numeric: tabular-nums;
+}
+
+.usage-metrics > div,
+.usage-metrics dd:has(meter) {
+	display: grid;
+	grid-template-columns: subgrid;
+	align-items: center;
+}
+
+.usage-metrics > div {
+	grid-column: 1 / -1;
+	padding-block: 6px;
+	border-bottom: 1px solid var(--colors-stroke-soft);
+}
+
+.usage-metrics dd {
+	grid-column: 2 / -1;
+	margin: 0;
+	text-align: end;
+}
+
+.usage-metrics meter {
+	width: 100%;
+	height: 12px;
+	appearance: none;
+}
+
+.usage-metrics meter::-webkit-meter-bar {
+	border: 0;
+	background: var(--colors-stroke-soft);
+}
+
+.usage-metrics meter::-webkit-meter-optimum-value {
+	background: var(--colors-primary);
+}
+
+@media (forced-colors: active) {
+	.usage-metrics meter {
+		appearance: auto;
 	}
 }

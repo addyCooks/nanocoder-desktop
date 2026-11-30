@@ -617,7 +617,7 @@ export function registerIpcHandlers(
 						store: services.store,
 						chooseRoot: chooseProjectRoot,
 						supervisor: {
-							probeProject: project => ownedSupervisor.probeProject(project),
+							probeProject: (...args) => ownedSupervisor.probeProject(...args),
 							stop: stopProject,
 						},
 						signal: () => rendererAttachment.signal,

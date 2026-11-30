@@ -35,10 +35,9 @@ test('approval markup preserves every offered label and kind with scoped key hin
 		}),
 	);
 	t.is(calls, 0);
-	t.is((markup.match(/<button /g) ?? []).length, 4);
-	t.is((markup.match(/ui-button--allow/g) ?? []).length, 1);
-	t.is((markup.match(/ui-button--default/g) ?? []).length, 1);
-	t.is((markup.match(/ui-button--reject/g) ?? []).length, 2);
+	t.is((markup.match(/type="radio"/g) ?? []).length, 4);
+	t.false(markup.includes('checked=""'));
+	t.regex(markup, /<button[^>]*disabled=""[^>]*>Confirm/);
 	for (const option of request.options) t.true(markup.includes(option.name));
 	for (const key of ['1', '2', '3', '4'])
 		t.true(markup.includes(`aria-keyshortcuts="${key}"`));
@@ -60,7 +59,7 @@ test('approval markup preserves every offered label and kind with scoped key hin
 	);
 	t.false(/[✓✕]/.test(markup));
 	t.false(markup.includes('<dialog'));
-	t.false(/<(?:input|textarea)\b/.test(markup));
+	t.false(markup.includes('<textarea'));
 });
 
 test('D-12 policy note appears only when an allow-always option is offered', t => {
@@ -80,8 +79,7 @@ test('D-12 policy note appears only when an allow-always option is offered', t =
 		}),
 	);
 	t.false(markup.includes('changes Nanocoder'));
-	t.false(markup.includes('ui-button--default'));
-	t.is((markup.match(/<button /g) ?? []).length, 3);
+	t.is((markup.match(/type="radio"/g) ?? []).length, 3);
 });
 
 const question: PermissionRequestInfo = {
@@ -149,10 +147,9 @@ test('a collapsed question stays pending in the shelf and is never answered by c
 		}),
 	);
 	t.false(markup.includes('<dialog'));
-	t.is((markup.match(/role="alertdialog"/g) ?? []).length, 2);
-	t.true(markup.includes('Nanocoder needs a choice'));
-	t.true(markup.includes('ask_user · normal mode'));
-	t.is((markup.match(/ui-button--default/g) ?? []).length, 3);
+	t.is((markup.match(/role="alertdialog"/g) ?? []).length, 1);
+	t.true(markup.includes('1 more request'));
+	t.true(markup.includes(question.title));
 });
 
 test('digit shortcuts select only offered options and never modified, repeated or Escape keys', t => {
@@ -267,13 +264,10 @@ test('A11Y-03 queued approval landmarks have unique payload-free positions', t =
 	const names = [
 		...markup.matchAll(/aria-label="(permission request[^"]*)"/g),
 	].map(match => match[1]);
-	t.deepEqual(names, [
-		'permission request 1 of 2',
-		'permission request 2 of 2',
-	]);
+	t.deepEqual(names, ['permission request 1 of 2']);
 	t.false(names.join().includes('private-'));
 	t.false(names.join().includes(request.title));
-	t.is((markup.match(/role="alertdialog"/g) ?? []).length, 2);
+	t.is((markup.match(/role="alertdialog"/g) ?? []).length, 1);
 });
 
 test('SUB-03 child approval names its source without inventing a parent or execution success', t => {
@@ -335,8 +329,7 @@ test('a question-shaped request without the main-process flag keeps the approval
 		t.true(
 			markup.includes('<code>which rows should the export include?</code>'),
 		);
-		t.is((markup.match(/ui-button--allow/g) ?? []).length, 1);
-		t.is((markup.match(/ui-button--reject/g) ?? []).length, 1);
+		t.is((markup.match(/type="radio"/g) ?? []).length, 2);
 	}
 });
 

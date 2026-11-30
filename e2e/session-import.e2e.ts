@@ -105,7 +105,14 @@ for (const theme of ['dark', 'light'] as const) {
 			const input = page.getByRole('textbox', {name: 'message', exact: true});
 			await input.fill('retained unqueued import draft');
 			const before = await snapshot();
-			await openImportsFromPalette(page);
+			const menuTrigger = page.getByRole('button', {name: 'Project actions'});
+			await menuTrigger.press('ArrowUp');
+			await page.keyboard.press('ArrowUp');
+			const importAction = page.getByRole('menuitem', {
+				name: 'Import saved sessions…',
+			});
+			await expect(importAction).toBeFocused();
+			await importAction.press('Enter');
 			const imports = page.getByRole('region', {
 				name: 'import saved sessions',
 				exact: true,
@@ -176,6 +183,7 @@ for (const theme of ['dark', 'light'] as const) {
 			await page
 				.getByRole('button', {name: 'back to selected thread', exact: true})
 				.click();
+			await expect(menuTrigger).toBeFocused();
 			await expect(input).toHaveValue('retained unqueued import draft');
 			if (!imported) throw new Error('Missing imported thread');
 			await test.step(

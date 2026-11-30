@@ -35,6 +35,8 @@ const defaultSettings: DesktopSettings = {
 	editor: 'system',
 	nanocoderOverridePath: null,
 	theme: 'dark',
+	bodyFont: 'SF Pro',
+	codeFont: 'Fira Code',
 	browserProfiles: [],
 	browserAssignments: {},
 	// Off by default, so desktop sessions have one browser, under the desktop's rules (DEC-48).

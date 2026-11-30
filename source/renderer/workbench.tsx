@@ -1,6 +1,9 @@
+import {FileDiff, Folder, Globe, type LucideIcon} from 'lucide-react';
 import * as React from 'react';
-import {FilePreview} from '@/renderer/file-preview';
+import {FilePreview, FilePreviewHeader} from '@/renderer/file-preview';
+import {FileSearch} from '@/renderer/file-search';
 import {FileTree} from '@/renderer/file-tree';
+import {Icon} from '@/renderer/icons';
 import {keyHint} from '@/renderer/overlay-model';
 import {ReviewPanel, type ReviewPanelHandle} from '@/renderer/review-panel';
 import {Button} from '@/renderer/ui';
@@ -10,14 +13,20 @@ import type {PromptAttachment} from '@/shared/ipc';
 
 export type WorkbenchTab = 'files' | 'review' | 'browser';
 
-const TABS: Array<{id: WorkbenchTab; label: string}> = [
-	{id: 'files', label: 'files'},
-	{id: 'review', label: 'review'},
-	{id: 'browser', label: 'browser'},
+const TABS: Array<{id: WorkbenchTab; label: string; icon: LucideIcon}> = [
+	{id: 'files', label: 'files', icon: Folder},
+	{id: 'review', label: 'review', icon: FileDiff},
+	{id: 'browser', label: 'browser', icon: Globe},
 ];
 
 export interface WorkbenchProps {
 	tab: WorkbenchTab;
+	searchProjectId: string | null;
+	searchInput: React.RefObject<HTMLInputElement | null>;
+	onSearchSelect(path: string): void;
+	onSearchEscape(): void;
+	searchOrigin: WorkbenchTab | null;
+	onSearchBlur(): void;
 	onTab(tab: WorkbenchTab): void;
 	files: ReturnType<typeof useFiles>;
 	review: ReturnType<typeof useReview>;
@@ -35,6 +44,12 @@ export interface WorkbenchProps {
 
 export function Workbench({
 	tab,
+	searchProjectId,
+	searchInput,
+	onSearchSelect,
+	onSearchEscape,
+	searchOrigin,
+	onSearchBlur,
 	onTab,
 	files,
 	review,
@@ -47,18 +62,25 @@ export function Workbench({
 	browser,
 }: WorkbenchProps): React.ReactElement {
 	const [message, setMessage] = React.useState<string | null>(null);
+	const filesLayout = React.useRef<HTMLDivElement>(null);
 	const tabs = React.useRef(new Map<WorkbenchTab, HTMLElement>());
+	const availableTabs = searchProjectId
+		? TABS
+		: TABS.filter(item => item.id === 'browser');
 	const moveTab = (event: React.KeyboardEvent, current: WorkbenchTab) => {
-		const at = TABS.findIndex(item => item.id === current);
+		const at = availableTabs.findIndex(item => item.id === current);
+		const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
 		const next =
-			event.key === 'ArrowRight'
-				? TABS[(at + 1) % TABS.length]
-				: event.key === 'ArrowLeft'
-					? TABS[(at + TABS.length - 1) % TABS.length]
+			event.key === (rtl ? 'ArrowLeft' : 'ArrowRight')
+				? availableTabs[(at + 1) % availableTabs.length]
+				: event.key === (rtl ? 'ArrowRight' : 'ArrowLeft')
+					? availableTabs[
+							(at + availableTabs.length - 1) % availableTabs.length
+						]
 					: event.key === 'Home'
-						? TABS[0]
+						? availableTabs[0]
 						: event.key === 'End'
-							? TABS[TABS.length - 1]
+							? availableTabs[availableTabs.length - 1]
 							: undefined;
 		if (!next) return;
 		event.preventDefault();
@@ -76,7 +98,7 @@ export function Workbench({
 					role="tablist"
 					aria-label="project panels"
 				>
-					{TABS.map(item => (
+					{availableTabs.map(item => (
 						<button
 							key={item.id}
 							ref={node => {
@@ -90,22 +112,27 @@ export function Workbench({
 							aria-controls={`workbench-panel-${item.id}`}
 							tabIndex={tab === item.id ? 0 : -1}
 							className="workbench-tab"
+							title={item.label}
 							onClick={() => onTab(item.id)}
 							onKeyDown={event => moveTab(event, item.id)}
 						>
+							<item.icon size={15} aria-hidden="true" />
 							{item.label}
 						</button>
 					))}
 				</div>
-				{tab !== 'browser' && (
+				{(tab === 'files' ||
+					(tab === 'review' && !review.state.value?.available)) && (
 					<Button
 						onClick={() => {
 							files.refresh();
 							review.refresh();
 						}}
+						aria-label="refresh"
+						className="workbench-refresh"
 						title="list the open folders and the changes again"
 					>
-						refresh
+						<Icon name="reload" size={15} />
 					</Button>
 				)}
 			</div>
@@ -128,41 +155,69 @@ export function Workbench({
 				className="workbench-panel"
 			>
 				{tab === 'files' && (
-					<>
-						<p className="files-hint">
-							{keyHint(
-								'↑↓ move · → expand · ← collapse · ↵ open · ⇧↵ attach to chat',
-							)}
-						</p>
-						{files.state.directories['']?.status === 'loading' &&
-							!files.state.directories[''].listing && (
-								<p role="status">reading the project…</p>
-							)}
-						{files.state.directories['']?.status === 'error' &&
-							!files.state.directories[''].listing && (
-								<p role="alert">{files.state.directories[''].error}</p>
-							)}
-						<FileTree
-							rows={files.rows}
-							selected={files.state.selected}
-							attachable={attachReason === null}
-							onToggle={files.toggle}
-							onOpen={files.open}
-							onFocus={files.focus}
-							onAttach={onAttachFile}
-						/>
+					<div
+						ref={filesLayout}
+						className="files-layout"
+						data-preview={Boolean(files.state.preview)}
+					>
+						{files.state.preview && (
+							<FilePreviewHeader
+								preview={files.state.preview}
+								attachReason={attachReason}
+								onAttach={onAttachFile}
+								onOpenEditor={(path, line) => void editor(path, line)}
+								onReveal={path => void reveal(path)}
+								onClose={() => {
+									const row = filesLayout.current?.querySelector<HTMLElement>(
+										'[role="treeitem"][aria-selected="true"]',
+									);
+									const target = row?.checkVisibility()
+										? row
+										: searchInput.current;
+									target?.focus();
+									files.closePreview();
+								}}
+							/>
+						)}
+						<FileSearch
+							key={searchProjectId}
+							projectId={searchProjectId}
+							inputRef={searchInput}
+							onSelect={onSearchSelect}
+							onEscape={onSearchEscape}
+							onBlur={onSearchBlur}
+						>
+							<details className="files-shortcuts files-hint">
+								<summary>tree shortcuts</summary>
+								{keyHint(
+									'↑↓ move · → expand · ← collapse · ↵ open · ⇧↵ attach to chat',
+								)}
+							</details>
+							{files.state.directories['']?.status === 'loading' &&
+								!files.state.directories[''].listing && (
+									<p role="status">reading the project…</p>
+								)}
+							{files.state.directories['']?.status === 'error' &&
+								!files.state.directories[''].listing && (
+									<p role="alert">{files.state.directories[''].error}</p>
+								)}
+							<FileTree
+								rows={files.rows}
+								selected={files.state.selected}
+								attachable={attachReason === null}
+								onToggle={files.toggle}
+								onOpen={files.open}
+								onFocus={files.focus}
+								onAttach={onAttachFile}
+							/>
+						</FileSearch>
 						{files.state.preview && (
 							<FilePreview
 								preview={files.state.preview}
 								attachReason={attachReason}
-								message={null}
-								onAttach={onAttachFile}
-								onOpenEditor={(path, line) => void editor(path, line)}
-								onReveal={path => void reveal(path)}
-								onClose={files.closePreview}
 							/>
 						)}
-					</>
+					</div>
 				)}
 			</div>
 			<div
@@ -172,10 +227,11 @@ export function Workbench({
 				hidden={tab !== 'review'}
 				className="workbench-panel workbench-panel--review"
 			>
-				{tab === 'review' && (
+				{(tab === 'review' || searchOrigin === 'review') && (
 					<ReviewPanel
 						ref={reviewRef}
 						state={review.state}
+						scrollPositions={review.scrollPositions}
 						interactions={review.interactions}
 						onInteraction={review.setInteraction}
 						commentReason={attachReason}
@@ -196,7 +252,7 @@ export function Workbench({
 				hidden={tab !== 'browser'}
 				className="workbench-panel workbench-panel--browser"
 			>
-				{tab === 'browser' && browser}
+				{(tab === 'browser' || searchOrigin === 'browser') && browser}
 			</div>
 		</div>
 	);

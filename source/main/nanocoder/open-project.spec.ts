@@ -241,7 +241,7 @@ test('reports a second refusal instead of asking again', async t => {
 test('passes other startup failures through without asking', async t => {
 	const {asked, outcome} = open(fakeProject('crash'), true);
 	await t.throwsAsync(outcome, {
-		message: 'Nanocoder stopped before it was ready (exit code 3)',
+		message: 'Nanocoder could not start (exit code 3)',
 	});
 	t.deepEqual(asked, []);
 });

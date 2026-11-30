@@ -220,6 +220,41 @@ test('idle shutdown waits for turns, open sessions, preparation and recent activ
 	t.not(supervisor.getConnection(chosen.id), connection);
 });
 
+test('a detached picker queued during idle teardown cannot launch a new process', async t => {
+	const clock = new FakeClock();
+	let launches = 0;
+	const supervisor = new ProjectSupervisor({
+		clock,
+		idleTimeoutMs: 1000,
+		activity: () => ({
+			runningTurn: false,
+			openSessions: 0,
+			preparing: false,
+			lastActivityAt: 0,
+		}),
+		resolveRuntime: async () => {
+			launches++;
+			return {ok: true, runtime};
+		},
+		clientInfo: {name: 'test', version: '0'},
+		confirmTrust: async () => false,
+	});
+	t.teardown(() => supervisor.close());
+	const chosen = project();
+	await supervisor.ensureProcess(chosen);
+	clock.advance(1000);
+	t.is(supervisor.getState(chosen.id).status, 'stopping');
+	const detach = new AbortController();
+	const pending = supervisor.probeProject(chosen, {
+		signal: detach.signal,
+		beginProbe() {},
+	});
+	detach.abort(new Error('renderer detached'));
+	await t.throwsAsync(pending, {message: 'renderer detached'});
+	t.is(launches, 1);
+	t.is(supervisor.getState(chosen.id).status, 'stopped');
+});
+
 test('diagnostics captures an immutable redacted project snapshot that survives restart without conversation payloads', async t => {
 	const clock = new FakeClock();
 	const supervisor = new ProjectSupervisor({

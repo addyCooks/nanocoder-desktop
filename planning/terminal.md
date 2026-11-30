@@ -61,6 +61,11 @@ dock. No terminal capability is advertised to Nanocoder (`TERM-08`).
 
 ## Part B: terminal dock and access
 
+The dock opens at 360px when space permits. Its default and saved heights
+leave 300px for the header, composer and transcript, subject to the 160px
+dock minimum and the three-quarter-window maximum. Resizing the window
+preserves the saved preference for when space becomes available again.
+
 The optional dock uses `@xterm/xterm` with locally bundled Fira Code and
 generated theme tokens. Code ligatures and cursor blinking are off.
 Opening or hiding the panel does not start or stop a shell. Start,
@@ -107,7 +112,8 @@ scrollbar rules are among the mirrored sheets.
 - The header control explicitly returns focus to input. Closing the panel
   returns focus to its opener. Start/restart return focus only when the
   user has not moved elsewhere while the request completes.
-- A visible toggle enables xterm's supported screen-reader mode and
+- Terminal options groups Restart, Clear output and Screen-reader mode.
+  Preview opens the last detected local address. The accessibility toggle enables xterm's supported screen-reader mode and
   accessible output tree. This preference lasts only for the mounted
   panel. It changes display and announcements, never permissions or PTY
   ownership.

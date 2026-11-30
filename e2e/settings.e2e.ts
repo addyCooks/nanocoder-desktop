@@ -20,6 +20,7 @@ import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab, workbenchToggle} from './qa/workbench';
 
 const PUBLIC_HOST = 'settings-public.test';
 const paletteKey = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
@@ -110,7 +111,7 @@ test.beforeAll(async () => {
 	);
 	expect(opened).toMatchObject({ok: true, value: {status: 'opened'}});
 	await expect(
-		page.getByRole('button', {name: 'open browser', exact: true}),
+		page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 	).toBeVisible();
 });
 
@@ -160,23 +161,45 @@ test('settings opens from the sidebar footer and palette, traps focus and return
 	await expect(paletteTrigger).toBeFocused();
 });
 
-test('appearance supports dark, light and live system theme in sync with header and palette', async () => {
+test('appearance persists body and code choices independently', async () => {
+	const {dialog} = await openSettingsFromFooter();
+	await dialog.getByLabel('Body font').selectOption('Geist');
+	await expect(page.locator('html')).toHaveAttribute('data-body-font', 'Geist');
+	await dialog.getByLabel('Code font').selectOption('IBM Plex Mono');
+	await expect(page.locator('html')).toHaveAttribute(
+		'data-code-font',
+		'IBM Plex Mono',
+	);
+	await page.keyboard.press('Escape');
+	await openSettingsFromFooter();
+	await expect(dialog.getByLabel('Body font')).toHaveValue('Geist');
+	await expect(dialog.getByLabel('Code font')).toHaveValue('IBM Plex Mono');
+	await dialog.getByLabel('Body font').selectOption('SF Pro');
+	await expect(page.locator('html')).toHaveAttribute(
+		'data-body-font',
+		'SF Pro',
+	);
+	await dialog.getByLabel('Code font').selectOption('Fira Code');
+	await expect(page.locator('html')).toHaveAttribute(
+		'data-code-font',
+		'Fira Code',
+	);
+	await page.keyboard.press('Escape');
+});
+
+test('appearance supports dark, light and live system theme in sync with the palette', async () => {
 	await page.emulateMedia({colorScheme: 'dark'});
 	const {dialog} = await openSettingsFromFooter();
 	const systemRadio = dialog.getByRole('radio', {name: 'system', exact: true});
 	await systemRadio.click();
 	await expect(systemRadio).toHaveAttribute('aria-checked', 'true');
-	await expect(dialog).toContainText(
-		'stored choice: system · effective theme: dark',
-	);
+	await expect(dialog).toContainText('System theme is currently dark.');
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 
 	// Live OS theme change while system is chosen updates immediately without reload.
 	await page.emulateMedia({colorScheme: 'light'});
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
-	await expect(dialog).toContainText(
-		'stored choice: system · effective theme: light',
-	);
+	await expect(dialog).toContainText('System theme is currently light.');
 	await page.keyboard.press('Escape');
 
 	// Live OS theme change while command palette is already open updates its theme action.
@@ -197,20 +220,9 @@ test('appearance supports dark, light and live system theme in sync with header 
 	await expect(palette).toContainText(
 		'switch to dark theme (currently system (light))',
 	);
-	await page.keyboard.press('Escape');
+	await palette.getByRole('combobox').press('Enter');
 	await expect(palette).toBeHidden();
-
-	const themeButton = page.locator('.theme-toggle');
-	await expect(themeButton).toHaveAttribute('data-theme-choice', 'system');
-	await expect(themeButton).toHaveAttribute(
-		'aria-label',
-		'switch to dark theme',
-	);
-
-	// Header toggle overrides system and syncs back into Settings.
-	await themeButton.click();
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-	await expect(themeButton).toHaveAttribute('data-theme-choice', 'dark');
 	const reopened = await openSettingsFromFooter();
 	await expect(
 		reopened.dialog.getByRole('radio', {name: 'dark', exact: true}),
@@ -224,8 +236,18 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	await dialog.getByRole('tab', {name: 'browser', exact: true}).click();
 
 	// Required RISK-12 wording is visible beside the browser controls.
-	await expect(dialog).toContainText(
-		"public browsing controls the desktop's in-app browser only. when Nanocoder's own browser is enabled, Nanocoder can still reach public sites under its own approval policy.",
+	await expect(
+		dialog.getByRole('checkbox', {name: 'allow public sites', exact: true}),
+	).toHaveAccessibleDescription(
+		"public browsing controls the desktop's in-app browser only.",
+	);
+	await expect(
+		dialog.getByRole('checkbox', {
+			name: "nanocoder's own browser",
+			exact: true,
+		}),
+	).toHaveAccessibleDescription(
+		/Nanocoder can still reach public sites under its own approval policy.*sessions started or reopened/,
 	);
 
 	// Disallowed schemes are refused cleanly.
@@ -242,7 +264,7 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	await dialog.getByRole('button', {name: 'save', exact: true}).click();
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await openWorkbenchTab(page, 'browser');
 	const browserPanel = page.getByRole('tabpanel', {
 		name: 'browser',
 		exact: true,
@@ -317,7 +339,7 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	// Browser remains closed after clearing profile data and sent zero requests to the server.
 	await expect(browserPanel).toContainText('no page open');
 	expect(serverHits).toBe(hitsBeforeClear);
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await workbenchToggle(page).click();
 
 	// Toggling public sites syncs immediately between Settings and BrowserPanel.
 	const reopened = await openSettingsFromFooter();
@@ -332,7 +354,8 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	await expect(publicSitesToggle).toBeChecked();
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await workbenchToggle(page).click();
+	await page.getByRole('button', {name: 'browser options'}).click();
 	const panelPublicSites = browserPanel.getByRole('checkbox', {
 		name: 'allow public sites',
 	});
@@ -340,7 +363,7 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	// Turn public sites back off from BrowserPanel and verify Settings sees it.
 	await panelPublicSites.click();
 	await expect(panelPublicSites).not.toBeChecked();
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await workbenchToggle(page).click();
 
 	// Close the localhost page so the public default address runs against an empty browser tab.
 	const closed = await page.evaluate(
@@ -376,11 +399,11 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	);
 	await page.keyboard.press('Escape');
 
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await workbenchToggle(page).click();
 	await expect(
 		browserPanel.getByText(/is a public site, and public sites are off/),
 	).toBeVisible();
-	await page.getByRole('button', {name: 'open browser', exact: true}).click();
+	await workbenchToggle(page).click();
 
 	const cleanup = await openSettingsFromFooter();
 	await cleanup.dialog.getByRole('tab', {name: 'browser', exact: true}).click();
@@ -394,9 +417,8 @@ test('sessions is strictly read-only and shortcuts renders the shared bindings',
 	const {dialog} = await openSettingsFromFooter();
 	await dialog.getByRole('tab', {name: 'sessions', exact: true}).click();
 	const sessionsPanel = dialog.getByRole('tabpanel');
-	await expect(sessionsPanel).toContainText("Nanocoder's own session settings");
 	await expect(sessionsPanel).toContainText(
-		'Nanocoder Desktop does not edit Nanocoder configuration',
+		"Change these limits in Nanocoder's session settings.",
 	);
 	await expect(sessionsPanel.locator('input, select, textarea')).toHaveCount(0);
 
@@ -408,9 +430,10 @@ test('sessions is strictly read-only and shortcuts renders the shared bindings',
 	await expect(shortcutsPanel.locator('.shortcut-list')).toContainText(
 		'find in conversation or open diff',
 	);
-	await expect(shortcutsPanel).toContainText(
-		'custom shortcut editing is planned in a follow-up',
-	);
+	const approval = shortcutsPanel.locator('.shortcut-row').filter({
+		hasText: 'choose an option in the focused approval request',
+	});
+	await expect(approval.locator('kbd')).toHaveText('1–9');
 	await page.keyboard.press('Escape');
 });
 

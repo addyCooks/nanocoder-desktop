@@ -56,7 +56,7 @@ export function generateTokens(tokens) {
 			}
 			value = `var(--${path.map(kebab).join('-')})`;
 		} else if (parts.at(-1) === 'font-family') {
-			value = `"${value}", Consolas, Menlo, monospace`;
+			value = `var(--${value}-font)`;
 		}
 		declarations.push(`\t--${parts.join('-')}: ${value};`);
 	}

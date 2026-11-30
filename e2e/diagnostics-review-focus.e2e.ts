@@ -17,6 +17,7 @@ import {
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openFolderFromPalette} from './qa/open-folder';
+import {openRuntimeSettings, runtimePanel} from './qa/runtime-settings';
 
 let work: string;
 let root: string;
@@ -66,11 +67,8 @@ test.afterEach(async () => {
 });
 
 async function openDiagnostics(): Promise<void> {
-	await page
-		.getByRole('button', {name: 'runtime details', exact: true})
-		.click();
-	await page
-		.getByRole('dialog', {name: 'runtime details'})
+	await openRuntimeSettings(page);
+	await runtimePanel(page)
 		.getByRole('button', {name: 'review diagnostics', exact: true})
 		.click();
 	await expect(

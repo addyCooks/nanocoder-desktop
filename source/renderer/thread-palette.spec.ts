@@ -56,10 +56,10 @@ test('thread palette exposes the actual new rename and archive callbacks (CHAT-0
 	]);
 });
 
-test('new thread shows the new thread shortcut and opens its dialog (D1, E-12, E-19)', t => {
+test('new thread shows the new thread shortcut and closes the palette for inline composition (D1, E-12, E-19)', t => {
 	const {actions} = fixture();
 	t.is(actions[0]?.shortcut, '⌘N');
-	t.true(actions[0]?.opensDialog);
+	t.falsy(actions[0]?.opensDialog);
 	const bare = fixture({projectName: undefined}).actions;
 	t.is(bare[0]?.label, 'new thread');
 });
@@ -84,12 +84,14 @@ test('unavailable thread palette actions give reasons and never invoke their cal
 		[{thread: {...thread, runState: 'running'}}, [true, false, false]],
 		[{thread: {...thread, runState: 'waiting-approval'}}, [true, false, false]],
 		[
-			{renameDisabledReason: 'Nanocoder did not confirm rename'},
+			{renameDisabledReason: 'Nanocoder cannot rename this saved thread'},
 			[true, false, true],
 		],
 	] as const) {
 		const {actions, calls} = fixture(overrides);
 		t.is(actions.length, 3);
+		if ('renameDisabledReason' in overrides)
+			t.is(actions[1]?.disabledReason, overrides.renameDisabledReason);
 		for (const [index, action] of actions.entries()) {
 			const previous = [...calls];
 			t.is(runAction(action), enabled[index]);

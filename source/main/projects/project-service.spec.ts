@@ -11,6 +11,9 @@ import {tmpdir} from 'node:os';
 import path from 'node:path';
 import test, {type ExecutionContext} from 'ava';
 import {IpcFailure} from '@/main/ipc/handle-request';
+import {FakeClock} from '@/main/nanocoder/fixtures/fake-clock';
+import {fakeRuntime} from '@/main/nanocoder/fixtures/fake-project';
+import {ProjectSupervisor} from '@/main/nanocoder/supervisor';
 import {createProjectService} from '@/main/projects/project-service';
 import {desktopStoreFactory} from '@/main/store';
 import {createNodeSqliteDriver} from '@/main/store/node-sqlite';
@@ -51,7 +54,8 @@ async function fixture(t: ExecutionContext) {
 				activeProjectId: store.getUiState().activeProjectId,
 			}),
 		supervisor: {
-			probeProject: async project => {
+			probeProject: async (project, options) => {
+				options?.beginProbe({ownsEntry: () => true, isReady: () => true});
 				calls.push('probe');
 				await beforeProbe?.(project);
 				return {
@@ -293,6 +297,154 @@ test('a ready probe grants desktop trust and records the active recent project (
 		'2020-01-01T00:00:00.000Z',
 	);
 	t.deepEqual(calls, ['probe']);
+});
+
+const probeRuntime = {
+	...fakeRuntime,
+	source: 'override' as const,
+	version: '9.9.9',
+	nodeVersion: process.version,
+};
+
+for (const outcome of ['stop', 'replace', 'crash'] as const) {
+	test(`a ready probe followed by ${outcome} cannot commit trust or stop a replacement`, async t => {
+		const {store, root} = await fixture(t);
+		const clock = new FakeClock();
+		const supervisor = new ProjectSupervisor({
+			clock,
+			clientInfo: {name: 'test', version: '0'},
+			confirmTrust: async () => false,
+			resolveRuntime: async () => ({ok: true, runtime: probeRuntime}),
+		});
+		t.teardown(() => supervisor.close());
+		let cleanup = 0;
+		const service = createProjectService({
+			store,
+			chooseRoot: async () => root,
+			supervisor: {
+				stop: id => {
+					cleanup++;
+					return supervisor.stop(id);
+				},
+				probeProject: async (...args) => {
+					const state = await supervisor.probeProject(...args);
+					const project = args[0];
+					if (outcome === 'stop') {
+						// Stop at the metadata read immediately after the final realpath check.
+						const get = store.projects.get.bind(store.projects);
+						store.projects.get = id => {
+							store.projects.get = get;
+							void supervisor.stop(project.id);
+							return get(id);
+						};
+					} else if (outcome === 'replace') {
+						await supervisor.stop(project.id);
+						await supervisor.probeProject(project);
+					} else {
+						const session = await supervisor
+							.getConnection(project.id)
+							.newSession('normal');
+						const failed = deferred<void>();
+						const off = supervisor.subscribe(event => {
+							if (
+								event.type === 'supervisor' &&
+								event.state.restart.nextAttemptAt
+							)
+								failed.resolve();
+						});
+						await t.throwsAsync(
+							supervisor.prompt(project.id, session.id, 'synthetic'),
+						);
+						await failed.promise;
+						off();
+					}
+					return state;
+				},
+			},
+		});
+		writeFileSync(path.join(root, '.fake-nanocoder'), 'die-in-turn');
+		const selected = await service.addProject({});
+		if (selected.status !== 'selected') return t.fail();
+		const projectId = selected.project.id;
+		await t.throwsAsync(service.openProject({projectId}), {code: 'DENIED'});
+		t.false(store.projects.get(projectId)?.trusted);
+		t.is(store.getUiState().activeProjectId, null);
+		t.is(cleanup, outcome === 'crash' ? 1 : 0);
+		if (outcome === 'replace')
+			t.is(supervisor.getState(projectId).status, 'ready');
+		if (outcome === 'crash') {
+			clock.advance(1000);
+			t.is(supervisor.getState(projectId).status, 'stopped');
+		}
+	});
+}
+
+test('reopening a crashed folder lets its in-flight recovery finish under its existing trust', async t => {
+	const {store, root} = await fixture(t);
+	const clock = new FakeClock();
+	const restoring = deferred<void>();
+	const release = deferred<void>();
+	const probing = deferred<void>();
+	const supervisor = new ProjectSupervisor({
+		clock,
+		clientInfo: {name: 'test', version: '0'},
+		confirmTrust: async () => false,
+		resolveRuntime: async () => ({
+			ok: true,
+			runtime: probeRuntime,
+		}),
+		recover: async project => {
+			restoring.resolve();
+			await release.promise;
+			if (!store.projects.get(project.id)?.trusted)
+				throw new IpcFailure('DENIED', 'The project session changed');
+		},
+	});
+	t.teardown(() => supervisor.close());
+	const service = createProjectService({
+		store,
+		chooseRoot: async () => root,
+		supervisor: {
+			stop: id => supervisor.stop(id),
+			probeProject: (...args) => {
+				const result = supervisor.probeProject(...args);
+				if (supervisor.getState(args[0].id).restart.attempt > 0)
+					probing.resolve();
+				return result;
+			},
+		},
+	});
+	writeFileSync(path.join(root, '.fake-nanocoder'), 'die-in-turn');
+	const selected = await service.addProject({});
+	if (selected.status !== 'selected') return t.fail();
+	const projectId = selected.project.id;
+	await service.openProject({projectId});
+	const session = await supervisor
+		.getConnection(projectId)
+		.newSession('normal');
+	const exited = deferred<void>();
+	const off = supervisor.subscribe(event => {
+		if (
+			event.type === 'supervisor' &&
+			event.state.status === 'failed' &&
+			event.state.restart.nextAttemptAt
+		)
+			exited.resolve();
+	});
+	await t.throwsAsync(supervisor.prompt(projectId, session.id, 'synthetic'));
+	await exited.promise;
+	off();
+	clock.advance(1000);
+	await restoring.promise;
+	const reopened = service.openProject({projectId});
+	try {
+		await probing.promise;
+	} finally {
+		release.resolve();
+	}
+	t.is((await reopened).status, 'opened');
+	t.true(store.projects.get(projectId)?.trusted);
+	t.is(supervisor.getState(projectId).status, 'ready');
 });
 
 test('a root changed during trust confirmation cannot retain a running process or gain trust (SEC-03)', async t => {

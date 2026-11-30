@@ -1,4 +1,12 @@
-import * as React from 'react';
+import {
+	ChevronDown,
+	ExternalLink,
+	FileText,
+	FolderOpen,
+	Paperclip,
+	X,
+} from 'lucide-react';
+import type * as React from 'react';
 import {CodeView} from '@/renderer/code-view';
 import {formatSize} from '@/renderer/file-tree';
 import type {PreviewState} from '@/renderer/files-controller';
@@ -22,10 +30,31 @@ const REASONS: Record<Extract<Preview, {kind: 'metadata'}>['reason'], string> =
 		unreadable: 'could not be read',
 	};
 
-export function FilePreview({
+function previewName(preview: PreviewState): string {
+	return displayName(
+		preview.value?.name ?? preview.path.split('/').at(-1) ?? preview.path,
+	);
+}
+
+function scrollMetadata(event: React.KeyboardEvent<HTMLDivElement>): void {
+	if (
+		(event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
+		event.altKey ||
+		event.ctrlKey ||
+		event.metaKey ||
+		event.shiftKey
+	)
+		return;
+	const region = event.currentTarget;
+	const previousTop = region.scrollTop;
+	const lineHeight = Number.parseFloat(getComputedStyle(region).lineHeight);
+	region.scrollTop += event.key === 'ArrowDown' ? lineHeight : -lineHeight;
+	if (region.scrollTop !== previousTop) event.preventDefault();
+}
+
+export function FilePreviewHeader({
 	preview,
 	attachReason,
-	message,
 	onAttach,
 	onOpenEditor,
 	onReveal,
@@ -33,69 +62,113 @@ export function FilePreview({
 }: {
 	preview: PreviewState;
 	attachReason: string | null;
-	message: string | null;
 	onAttach(path: string): void;
 	onOpenEditor(path: string, line?: number): void;
 	onReveal(path: string): void;
 	onClose(): void;
 }): React.ReactElement {
 	const value = preview.value;
-	const name = value?.name ?? preview.path.split('/').at(-1) ?? preview.path;
+	const name = previewName(preview);
+	return (
+		<header className="file-preview-header">
+			<details key={preview.path} className="file-preview-info">
+				<summary
+					aria-label={`file details for ${name}`}
+					title="full path and file details"
+				>
+					<FileText size={15} aria-hidden="true" />
+					<span>{name}</span>
+					<ChevronDown size={12} aria-hidden="true" />
+				</summary>
+				<div
+					className="file-preview-details"
+					role="region"
+					aria-label="file metadata"
+					onKeyDown={scrollMetadata}
+					tabIndex={0}
+				>
+					<p className="file-preview-path">{displayName(preview.path)}</p>
+					{value && (
+						<p className="file-preview-meta">
+							{value.kind === 'metadata' && !value.size
+								? 'size unknown'
+								: formatSize(value.size)}
+							{value.kind === 'text' && ` · ${ENCODINGS[value.encoding]}`}
+							{preview.line !== undefined && ` · line ${preview.line}`}
+							{value.kind === 'text' &&
+								!value.highlight &&
+								' · no highlighting (large file)'}
+						</p>
+					)}
+				</div>
+			</details>
+			<div
+				className="file-preview-actions"
+				role="group"
+				aria-label="file actions"
+			>
+				<Button
+					aria-label="open in editor"
+					title="open in editor"
+					onClick={() => onOpenEditor(preview.path, preview.line)}
+				>
+					<ExternalLink size={14} aria-hidden="true" /> Open
+				</Button>
+				<Button
+					aria-label="attach to chat"
+					title={attachReason ?? 'attach to chat'}
+					disabled={attachReason !== null || value?.kind !== 'text'}
+					onClick={() => onAttach(preview.path)}
+				>
+					<Paperclip size={15} aria-hidden="true" />
+				</Button>
+				<Button
+					aria-label="reveal"
+					title="reveal in file manager"
+					onClick={() => onReveal(preview.path)}
+				>
+					<FolderOpen size={15} aria-hidden="true" />
+				</Button>
+				<Button
+					aria-label="close preview"
+					title="close preview"
+					onClick={onClose}
+				>
+					<X size={15} aria-hidden="true" />
+				</Button>
+			</div>
+		</header>
+	);
+}
+
+export function FilePreview({
+	preview,
+	attachReason,
+}: {
+	preview: PreviewState;
+	attachReason: string | null;
+}): React.ReactElement {
+	const value = preview.value;
 	return (
 		<section
 			className="file-preview"
-			aria-label={`preview of ${displayName(name)}`}
+			tabIndex={-1}
+			aria-label={`preview of ${previewName(preview)}`}
 		>
-			<header className="file-preview-header">
-				<div className="file-preview-title">
-					<h3>{displayName(name)}</h3>
-					<p className="file-preview-path">{displayName(preview.path)}</p>
-				</div>
-				<div
-					className="file-preview-actions"
-					role="group"
-					aria-label="file actions"
-				>
-					<Button
-						onClick={() => onAttach(preview.path)}
-						disabled={attachReason !== null || preview.value?.kind !== 'text'}
-						title={attachReason ?? undefined}
-					>
-						attach to chat
-					</Button>
-					<Button onClick={() => onOpenEditor(preview.path, preview.line)}>
-						open in editor
-					</Button>
-					<Button onClick={() => onReveal(preview.path)}>reveal</Button>
-					<Button onClick={onClose}>close preview</Button>
-				</div>
-			</header>
 			{attachReason && value?.kind === 'text' && (
 				<p className="files-hint">attach is unavailable: {attachReason}</p>
-			)}
-			{message && (
-				<p role="status" className="files-hint">
-					{message}
-				</p>
 			)}
 			{preview.status === 'loading' && <p role="status">reading the file…</p>}
 			{preview.status === 'error' && <p role="alert">{preview.error}</p>}
 			{value?.kind === 'text' && (
-				<>
-					<p className="file-preview-meta">
-						{formatSize(value.size)} · {ENCODINGS[value.encoding]}
-						{preview.line !== undefined && ` · line ${preview.line}`}
-						{!value.highlight && ' · no highlighting (large file)'}
-					</p>
-					<CodeView
-						text={value.text}
-						path={value.path}
-						highlight={value.highlight}
-						label={`contents of ${displayName(value.path)}`}
-						line={preview.line}
-						revision={preview.openRevision}
-					/>
-				</>
+				<CodeView
+					text={value.text}
+					path={value.path}
+					highlight={value.highlight}
+					label={`contents of ${displayName(value.path)}`}
+					line={preview.line}
+					revision={preview.openRevision}
+				/>
 			)}
 			{value?.kind === 'metadata' && (
 				<div className="preview-metadata" role="status">
@@ -103,9 +176,6 @@ export function FilePreview({
 						not previewed: {REASONS[value.reason]}
 					</p>
 					<p>{value.detail}</p>
-					<p className="file-preview-meta">
-						{value.size ? `${formatSize(value.size)}` : 'size unknown'}
-					</p>
 				</div>
 			)}
 		</section>

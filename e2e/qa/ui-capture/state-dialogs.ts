@@ -1,7 +1,7 @@
 import {expect, type Page} from '@playwright/test';
 import {createDraftThread} from '../new-thread';
 import {turnCancelled, turnEnded} from '../turn-state';
-import type {Capture, CaptureState} from './harness';
+import {type Capture, type CaptureState, openSavedSessions} from './harness';
 
 const PALETTE_KEY = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 const SLOW = {timeout: 30_000};
@@ -38,14 +38,17 @@ async function send(page: Page, text: string): Promise<void> {
 async function finishedTurn(page: Page, text: string): Promise<void> {
 	await send(page, text);
 	const approval = page.getByRole('region', {name: 'permission request'});
-	await approval.getByRole('button', {name: 'Allow', exact: true}).click();
+	await approval.getByRole('radio', {name: 'Allow', exact: true}).check();
+	await approval.getByRole('button', {name: 'Confirm', exact: true}).click();
 	await expect(turnEnded(page)).toBeVisible(SLOW);
 	await expect(row(page, text)).toBeVisible();
 }
 
 async function runningTurn(page: Page, text: string): Promise<void> {
 	await send(page, text);
-	await expect(page.locator('.ui-badge--running')).toBeVisible(SLOW);
+	await expect(
+		page.getByRole('button', {name: 'cancel turn', exact: true}),
+	).toBeVisible(SLOW);
 	await expect(page.getByText('Working on it.')).toBeVisible(SLOW);
 }
 
@@ -153,7 +156,7 @@ export const states: CaptureState[] = [
 			const palette = await openPalette(page);
 			await palette.getByRole('combobox').fill('zzz');
 			await expect(
-				palette.getByText('no commands found. try a different action name.'),
+				palette.getByText('No matches', {exact: true}),
 			).toBeVisible();
 		},
 	},
@@ -259,7 +262,14 @@ export const states: CaptureState[] = [
 			await expect(page.locator('.overlay-toast')).toHaveCount(0, {
 				timeout: 15_000,
 			});
-			const next = page.locator('.session-import button').first();
+			const offers = page.getByRole('region', {
+				name: 'import saved sessions',
+				exact: true,
+			});
+			if (!(await offers.isVisible())) await openSavedSessions(page);
+			const next = offers
+				.getByRole('button', {name: /^import saved session:/})
+				.first();
 			await expect(next).toBeEnabled(SLOW);
 			await next.click();
 			await expect(page.locator('.overlay-toast')).toHaveText(IMPORTED);
@@ -290,7 +300,7 @@ export const states: CaptureState[] = [
 		stem: 'archives',
 		manifestId: 'archives',
 		fixture: 'extensions, no edits',
-		how: `send "earlier export research", new thread "keyboard navigation", new thread "${MAIN}" (each permission allowed), archive the first two from the header thread actions and confirm each archive dialog, open the rail's "archived 2" link to show the archived threads dialog with unarchive`,
+		how: `send "earlier export research", new thread "keyboard navigation", new thread "${MAIN}" (each permission allowed), archive the first two from the header thread actions and confirm each archive dialog, open the rail's "archived 2" link to show the inline archived threads list with unarchive`,
 		async reach(capture) {
 			const page = await openProject(capture, 'extensions');
 			await finishedTurn(page, 'earlier export research');
@@ -321,18 +331,20 @@ export const states: CaptureState[] = [
 			const opener = page.getByRole('button', {name: /^archived/});
 			await expect(opener).toContainText('2');
 			await opener.click();
-			const dialog = page.getByRole('dialog', {
+			const archivePage = page.getByRole('region', {
 				name: 'archived threads',
 				exact: true,
 			});
-			await expect(dialog).toBeVisible();
-			const archived = dialog.getByRole('list', {
+			await expect(
+				archivePage.getByRole('button', {name: 'Back to conversation'}),
+			).toBeFocused();
+			const archived = archivePage.getByRole('list', {
 				name: 'archived threads',
 				exact: true,
 			});
 			await expect(archived.locator('.archives-dialog-row')).toHaveCount(2);
 			await expect(
-				dialog.getByRole('button', {
+				archivePage.getByRole('button', {
 					name: 'unarchive earlier export research',
 					exact: true,
 				}),

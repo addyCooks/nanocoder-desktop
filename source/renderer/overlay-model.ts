@@ -1,7 +1,9 @@
+import type {icons} from '@/renderer/icons';
+
 export interface PaletteAction {
 	id: string;
 	label: string;
-	glyph: string;
+	icon: keyof typeof icons;
 	shortcut?: string;
 	keywords?: string;
 	opensDialog?: boolean;
@@ -29,16 +31,14 @@ export type ThreadDialog =
 	| {kind: 'rename'; threadId: string}
 	| {kind: 'archive'; threadId: string}
 	| {kind: 'remove'; threadId: string}
-	| {kind: 'new-thread'}
 	| {kind: 'other-thread'; threadId: string};
 
 export const workspaceDialogLabels = {
 	projects: 'your projects',
-	runtime: 'runtime details',
+	usage: 'usage and stats',
+	runtime: 'settings',
 	capabilities: 'capabilities, with reasons',
-	archives: 'archived threads',
 	diagnostics: 'review captured diagnostics',
-	'file-picker': 'go to file',
 	settings: 'settings',
 } as const;
 
@@ -66,8 +66,6 @@ export function dialogLabel(request: OverlayRequest): string {
 			return 'archive thread';
 		case 'remove':
 			return 'remove from desktop';
-		case 'new-thread':
-			return 'new thread';
 		case 'other-thread':
 			return 'another thread is running';
 	}
@@ -185,6 +183,7 @@ export function focusReturn(target: FocusTarget | null, fallback: FocusTarget) {
 }
 
 export interface Toast {
+	attachmentScope?: string;
 	id: number;
 	message: string;
 	exiting: boolean;
@@ -345,14 +344,15 @@ export function toastQueue(
 	clock: Clock,
 	changed: (toast: Toast | null) => void,
 ) {
-	const pending: Toast[] = [];
+	let pending: Toast[] = [];
+	let attachmentScope: string | null = null;
 	let sequence = 0;
-	let active = false;
+	let active: Toast | undefined;
 	let disposed = false;
 	let cancel: (() => void) | undefined;
 	const next = () => {
 		const toast = pending.shift();
-		active = !!toast;
+		active = toast;
 		if (!toast) {
 			changed(null);
 			return;
@@ -364,9 +364,27 @@ export function toastQueue(
 		}, 2400);
 	};
 	return {
-		push(message: string) {
-			if (disposed) return;
-			pending.push({id: ++sequence, message, exiting: false});
+		setAttachmentScope(scope: string | null) {
+			attachmentScope = scope;
+			pending = pending.filter(
+				toast =>
+					toast.attachmentScope === undefined ||
+					toast.attachmentScope === scope,
+			);
+			if (
+				active?.attachmentScope !== undefined &&
+				active.attachmentScope !== scope
+			) {
+				cancel?.();
+				next();
+			}
+		},
+		push(message: string, scope?: string) {
+			if (disposed || (scope !== undefined && scope !== attachmentScope))
+				return;
+			const toast: Toast = {id: ++sequence, message, exiting: false};
+			if (scope !== undefined) toast.attachmentScope = scope;
+			pending.push(toast);
 			if (!active) next();
 		},
 		dispose() {

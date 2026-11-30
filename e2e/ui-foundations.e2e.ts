@@ -18,6 +18,7 @@ import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openFolderFromPalette} from './qa/open-folder';
+import {expectRuntimeProcess, openRuntimeSettings} from './qa/runtime-settings';
 import {turnEnded} from './qa/turn-state';
 import {contrast, themedColor, visibleTextContrast} from './qa/ui-contrast';
 
@@ -63,11 +64,12 @@ test.afterAll(async () => {
 	rmSync(work, {recursive: true, force: true});
 });
 
-test('Fira Code loads from bundled app resources, with no network requests', async () => {
+test('the rail uses the body stack and code faces load from bundled app resources', async () => {
 	const requests: string[] = [];
 	page.on('request', request => requests.push(request.url()));
 	await page.reload();
 	const fonts = await page.evaluate(async () => {
+		await document.fonts.load('13px "Fira Code"', 'code');
 		await document.fonts.ready;
 		const sources = [...document.styleSheets].flatMap(sheet =>
 			[...sheet.cssRules].flatMap(rule =>
@@ -85,7 +87,9 @@ test('Fira Code loads from bundled app resources, with no network requests', asy
 			loaded: [...document.fonts].some(
 				face => face.family === 'Fira Code' && face.status === 'loaded',
 			),
-			family: getComputedStyle(document.body).fontFamily,
+			family: getComputedStyle(
+				document.querySelector('.shell-project-rail') ?? document.body,
+			).fontFamily,
 			resources: sources,
 			bundledFont: {
 				status: response.status,
@@ -94,12 +98,14 @@ test('Fira Code loads from bundled app resources, with no network requests', asy
 		};
 	});
 	expect(fonts.loaded).toBe(true);
-	expect(fonts.family).toContain('"Fira Code"');
+	expect(fonts.family).toContain('Inter');
 	expect(fonts.resources.length).toBeGreaterThan(0);
 	expect(fonts.bundledFont.status).toBe(200);
 	expect(fonts.bundledFont.bytes).toBeGreaterThan(1000);
 	for (const resource of fonts.resources) {
-		expect(resource).toMatch(/^app:\/\/renderer\/assets\/fira-code-/);
+		expect(resource).toMatch(
+			/^app:\/\/renderer\/(?:assets\/fira-code-|fonts\/[a-z0-9]+\.woff2$)/,
+		);
 	}
 	expect(requests.filter(url => /^https?:/.test(url))).toEqual([]);
 	await expect(page.locator('html')).toHaveCSS(
@@ -153,9 +159,13 @@ test('the production CSP refuses remote font requests', async () => {
 test('both themes apply and keep the technical gate readable at all three widths', async () => {
 	await page.emulateMedia({reducedMotion: 'reduce'});
 	for (const theme of ['light', 'dark']) {
-		await page.evaluate(theme => {
-			document.documentElement.dataset.theme = theme;
-		}, theme);
+		await page.getByRole('button', {name: 'settings', exact: true}).click();
+		const settings = page.getByRole('dialog', {name: 'settings', exact: true});
+		const choice = settings.getByRole('radio', {name: theme, exact: true});
+		await choice.click();
+		await expect(choice).toHaveAttribute('aria-checked', 'true');
+		await page.keyboard.press('Escape');
+		await expect(settings).toBeHidden();
 		await expect(page.locator('html')).toHaveCSS(
 			'background-color',
 			theme === 'light' ? 'rgb(255, 255, 255)' : 'rgb(22, 22, 22)',
@@ -187,7 +197,7 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 	await expect(open).toHaveCSS('outline-style', 'solid');
 	await expect(open).toHaveCSS('outline-width', '2px');
 	await page.keyboard.press('Enter');
-	await expect(page.locator('.footer-acp--success')).toBeVisible();
+	await expectRuntimeProcess(page, '✓ ACP connected');
 	const switcher = page.getByRole('button', {
 		name: 'switch project',
 		exact: true,
@@ -227,27 +237,23 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 		name: 'mode for this thread',
 		exact: true,
 	});
-	const importLink = rail.locator('.sidebar-link', {
-		hasText: 'import sessions',
-	});
-	await expect(importLink).toBeVisible();
 	const focusOrder = [
+		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Collapse project threads'}),
 		switcher,
-		rail.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Project actions'}),
 		rail.locator('.thread-open'),
 		rail.locator('.sidebar-link', {hasText: 'archived'}),
-		importLink,
-		page.getByRole('button', {name: 'runtime details', exact: true}),
-		page.getByRole('button', {name: 'keyboard shortcuts', exact: true}),
+		page.getByRole('button', {name: 'usage and stats', exact: true}),
 		page.getByRole('button', {name: 'settings', exact: true}),
 		page.getByRole('button', {name: 'thread actions', exact: true}),
-		page.getByRole('button', {name: 'open project files', exact: true}),
-		page.getByRole('button', {name: 'open browser', exact: true}),
+		page.getByRole('button', {name: 'Thread details', exact: true}),
 		terminal,
-		page.getByRole('button', {name: /^switch to (light|dark) theme$/}),
+		page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 		palette,
 		page.getByRole('region', {name: 'conversation', exact: true}),
 		input,
+		page.getByRole('button', {name: 'open files to attach context'}),
 		mode,
 		page.getByRole('button', {
 			name: 'mode and project default details',
@@ -281,7 +287,9 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 });
 
 test('approval parts have named actions and no new contrast gaps in either theme', async () => {
-	await page.getByRole('button', {name: 'send', exact: true}).click();
+	await openFolderFromPalette(page, project);
+	await page.getByRole('textbox', {name: 'message'}).fill('check approval');
+	await page.getByRole('button', {name: 'send', exact: true}).press('Enter');
 	const card = page.getByRole('region', {name: 'permission request'});
 	await expect(card).toBeVisible();
 	const dialog = card.getByRole('alertdialog');
@@ -299,36 +307,43 @@ test('approval parts have named actions and no new contrast gaps in either theme
 	});
 	await expect(terminal).toHaveAttribute('aria-expanded', 'false');
 	await expect(page.locator('.shell-bottom-panel')).toHaveCount(0);
+	const allow = card.getByRole('radio', {name: 'Allow', exact: true});
+	const latest = page.getByRole('button', {name: 'latest', exact: true});
 	const focusOrder = [
+		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Collapse project threads'}),
 		switcher,
-		rail.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Project actions'}),
 		rail.locator('.thread-open'),
 		rail.locator('.sidebar-link', {hasText: 'archived'}),
-		rail.locator('.sidebar-link', {hasText: 'import sessions'}),
-		page.getByRole('button', {name: 'runtime details', exact: true}),
-		page.getByRole('button', {name: 'keyboard shortcuts', exact: true}),
+		page.getByRole('button', {name: 'usage and stats', exact: true}),
 		page.getByRole('button', {name: 'settings', exact: true}),
 		page.getByRole('button', {name: 'thread actions', exact: true}),
-		page.getByRole('button', {name: 'open project files', exact: true}),
-		page.getByRole('button', {name: 'open browser', exact: true}),
+		page.getByRole('button', {name: 'Thread details', exact: true}),
 		terminal,
-		page.getByRole('button', {name: /^switch to (light|dark) theme$/}),
+		page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 		page.getByRole('button', {name: 'command palette', exact: true}),
 		page.getByRole('region', {name: 'conversation', exact: true}),
 		...(await page.getByRole('button', {name: 'copy text', exact: true}).all()),
-		card.getByRole('button', {name: 'Allow', exact: true}),
-		card.getByRole('button', {name: 'Deny', exact: true}),
+		allow,
+		page.getByRole('button', {name: 'Show saved draft'}),
 		page.getByRole('button', {name: 'cancel turn', exact: true}),
-		page.getByRole('textbox', {name: 'message'}),
 	];
 	await focusOrder[0].focus();
 	for (const [index, control] of focusOrder.entries()) {
 		if (index > 0) await page.keyboard.press('Tab');
+		// Tabbing through copy buttons can scroll away from the end of a short viewport.
+		if (
+			control === allow &&
+			(await latest.and(page.locator(':focus')).count())
+		) {
+			await expect(latest).toHaveCSS('outline-width', '2px');
+			await page.keyboard.press('Tab');
+		}
 		await expect(control).toBeFocused();
-		if (index === focusOrder.length - 1)
-			await expect(control).toHaveCSS('outline-style', 'none');
-		else await expect(control).toHaveCSS('outline-width', '2px');
+		await expect(control).toHaveCSS('outline-width', '2px');
 	}
+	await page.getByRole('button', {name: 'Show saved draft'}).click();
 	await expect(
 		page.getByRole('button', {name: 'send', exact: true}),
 	).toBeDisabled();
@@ -341,11 +356,11 @@ test('approval parts have named actions and no new contrast gaps in either theme
 		page.getByRole('status').filter({hasText: 'approval'}),
 	).toBeVisible();
 	await expect(
-		card.getByRole('button', {name: 'Allow', exact: true}),
-	).toHaveClass(/ui-button--allow/);
+		card.getByRole('radio', {name: 'Allow', exact: true}),
+	).not.toBeChecked();
 	await expect(
-		card.getByRole('button', {name: 'Deny', exact: true}),
-	).toHaveClass(/ui-button--reject/);
+		card.getByRole('radio', {name: 'Deny', exact: true}),
+	).not.toBeChecked();
 	await page.emulateMedia({reducedMotion: 'reduce'});
 	for (const theme of ['dark', 'light']) {
 		await page.evaluate(theme => {
@@ -353,7 +368,7 @@ test('approval parts have named actions and no new contrast gaps in either theme
 		}, theme);
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 	}
-	await card.getByRole('button', {name: 'Deny', exact: true}).click();
+	await card.getByRole('radio', {name: 'Deny', exact: true}).press('2');
 	await expect(turnEnded(page)).toBeVisible();
 });
 
@@ -477,10 +492,7 @@ test('a child exit shows a failed turn without a stale ACP readiness claim in ei
 			document.documentElement.dataset.theme = theme;
 		}, theme);
 		await openFolderFromPalette(page, folder);
-		await page
-			.getByRole('button', {name: 'runtime details', exact: true})
-			.click();
-		const setup = page.getByRole('dialog', {name: 'runtime details'});
+		const setup = await openRuntimeSettings(page);
 		await expect(setup.locator('.runtime-rows')).toContainText(folder);
 		await page.keyboard.press('Escape');
 		await expect(setup).toBeHidden();
@@ -557,36 +569,42 @@ test('a child exit shows a failed turn without a stale ACP readiness claim in ei
 		).toBeEnabled();
 		await expect(page.locator('.ui-badge--success')).toHaveCount(0);
 		const selected = page.locator('.thread-row[data-selected="true"]');
-		const stateLabel = selected.locator('.thread-state-label');
-		await expect(stateLabel).toContainText('failed');
+		await expect(selected.getByRole('button')).toHaveAccessibleName(
+			`${await selected.locator('.thread-title').innerText()} · failed`,
+		);
 		await expect(selected).toHaveCSS(
 			'background-color',
 			theme === 'dark' ? 'rgb(32, 42, 59)' : 'rgb(230, 233, 253)',
 		);
 		await expect(selected).toHaveCSS('border-left-color', 'rgba(0, 0, 0, 0)');
-		const rendered = await stateLabel.evaluate(element => {
-			const style = getComputedStyle(element);
-			const rgb = (value: string) =>
-				value
-					.match(/[\d.]+/g)
-					?.slice(0, 3)
-					.map(Number) as [number, number, number];
-			const owner = element.closest('.thread-row');
-			if (!owner) throw new Error('Expected the selected thread row');
-			const row = getComputedStyle(owner);
-			return {
-				foreground: rgb(style.color),
-				background: rgb(
-					style.backgroundColor === 'rgba(0, 0, 0, 0)'
-						? row.backgroundColor
-						: style.backgroundColor,
-				),
-			};
-		});
+		const rendered = await selected
+			.locator('.thread-glyph')
+			.evaluate(element => {
+				const style = getComputedStyle(element);
+				const rgb = (value: string) =>
+					value
+						.match(/[\d.]+/g)
+						?.slice(0, 3)
+						.map(Number) as [number, number, number];
+				const owner = element.closest('.thread-row');
+				if (!owner) throw new Error('Expected the selected thread row');
+				const row = getComputedStyle(owner);
+				return {
+					foreground: rgb(style.color),
+					background: rgb(
+						style.backgroundColor === 'rgba(0, 0, 0, 0)'
+							? row.backgroundColor
+							: style.backgroundColor,
+					),
+				};
+			});
 		expect(
 			contrast(rendered.foreground, rendered.background),
 		).toBeGreaterThanOrEqual(4.5);
-		await expect(selected).toHaveCSS('border-left-width', '2px');
+		await expect(selected.getByRole('button')).toHaveAttribute(
+			'aria-current',
+			'true',
+		);
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 	}
 });

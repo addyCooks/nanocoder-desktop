@@ -4,7 +4,10 @@ import path from 'node:path';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {ProjectService} from '@/main/ipc/workspace-services';
 import {untilAborted} from '@/main/nanocoder/abort';
-import type {ProjectSupervisor} from '@/main/nanocoder/supervisor';
+import type {
+	ProjectProbeOwner,
+	ProjectSupervisor,
+} from '@/main/nanocoder/supervisor';
 import {canonicalPath} from '@/main/paths';
 import type {DesktopStore} from '@/main/store/contracts';
 import type {
@@ -121,13 +124,33 @@ export function createProjectService(
 				options.announceProject?.(project);
 				await untilAborted(validateRoot(project), signal);
 				signal.throwIfAborted();
-				options.store.projects.save({...project, trusted: false});
+				let owner: ProjectProbeOwner = {
+					ownsEntry: () => false,
+					isReady: () => false,
+				};
 				try {
 					const state = await untilAborted(
-						options.supervisor.probeProject({
-							...project,
-							trusted: false,
-						}),
+						options.supervisor.probeProject(
+							{...project, trusted: false},
+							{
+								signal,
+								beginProbe: claim => {
+									signal.throwIfAborted();
+									const current = get(projectId);
+									if (
+										current.canonicalRoot !== project.canonicalRoot ||
+										current.sessionCwd !== project.sessionCwd ||
+										current.trusted !== project.trusted
+									)
+										throw new IpcFailure(
+											'DENIED',
+											'The project changed while opening',
+										);
+									options.store.projects.save({...current, trusted: false});
+									owner = claim;
+								},
+							},
+						),
 						signal,
 					);
 					if (state.status === 'untrusted') {
@@ -147,7 +170,11 @@ export function createProjectService(
 					await untilAborted(validateRoot(project), signal);
 					signal.throwIfAborted();
 					const current = get(projectId);
-					if (current.canonicalRoot !== project.canonicalRoot)
+					if (
+						current.canonicalRoot !== project.canonicalRoot ||
+						current.sessionCwd !== project.sessionCwd ||
+						!owner.isReady()
+					)
 						throw new IpcFailure('DENIED', 'The project changed while opening');
 					const opened = {
 						...current,
@@ -159,7 +186,7 @@ export function createProjectService(
 					options.projectsChanged?.(projectId);
 					return {status: 'opened', project: opened, supervisor: state};
 				} catch (error) {
-					await options.supervisor.stop(projectId);
+					if (owner.ownsEntry()) await options.supervisor.stop(projectId);
 					throw error;
 				}
 			}),

@@ -2,6 +2,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import {checkPage} from '@/main/browser/origin';
 import {IpcFailure} from '@/main/ipc/handle-request';
+import {bodyFonts, codeFonts} from '@/shared/fonts';
 import {subagentLabel} from '@/shared/subagents';
 
 // SQLite replaces unpaired surrogates instead of preserving opaque IDs.
@@ -45,6 +46,8 @@ const browserDefaultUrl = z
 	.nullable();
 
 export const settingsPatch = z.strictObject({
+	bodyFont: z.enum(bodyFonts).optional(),
+	codeFont: z.enum(codeFonts).optional(),
 	publicBrowsingEnabled: z.boolean().optional(),
 	defaultMode: defaultMode.optional(),
 	editor: z.enum(['system', 'code', 'cursor', 'zed']).optional(),

@@ -124,8 +124,13 @@ function readSizes(): PanelSizes {
 export function usePanelSizes() {
 	const [sizes, setSizes] = React.useState<PanelSizes>(readSizes);
 	const update = React.useCallback(
-		(key: keyof PanelSizes, size: number | undefined) => {
+		(
+			key: keyof PanelSizes,
+			value: number | undefined | ((saved?: number) => number | undefined),
+		) => {
 			setSizes(previous => {
+				const size = typeof value === 'function' ? value(previous[key]) : value;
+				if (previous[key] === size) return previous;
 				const next = {...previous, [key]: size};
 				try {
 					globalThis.localStorage?.setItem(storageKey, JSON.stringify(next));

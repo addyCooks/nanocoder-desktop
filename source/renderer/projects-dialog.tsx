@@ -1,4 +1,5 @@
 import * as React from 'react';
+import {Icon} from '@/renderer/icons';
 import {Button} from '@/renderer/ui';
 import type {ProjectInfo} from '@/shared/ipc';
 
@@ -35,7 +36,7 @@ export function ProjectsDialogBody({
 							const body = (
 								<>
 									<span className="projects-dialog-glyph" aria-hidden="true">
-										⌗
+										<Icon name="folder" />
 									</span>
 									<span className="projects-dialog-text">
 										<span className="projects-dialog-name">
@@ -46,13 +47,8 @@ export function ProjectsDialogBody({
 												className="projects-dialog-root"
 												title={project.canonicalRoot}
 											>
-												{project.canonicalRoot}
+												<bdi>{project.canonicalRoot}</bdi>
 											</span>
-											{selected && (
-												<span className="projects-dialog-status">
-													{' · selected'}
-												</span>
-											)}
 											{!available && (
 												<span className="projects-dialog-status">
 													{` · folder ${project.availability}`}

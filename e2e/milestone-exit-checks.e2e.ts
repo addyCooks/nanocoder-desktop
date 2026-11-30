@@ -17,6 +17,7 @@ import {
 import {setupProject} from '@/main/nanocoder/fixtures/real-nanocoder';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
+import {expectRuntimeProcess, openRuntimeSettings} from './qa/runtime-settings';
 import {turnEnded} from './qa/turn-state';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -164,7 +165,7 @@ test('five fresh processes expose a usable project list within the startup media
 				const add = projects.getByRole('button', {name: 'add project folder'});
 				await add.press('Enter');
 				await expect(projects).toBeHidden();
-				await expect(page.locator('.footer-acp--success')).toHaveCount(0);
+				await expectRuntimeProcess(page, '○ not started');
 			}),
 		);
 	}
@@ -200,9 +201,7 @@ test('records open-action to rendered ACP ready without claiming spawn breakdown
 		}));
 		const start = performance.now();
 		await open.press('Enter');
-		await expect(page.locator('.footer-acp--success')).toContainText(
-			'✓ acp · ready',
-		);
+		await expect(page.getByRole('textbox', {name: 'message'})).toBeEnabled();
 		const openToReadyMs = performance.now() - start;
 		console.info(
 			'PERF-02-proxy',
@@ -212,7 +211,7 @@ test('records open-action to rendered ACP ready without claiming spawn breakdown
 				nanocoder: realCli
 					? 'real override, isolated scripted config'
 					: 'fake 9.9.9',
-				method: 'before renderer Enter action to rendered ACP ready badge',
+				method: 'before renderer Enter action to enabled message composer',
 				includes:
 					'picker stub, canonical/store/trust work, launch, IPC, render',
 				breakdown: 'spawn/initialize and MCP startup not separately measured',
@@ -220,7 +219,7 @@ test('records open-action to rendered ACP ready without claiming spawn breakdown
 				investigate: openToReadyMs > 5000,
 			}),
 		);
-		await expect(page.getByRole('textbox', {name: 'message'})).toBeEnabled();
+		await expectRuntimeProcess(page, '✓ ACP connected');
 	}, realCli);
 });
 
@@ -228,10 +227,7 @@ test('empty and whitespace exit-check overrides select only the fake runtime', a
 	for (const realCli of ['', ' \t\r\n ']) {
 		await fixture(async (app, page, project) => {
 			const cli = path.join(path.dirname(project), 'nanocoder/dist/cli.js');
-			await page
-				.getByRole('button', {name: 'runtime details', exact: true})
-				.click();
-			const setup = page.getByRole('dialog', {name: 'runtime details'});
+			const setup = await openRuntimeSettings(page);
 			await expect(setup.locator('.runtime-rows')).toContainText('9.9.9');
 			await expect(setup.locator('.runtime-rows')).toContainText(cli);
 			await page.keyboard.press('Escape');
@@ -240,7 +236,7 @@ test('empty and whitespace exit-check overrides select only the fake runtime', a
 			await page
 				.getByRole('button', {name: 'open a project folder', exact: true})
 				.click();
-			await expect(page.locator('.footer-acp--success')).toBeVisible();
+			await expectRuntimeProcess(page, '✓ ACP connected');
 		}, realCli);
 	}
 });
@@ -313,8 +309,9 @@ test('keyboard project, palette and approval journey exposes named roles and sta
 		await input.press('Enter');
 		const approval = page.getByRole('alertdialog');
 		await expect(approval).toBeFocused();
-		await expect(approval.getByRole('button', {name: 'Allow'})).toBeEnabled();
-		await expect(approval.getByRole('button', {name: 'Deny'})).toBeEnabled();
+		await expect(approval.getByRole('radio', {name: 'Allow'})).toBeEnabled();
+		await expect(approval.getByRole('radio', {name: 'Deny'})).toBeEnabled();
+		await page.getByRole('button', {name: 'Show saved draft'}).press('Enter');
 		const waiting = await accessibleControls(page);
 		const send = waiting.find(
 			node => node.role?.value === 'button' && node.name?.value === 'send',
@@ -325,7 +322,7 @@ test('keyboard project, palette and approval journey exposes named roles and sta
 					property.name === 'disabled' && property.value.value === true,
 			),
 		).toBe(true);
-		await page.keyboard.press('2');
+		await approval.getByRole('radio', {name: 'Deny'}).press('2');
 		await expect(approval).toHaveCount(0);
 		await expect(input).toBeFocused();
 		await expect(turnEnded(page)).toBeVisible();

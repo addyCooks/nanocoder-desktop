@@ -1,5 +1,6 @@
 @import "@fontsource/fira-code/400.css";
 @import "./tokens.css";
+@import "./fonts.css";
 
 :root {
 	color-scheme: dark;
@@ -18,6 +19,23 @@
 
 * {
 	box-sizing: border-box;
+}
+
+/* Keep native drag handles, including horizontal handles on long code. */
+@media (forced-colors: none) {
+	:root {
+		--scrollbar-width: thin;
+		scrollbar-color: color-mix(
+				in srgb,
+				var(--colors-on-surface-muted) 75%,
+				var(--colors-surface)
+			)
+			transparent;
+	}
+
+	* {
+		scrollbar-width: var(--scrollbar-width);
+	}
 }
 
 body {
@@ -156,10 +174,6 @@ pre,
 
 .ui-badge-glyph--failed {
 	color: var(--components-status-badge-failed-text-color);
-}
-
-.ui-badge-glyph--success {
-	color: var(--colors-success);
 }
 
 .ui-badge-glyph--muted {

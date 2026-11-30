@@ -130,9 +130,19 @@ async function startApp(
 		})) as typeof dialog.showMessageBox;
 	});
 	const page = await app.firstWindow();
+	page.setDefaultTimeout(15_000);
 	await page.emulateMedia({reducedMotion: 'reduce'});
 	await setWidth(page, WIDTHS[0]);
 	return {app, page};
+}
+
+export async function openSavedSessions(page: Page): Promise<void> {
+	await page
+		.getByRole('button', {name: 'Project actions', exact: true})
+		.click();
+	await page
+		.getByRole('menuitem', {name: 'Import saved sessions…', exact: true})
+		.click();
 }
 
 export async function launchCapture(

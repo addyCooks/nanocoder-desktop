@@ -20,6 +20,7 @@ import type {ProjectEvent} from '@/shared/ipc';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openFolderFromPalette} from './qa/open-folder';
+import {openRuntimeSettings, runtimePanel} from './qa/runtime-settings';
 import {turnEnded} from './qa/turn-state';
 import {visibleTextContrast} from './qa/ui-contrast';
 
@@ -270,21 +271,16 @@ for (const theme of ['dark', 'light'] as const) {
 						failed.value.thread.nanocoderSessionId,
 					);
 				} else {
-					const confirmation = page.getByRole('dialog', {
-						name: action === 'new' ? 'new thread' : 'remove from desktop',
-						exact: true,
-					});
-					await expect(confirmation).toBeVisible();
-					await confirmation
-						.getByRole('button', {
-							name:
-								action === 'new'
-									? 'keep as new thread draft'
-									: 'remove from desktop',
+					if (action === 'remove') {
+						const confirmation = page.getByRole('dialog', {
+							name: 'remove from desktop',
 							exact: true,
-						})
-						.click();
-					await expect(confirmation).toBeHidden();
+						});
+						await confirmation
+							.getByRole('button', {name: 'remove from desktop', exact: true})
+							.click();
+						await expect(confirmation).toBeHidden();
+					}
 					await expect(notice).toHaveCount(0);
 					const after = await page.evaluate(async scope => {
 						const {desktop} = window as unknown as {desktop: DesktopApi};
@@ -310,6 +306,9 @@ for (const theme of ['dark', 'light'] as const) {
 						expect(created).toHaveLength(1);
 						expect(created[0].nanocoderSessionId).toBeNull();
 						expect(created[0].runState).toBe('new');
+						await expect(input).toBeFocused();
+						await input.fill('unsent recovery draft');
+						await expect(input).toHaveValue('unsent recovery draft');
 					} else {
 						expect(after.threads.some(row => row.id === scope.threadId)).toBe(
 							false,
@@ -408,7 +407,7 @@ test('a failed turn keeps the unsent draft typed while it ran', async () => {
 		.getByRole('main', {name: 'conversation workspace'})
 		.getByRole('region', {name: 'Nanocoder recovery', exact: true});
 	await expect(recovery).toContainText('exit code 3');
-	await expect(recovery).toContainText('Nanocoder stopped unexpectedly');
+	await expect(recovery).toContainText('Nanocoder stopped during the turn');
 	await expect(recovery).toContainText(
 		'your thread and unsent draft are still here.',
 	);
@@ -424,8 +423,8 @@ test('ordinary reopen preserves the existing conversation when no replay is prod
 	await page.getByRole('button', {name: 'send', exact: true}).click();
 	await page
 		.getByRole('region', {name: 'permission request'})
-		.getByRole('button', {name: 'Deny', exact: true})
-		.click();
+		.getByRole('radio', {name: 'Deny', exact: true})
+		.press('2');
 	await expect(turnEnded(page)).toBeVisible();
 	const conversation = page.getByRole('list', {name: 'conversation'});
 	// The author label is a row of its own, so compare messages, not rows.
@@ -433,7 +432,7 @@ test('ordinary reopen preserves the existing conversation when no replay is prod
 	const expected = [
 		/fixture conversation$/,
 		/^Working on it\.$/,
-		/execute_bash: echo hi$/,
+		/execute_bash: echo hi\s+failed$/,
 		/^Tool denied\.$/,
 	];
 	const before = await conversation.innerText();
@@ -507,8 +506,8 @@ for (const {failure, action} of [
 		).toBeVisible();
 		await page
 			.getByRole('region', {name: 'permission request'})
-			.getByRole('button', {name: 'Deny', exact: true})
-			.click();
+			.getByRole('radio', {name: 'Deny', exact: true})
+			.press('2');
 		await expect(turnEnded(page)).toBeVisible();
 		await expect(page.getByRole('alert')).toHaveCount(0);
 		expect(
@@ -588,11 +587,8 @@ test('diagnostics export reviews the exact snapshot and cancellation never write
 			return {canceled: false, filePath: target};
 		}) as typeof dialog.showSaveDialog;
 	}, target);
-	await page
-		.getByRole('button', {name: 'runtime details', exact: true})
-		.click();
-	await page
-		.getByRole('dialog', {name: 'runtime details'})
+	await openRuntimeSettings(page);
+	await runtimePanel(page)
 		.getByRole('button', {name: 'review diagnostics', exact: true})
 		.click();
 	const diagnostics = page.getByRole('dialog', {
@@ -701,13 +697,33 @@ test('repeated fake-child signal exits exhaust automatic recovery until explicit
 		}, projectId);
 		if (!child?.pid || child.cwd !== root)
 			throw new Error('Missing isolated fake child');
+		const eventCount = await page.evaluate(
+			() =>
+				(window as unknown as {recoveryEvents: ProjectEvent[]}).recoveryEvents
+					.length,
+		);
 		process.kill(child.pid, 'SIGTERM');
 		await expect
-			.poll(async () => {
-				const state = await getState();
-				return {status: state.status, attempt: state.restart.attempt};
-			})
-			.toEqual({status: 'failed', attempt: Math.min(attempt, 3)});
+			.poll(() =>
+				page.evaluate(
+					({projectId, eventCount}) => {
+						const {recoveryEvents} = window as unknown as {
+							recoveryEvents: ProjectEvent[];
+						};
+						return recoveryEvents
+							.slice(eventCount)
+							.flatMap(event =>
+								event.projectId === projectId &&
+								event.type === 'supervisor' &&
+								event.state.status === 'failed'
+									? [event.state.restart.attempt]
+									: [],
+							);
+					},
+					{projectId, eventCount},
+				),
+			)
+			.toContain(Math.min(attempt, 3));
 		if (attempt <= 3)
 			await expect
 				.poll(async () => (await getState()).status, {timeout: 10_000})
@@ -759,7 +775,7 @@ test('built main refuses unknown recovery handles and renderer-supplied paths or
 test('runtime details reviews diagnostics with computed presentation in both themes and widths', async () => {
 	await open();
 	const runtime = page.getByRole('button', {
-		name: 'runtime details',
+		name: 'settings',
 		exact: true,
 	});
 	for (const theme of ['dark', 'light']) {
@@ -768,12 +784,8 @@ test('runtime details reviews diagnostics with computed presentation in both the
 		}, theme);
 		for (const width of [1240, 1020, 840]) {
 			await page.setViewportSize({width, height: 900});
-			await runtime.click();
-			const details = page.getByRole('dialog', {name: 'runtime details'});
-			await expect(details.locator('.dialog-shell')).toHaveCSS(
-				'border-radius',
-				'15px',
-			);
+			const details = await openRuntimeSettings(page);
+			await expect(details).toHaveCSS('border-radius', '10px');
 			await expect(
 				details.getByRole('button', {name: 'review diagnostics', exact: true}),
 			).toBeVisible();
@@ -782,9 +794,8 @@ test('runtime details reviews diagnostics with computed presentation in both the
 			await expect(runtime).toBeFocused();
 		}
 	}
-	await runtime.click();
-	await page
-		.getByRole('dialog', {name: 'runtime details'})
+	await openRuntimeSettings(page);
+	await runtimePanel(page)
 		.getByRole('button', {name: 'review diagnostics', exact: true})
 		.click();
 	const diagnostics = page.getByRole('dialog', {

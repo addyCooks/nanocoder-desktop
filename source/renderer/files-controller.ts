@@ -46,7 +46,7 @@ export const emptyFilesState = (projectId: string | null): FilesState => ({
 const joinPath = (directory: string, name: string): string =>
 	directory ? `${directory}/${name}` : name;
 
-const parentPath = (path: string): string =>
+export const parentPath = (path: string): string =>
 	path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
 
 // Lazy project tree state: one directory per request, expanded folders kept,

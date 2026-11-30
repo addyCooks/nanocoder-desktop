@@ -1,4 +1,5 @@
 import * as React from 'react';
+import type {AcpBadge} from '@/renderer/supervisor-state';
 import {Button} from '@/renderer/ui';
 import type {
 	CapabilityGates,
@@ -8,6 +9,8 @@ import type {
 } from '@/shared/ipc';
 
 export interface RuntimeDialogProps {
+	desktopVersion?: string;
+	acp?: AcpBadge | null;
 	runtime: IpcResult<NanocoderRuntime> | null;
 	processState: SupervisorState | null;
 	projectRoot: string | null;
@@ -19,8 +22,13 @@ export interface RuntimeDialogProps {
 	onDiagnostics(): void;
 }
 
-function processLabel(state: SupervisorState | null): string {
-	if (state?.status === 'ready') return '✓ ACP connected';
+function processLabel(
+	state: SupervisorState | null,
+	acp: AcpBadge | null | undefined,
+): string {
+	if (acp?.status === 'acp-exited')
+		return `× ACP exited${acp.exitCode === undefined ? '' : ` (${acp.exitCode})`}`;
+	if (acp?.status === 'acp-ready') return '✓ ACP connected';
 	return `○ ${state?.status ?? 'not started'}`;
 }
 
@@ -35,6 +43,8 @@ function sourceLabel(runtime: NanocoderRuntime): string {
 }
 
 export function RuntimeDialogBody({
+	desktopVersion,
+	acp,
 	runtime,
 	processState,
 	projectRoot,
@@ -46,36 +56,44 @@ export function RuntimeDialogBody({
 	return (
 		<>
 			{reason && <p role="status">{reason}</p>}
-			{runtime?.ok && (
-				<dl className="runtime-rows">
+			<dl className="runtime-rows">
+				{desktopVersion && (
 					<div>
-						<dt>Nanocoder</dt>
-						<dd>
-							{runtime.value.version} · {sourceLabel(runtime.value)}
-						</dd>
+						<dt>Desktop</dt>
+						<dd>{desktopVersion}</dd>
 					</div>
-					<div>
-						<dt>Node.js</dt>
-						<dd>{runtime.value.nodeVersion}</dd>
-					</div>
-					<div>
-						<dt>process</dt>
-						<dd>{processLabel(processState)}</dd>
-					</div>
-					<div>
-						<dt>project root</dt>
-						<dd>{projectRoot ?? 'no project selected'}</dd>
-					</div>
-					<div>
-						<dt>CLI path</dt>
-						<dd>{runtime.value.cliPath}</dd>
-					</div>
-					<div>
-						<dt>runtime path</dt>
-						<dd>{runtime.value.nodePath}</dd>
-					</div>
-				</dl>
-			)}
+				)}
+				<div>
+					<dt>process</dt>
+					<dd>{processLabel(processState, acp)}</dd>
+				</div>
+				{runtime?.ok && (
+					<>
+						<div>
+							<dt>Nanocoder</dt>
+							<dd>
+								{runtime.value.version} · {sourceLabel(runtime.value)}
+							</dd>
+						</div>
+						<div>
+							<dt>Node.js</dt>
+							<dd>{runtime.value.nodeVersion}</dd>
+						</div>
+						<div>
+							<dt>project root</dt>
+							<dd>{projectRoot ?? 'no project selected'}</dd>
+						</div>
+						<div>
+							<dt>CLI path</dt>
+							<dd>{runtime.value.cliPath}</dd>
+						</div>
+						<div>
+							<dt>runtime path</dt>
+							<dd>{runtime.value.nodePath}</dd>
+						</div>
+					</>
+				)}
+			</dl>
 			{runtime && !runtime.ok && (
 				<>
 					<p role="alert">{runtime.error.message}</p>

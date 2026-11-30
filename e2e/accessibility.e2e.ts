@@ -164,7 +164,7 @@ const areas: Array<{
 	{
 		name: 'files',
 		open: async () => {
-			await page.getByRole('button', {name: 'open project files'}).click();
+			await page.getByRole('button', {name: 'Toggle workbench'}).click();
 			await expect(page.getByRole('tab', {name: 'files'})).toBeVisible();
 		},
 		close: async () => {},
@@ -278,10 +278,11 @@ test('A11Y-02 the tab index rule reports a positive tab index when one is presen
 
 for (const opener of [
 	'command palette',
-	'keyboard shortcuts',
+	'usage and stats',
 	'settings',
 	'switch project',
 	'thread actions',
+	'Thread details',
 ]) {
 	test(`A11Y-02 A11Y-03 the ${opener} dialog names every control, closes on Escape and returns focus to what opened it`, async () => {
 		const trigger = page.getByRole('button', {name: opener, exact: true});
@@ -299,7 +300,7 @@ for (const opener of [
 }
 
 test('A11Y-03 the shell exposes one main landmark, and every region and navigation landmark has a name', async () => {
-	await page.getByRole('button', {name: 'open project files'}).click();
+	await page.getByRole('button', {name: 'Toggle workbench'}).click();
 	const nodes = await axNodes();
 	const landmarks = (role: string) =>
 		nodes.filter(node => !node.ignored && node.role?.value === role);

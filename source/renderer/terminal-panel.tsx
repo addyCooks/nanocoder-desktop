@@ -1,3 +1,4 @@
+import {Ellipsis, Square} from 'lucide-react';
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
 import type {TerminalAction} from '@/renderer/terminal-controller';
@@ -34,6 +35,9 @@ export function TerminalPanel({
 }) {
 	const view = React.useRef<TerminalHandle>(null);
 	const returnFocus = React.useRef<HTMLButtonElement>(null);
+	const optionsButton = React.useRef<HTMLButtonElement>(null);
+	const options = React.useRef<HTMLDivElement>(null);
+	const optionsId = React.useId();
 	const [screenReader, setScreenReader] = React.useState(false);
 	const [viewFailed, setViewFailed] = React.useState(false);
 	const running = snapshot?.status === 'running';
@@ -62,10 +66,20 @@ export function TerminalPanel({
 				<Button
 					ref={returnFocus}
 					aria-label="focus your terminal"
+					title="focus your terminal"
 					onClick={() => view.current?.focus()}
 				>
-					terminal
+					<Icon name="terminal" size={15} /> Terminal
 				</Button>
+				<span
+					className="terminal-identity"
+					title={
+						snapshot?.shell ? `${projectName} · ${snapshot.shell}` : projectName
+					}
+				>
+					{projectName}
+					{snapshot?.shell && ` · ${snapshot.shell.split(/[\\/]/u).at(-1)}`}
+				</span>
 				<span className="terminal-state" role="status">
 					{running ? '●' : status === 'failed' ? '✕' : '○'} {status}
 					{snapshot?.exitCode !== null && snapshot?.exitCode !== undefined
@@ -75,10 +89,11 @@ export function TerminalPanel({
 				<div className="terminal-actions">
 					{serverUrl && (
 						<Button
+							aria-label={`Preview ${new URL(serverUrl).host} in the browser`}
 							title={`open ${serverUrl} in the browser`}
 							onClick={() => onOpenUrl(serverUrl)}
 						>
-							open {new URL(serverUrl).host} in the browser
+							Preview
 						</Button>
 					)}
 					{!running && (
@@ -98,35 +113,69 @@ export function TerminalPanel({
 								: 'start terminal'}
 						</Button>
 					)}
-					{running && (
-						<Button
-							disabled={busy || !!disabledReason}
-							onClick={event => {
-								void run('restart', event.currentTarget);
-							}}
-						>
-							restart
-						</Button>
-					)}
 					<Button
-						disabled={busy || !snapshot}
-						onClick={() => {
-							void onAction('clear');
-						}}
-					>
-						clear
-					</Button>
-					<Button
+						aria-label="stop"
+						title="stop terminal"
 						disabled={pending || loading || !snapshot || status === 'stopped'}
 						onClick={() => {
 							void onAction('stop');
 						}}
 					>
-						stop
+						<Square size={14} aria-hidden="true" />
 					</Button>
+					<Button
+						ref={optionsButton}
+						popoverTarget={optionsId}
+						className="terminal-options-button"
+						aria-label="terminal options"
+						title="terminal options"
+					>
+						<Ellipsis size={16} aria-hidden="true" />
+					</Button>
+					<div
+						id={optionsId}
+						ref={options}
+						popover="auto"
+						className="terminal-options"
+						role="group"
+						aria-label="terminal options"
+					>
+						{running && (
+							<Button
+								disabled={busy || !!disabledReason}
+								onClick={() => {
+									options.current?.hidePopover();
+									const target = optionsButton.current;
+									if (target) {
+										target.focus();
+										void run('restart', target);
+									}
+								}}
+							>
+								Restart terminal
+							</Button>
+						)}
+						<Button
+							disabled={busy || !snapshot}
+							onClick={() => {
+								options.current?.hidePopover();
+								optionsButton.current?.focus();
+								void onAction('clear');
+							}}
+						>
+							Clear output
+						</Button>
+						<Button
+							aria-pressed={screenReader}
+							onClick={() => setScreenReader(value => !value)}
+						>
+							Screen-reader mode {screenReader ? 'on' : 'off'}
+						</Button>
+					</div>
 					<Button
 						className="close-button"
 						aria-label="close terminal panel"
+						title="close terminal panel"
 						onClick={onClose}
 					>
 						<Icon name="close" size={16} />
@@ -134,10 +183,6 @@ export function TerminalPanel({
 				</div>
 			</header>
 			<div className="terminal-session">
-				<p className="terminal-identity">
-					your terminal · {projectName} ·{' '}
-					{snapshot?.shell ?? 'shell starts on request'} · one PTY
-				</p>
 				{(error || snapshot?.reason || disabledReason || viewFailed) && (
 					<p className="terminal-error" role="alert">
 						{error ??
@@ -146,16 +191,8 @@ export function TerminalPanel({
 							'The terminal view could not be loaded. Stop the terminal before retrying.'}
 					</p>
 				)}
-				{status === 'stopped' && !snapshot?.output && !disabledReason && (
-					<p className="terminal-hint">
-						no shell is running. choose start terminal to open one in{' '}
-						{projectName}.
-					</p>
-				)}
 				{snapshot?.truncated && (
-					<p className="terminal-hint">
-						older output discarded from the bounded buffer
-					</p>
+					<p className="terminal-hint">Older output is no longer available.</p>
 				)}
 				<TerminalView
 					ref={view}
@@ -169,17 +206,9 @@ export function TerminalPanel({
 					onOpenUrl={onOpenUrl}
 				/>
 			</div>
-			<footer className="terminal-help">
-				<p id="terminal-help">
-					ctrl+shift+tab leaves terminal focus · bounded in-memory scrollback
-				</p>
-				<Button
-					aria-pressed={screenReader}
-					onClick={() => setScreenReader(value => !value)}
-				>
-					screen-reader mode {screenReader ? 'on' : 'off'}
-				</Button>
-			</footer>
+			<p id="terminal-help" className="terminal-help">
+				Ctrl+Shift+Tab leaves terminal focus
+			</p>
 		</section>
 	);
 }

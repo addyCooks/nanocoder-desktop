@@ -322,7 +322,6 @@ const StreamRow = React.memo(function StreamRow({
 		case 'agent':
 			content = (
 				<>
-					<CopyMessage text={item.text} />
 					<ReportedMetadata metadata={item.metadata} />
 					<div data-find-id={transcriptFieldId(rowKey, 'agent')}>
 						<AgentMarkdown text={item.text} />
@@ -332,6 +331,7 @@ const StreamRow = React.memo(function StreamRow({
 							▌
 						</span>
 					)}
+					<CopyMessage text={item.text} />
 				</>
 			);
 			break;
@@ -410,10 +410,6 @@ const StreamRow = React.memo(function StreamRow({
 					>
 						{glyph(item.status)}
 					</span>
-					{item.status === 'completed' && (
-						<span className="sr-only">completed </span>
-					)}
-					{word && <span className="stream-tool-state">{word} </span>}
 					{item.toolKind && !kindInTitle && (
 						<span className="stream-tool-verb">{item.toolKind} </span>
 					)}
@@ -424,6 +420,11 @@ const StreamRow = React.memo(function StreamRow({
 						>
 							{item.title}
 						</code>
+					)}
+					{word ? (
+						<span className="stream-tool-state">{word}</span>
+					) : (
+						<span className="sr-only">completed</span>
 					)}
 				</>
 			);
@@ -764,12 +765,6 @@ export function ConversationStream({
 	]);
 	React.useEffect(() => clearTranscriptFind, []);
 	const context = transcript.context;
-	const percentage = context
-		? Math.min(
-				100,
-				Math.max(0, Math.round((context.used / context.size) * 100)),
-			)
-		: 0;
 	return (
 		<CopyContext.Provider value={onCopy}>
 			<LocalUrlContext.Provider value={onOpenLocalUrl}>
@@ -860,28 +855,16 @@ export function ConversationStream({
 							</details>
 						)}
 						{context && (
-							<div className="stream-context">
-								<p>
-									reported context: {context.used} / {context.size} tokens
-									{context.cost && (
-										<>
-											{' '}
-											· session cost: {context.cost.amount}{' '}
-											{context.cost.currency}
-										</>
-									)}
-								</p>
-								<div
-									role="progressbar"
-									aria-label="reported context use"
-									aria-valuemin={0}
-									aria-valuemax={100}
-									aria-valuenow={percentage}
-									aria-valuetext={`${context.used} of ${context.size} reported context tokens`}
-								>
-									<span style={{width: `${percentage}%`}} />
-								</div>
-							</div>
+							<p className="stream-context">
+								reported context: {context.used} / {context.size} tokens
+								{context.cost && (
+									<>
+										{' '}
+										· session cost: {context.cost.amount}{' '}
+										{context.cost.currency}
+									</>
+								)}
+							</p>
 						)}
 						{children}
 					</section>

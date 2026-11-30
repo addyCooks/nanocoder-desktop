@@ -102,6 +102,13 @@ test('palette import saved sessions focuses the first offered row, then refresh 
 		await runImportCommand();
 		await expect(refresh).toBeFocused();
 		await expect(imports).toContainText('no sessions offered for import');
+		await imports
+			.getByRole('button', {name: 'back to selected thread'})
+			.press('Enter');
+		await expect(imports).toBeHidden();
+		await expect(
+			page.getByRole('button', {name: 'command palette'}),
+		).toBeFocused();
 	} finally {
 		await test.step('close the hidden app', () => app.close(), {
 			timeout: 5_000,

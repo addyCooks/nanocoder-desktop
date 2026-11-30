@@ -10,7 +10,6 @@ import {renderToStaticMarkup} from 'react-dom/server';
 import {
 	ThreadRecoveryNotice,
 	type ThreadRecoveryNoticeProps,
-	ViewOnlyFooter,
 } from '@/renderer/thread-recovery-notice';
 import type {ThreadInfo} from '@/shared/ipc';
 import {missingSessionReason} from '@/shared/retention';
@@ -46,6 +45,7 @@ test('CHAT-09 view-only notice explains missing history and retains escaped desk
 	t.true(html.includes('view-only'));
 	t.true(html.includes('Nanocoder no longer has this chat'));
 	t.true(html.includes('session settings'));
+	t.true(html.includes('in memory in this window only'));
 	t.true(html.includes('＋ new thread in tide'));
 	t.true(html.includes('remove from desktop'));
 	t.true(html.includes('&lt;script&gt;manual fixture&lt;/script&gt;'));
@@ -68,22 +68,6 @@ test('view-only new-thread action names the project and never invents one', t =>
 	const unnamed = render({...props, projectName: undefined});
 	t.true(unnamed.includes('＋ new thread</button>'));
 	t.false(unnamed.includes('new thread in'));
-});
-
-test('view-only footer keeps the composer hidden and says messages still shown are memory-only', t => {
-	const html = renderToStaticMarkup(createElement(ViewOnlyFooter));
-	t.true(html.includes('composer hidden'));
-	t.true(
-		html.includes(
-			'any messages still shown are held in memory in this window only',
-		),
-	);
-	t.true(
-		html.includes(
-			'removing desktop metadata does not delete Nanocoder history',
-		),
-	);
-	t.false(html.includes('<textarea'));
 });
 
 test('retryable failure offers only explicit same-thread retry with its safe reason and no replacement-session action', t => {

@@ -19,6 +19,7 @@ import {
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab, workbenchToggle} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 const shortcut = process.platform === 'darwin' ? 'Meta+p' : 'Control+p';
@@ -130,6 +131,12 @@ test.afterEach(async () => {
 	if (work) rmSync(work, {recursive: true, force: true});
 });
 
+const fileSearch = () =>
+	page.getByRole('combobox', {
+		name: 'find a file in this project',
+		exact: true,
+	});
+
 async function sendMessage(text: string) {
 	const box = page.getByRole('textbox', {name: 'message'});
 	await box.fill(text);
@@ -164,8 +171,15 @@ test('FILE-03 transcript tool locations open preview at line or review diff, and
 	await openLong.click();
 	const preview = page.locator('.file-preview');
 	await expect(preview).toBeVisible();
-	await expect(preview.locator('.file-preview-path')).toHaveText('src/long.ts');
-	await expect(preview.locator('.file-preview-meta')).toContainText('line 45');
+	await page
+		.getByLabel('file details for long.ts', {exact: true})
+		.press('Enter');
+	await expect(page.locator('.file-preview-path')).toHaveText('src/long.ts');
+	await expect(page.locator('.file-preview-meta')).toContainText('line 45');
+	await expect(preview.locator('.cm-scroller')).toHaveCSS(
+		'scrollbar-width',
+		'thin',
+	);
 	await expect(preview.locator('.cm-target-line')).toContainText('line45');
 
 	// Plan file URI inside the project opens preview at its line; external URI stays plain.
@@ -178,10 +192,9 @@ test('FILE-03 transcript tool locations open preview at line or review diff, and
 		page.getByText('plan file not opened: https://example.com/plan.md'),
 	).toBeVisible();
 	await openPlan.click();
-	await expect(preview.locator('.file-preview-path')).toHaveText(
-		'docs/plan.md',
-	);
-	await expect(preview.locator('.file-preview-meta')).toContainText('line 4');
+	await page.getByLabel('file details for plan.md', {exact: true}).click();
+	await expect(page.locator('.file-preview-path')).toHaveText('docs/plan.md');
+	await expect(page.locator('.file-preview-meta')).toContainText('line 4');
 
 	// Changed file tool location opens Review diff instead of plain preview.
 	await sendMessage('edit src/a.ts');
@@ -254,6 +267,10 @@ test('FILE-03 transcript tool locations open preview at line or review diff, and
 		hasText: 'extra202',
 	});
 	await expect(targetA).toBeVisible();
+	await expect(page.locator('.diff-lines')).toHaveCSS(
+		'scrollbar-width',
+		'thin',
+	);
 	await expect(async () => {
 		const inView = await page.evaluate(() => {
 			const scroller = document.querySelector<HTMLElement>('.diff-lines');
@@ -322,7 +339,7 @@ test('FILE-01 TERM-01 Cmd/Ctrl+P file picker opens previews, restores focus on E
 	await composer.focus();
 	await page.keyboard.press(shortcut);
 
-	const dialog = page.getByRole('dialog', {name: 'go to file'});
+	const dialog = page.locator('#workbench-panel-files');
 	await expect(dialog).toBeVisible();
 	const search = dialog.getByRole('combobox', {
 		name: 'find a file in this project',
@@ -349,7 +366,7 @@ test('FILE-01 TERM-01 Cmd/Ctrl+P file picker opens previews, restores focus on E
 	await search.fill('long.ts');
 	await expect(dialog.getByRole('option', {name: /long\.ts/i})).toBeVisible();
 	await search.press('Enter');
-	await expect(dialog).toBeHidden();
+	await expect(page.locator('.file-preview')).toBeFocused();
 	await expect(page.locator('.file-preview-path')).toHaveText('src/long.ts');
 
 	// While terminal owns input, Cmd/Ctrl+P must not open the file picker.
@@ -358,7 +375,83 @@ test('FILE-01 TERM-01 Cmd/Ctrl+P file picker opens previews, restores focus on E
 	await expect(terminalArea).toBeAttached();
 	await terminalArea.focus();
 	await page.keyboard.press(shortcut);
-	await expect(dialog).toBeHidden();
+	await expect(terminalArea).toBeFocused();
+});
+
+test('the workbench reopens the last tab, returns focus on close and opens Files directly by shortcut', async () => {
+	await start();
+	const toggle = workbenchToggle(page);
+	const files = page.getByRole('tab', {name: 'files', exact: true});
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await toggle.click();
+	await expect(files).toHaveAttribute('aria-selected', 'true');
+
+	for (const name of ['review', 'browser']) {
+		const tab = page.getByRole('tab', {name, exact: true});
+		await tab.click();
+		await page.getByRole('button', {name: 'close panel'}).click();
+		await expect(tab).toBeHidden();
+		await expect(toggle).toBeFocused();
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await toggle.press('Enter');
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+	}
+
+	await toggle.click();
+	await expect(toggle).toBeFocused();
+	await page.keyboard.press(shortcut);
+	await expect(files).toHaveAttribute('aria-selected', 'true');
+	const search = fileSearch();
+	await expect(search).toBeFocused();
+	await search.press('Escape');
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await expect(toggle).toBeFocused();
+});
+
+test('quick open returns to Browser and Review controls and forgets an abandoned search', async () => {
+	await start();
+	await openWorkbenchTab(page, 'browser');
+	const address = page.locator('.browser-toolbar .browser-address');
+	const search = fileSearch();
+	await address.focus();
+	await page.keyboard.press(shortcut);
+	await expect(search).toBeFocused();
+	await search.press('Escape');
+	await expect(address).toBeFocused();
+
+	await page.getByRole('tab', {name: 'review'}).click();
+	const refresh = page
+		.getByRole('group', {name: 'filter changes'})
+		.getByRole('button', {name: 'refresh'});
+	await refresh.focus();
+	await page.keyboard.press(shortcut);
+	await expect(search).toBeFocused();
+	await search.press('Escape');
+	await expect(refresh).toBeFocused();
+
+	await page.keyboard.press(shortcut);
+	await expect(search).toBeFocused();
+	const filesTab = page.getByRole('tab', {name: 'files'});
+	await filesTab.focus();
+	await search.focus();
+	await search.press('Escape');
+	await expect(filesTab).toBeFocused();
+});
+
+test('quick-open restores the focused file-tree row after displaying results', async () => {
+	await start();
+	await workbenchToggle(page).click();
+	const row = page.getByRole('treeitem', {name: /src/}).first();
+	await row.focus();
+	await page.keyboard.press(shortcut);
+	const search = fileSearch();
+	await search.fill('a.ts');
+	await expect(
+		page.getByRole('listbox', {name: 'matching project files'}),
+	).toBeVisible();
+	await search.press('Escape');
+	await expect(row).toBeFocused();
 });
 
 test('FILE-01 SEC-04 Cmd/Ctrl+P displays an honest truncation notice when results hit the cap', async () => {
@@ -371,7 +464,7 @@ test('FILE-01 SEC-04 Cmd/Ctrl+P displays an honest truncation notice when result
 
 	await page.getByRole('textbox', {name: 'message'}).focus();
 	await page.keyboard.press(shortcut);
-	const dialog = page.getByRole('dialog', {name: 'go to file'});
+	const dialog = page.locator('#workbench-panel-files');
 	await expect(dialog).toBeVisible();
 	await dialog
 		.getByRole('combobox', {name: 'find a file in this project'})
@@ -381,9 +474,102 @@ test('FILE-01 SEC-04 Cmd/Ctrl+P displays an honest truncation notice when result
 	);
 });
 
+test('UI-10 inline search keeps the explorer beside a long nested preview', async () => {
+	await start();
+	const name =
+		'reconciliation-summary-for-cross-region-batch-processing-with-audit-metadata.ts';
+	const path = `src/international-reconciliation-services/${name}`;
+	put(path, 'export const reconciled = true;\n');
+	await page.setViewportSize({width: 1240, height: 400});
+	await page.keyboard.press(shortcut);
+	const search = fileSearch();
+	await page.getByRole('separator', {name: 'resize side panel'}).press('Home');
+	await expect(page.locator('.shell-workbench')).toHaveCSS('width', '280px');
+	await search.fill('reconciliation-summary');
+	const result = page.getByRole('option', {name: path, exact: true});
+	await expect(result).toHaveAttribute('title', path);
+	const filename = result.locator('.file-picker-name');
+	await expect(filename).toHaveText(name);
+	expect(
+		await filename.evaluate(node => {
+			const text = node.ownerDocument.createRange();
+			text.selectNodeContents(node);
+			const box = node.getBoundingClientRect();
+			const lines = [...text.getClientRects()];
+			return (
+				lines.length > 1 &&
+				lines.every(
+					line => line.left >= box.left - 1 && line.right <= box.right + 1,
+				)
+			);
+		}),
+	).toBe(true);
+	await search.press('Enter');
+	const preview = page.getByRole('region', {name: `preview of ${name}`});
+	await expect(preview).toBeFocused();
+	await page.setViewportSize({width: 1240, height: 800});
+	await expect
+		.poll(() =>
+			preview.evaluate(node => {
+				const editor = node.querySelector('.code-view');
+				return (
+					editor &&
+					Math.abs(
+						node.getBoundingClientRect().bottom -
+							editor.getBoundingClientRect().bottom,
+					)
+				);
+			}),
+		)
+		.toBeLessThanOrEqual(1);
+	await page.setViewportSize({width: 1240, height: 400});
+	await page.getByRole('separator', {name: 'resize side panel'}).press('Home');
+	await expect(page.locator('.shell-workbench')).toHaveCSS('width', '280px');
+	const details = page.getByLabel(`file details for ${name}`, {exact: true});
+	await details.press('Enter');
+	await expect(page.locator('.file-preview-path')).toHaveText(path);
+	await expect(page.locator('.file-preview-meta')).toContainText(
+		'32 B · UTF-8',
+	);
+	const metadata = page.getByRole('region', {name: 'file metadata'});
+	expect(
+		await metadata.evaluate(node => node.scrollHeight > node.clientHeight),
+	).toBe(true);
+	await details.press('Tab');
+	await expect(metadata).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect
+		.poll(() => metadata.evaluate(node => node.scrollTop))
+		.toBeGreaterThan(0);
+	await metadata.press('ArrowUp');
+	await expect.poll(() => metadata.evaluate(node => node.scrollTop)).toBe(0);
+	const header = await page.locator('.file-preview-header').boundingBox();
+	const explorer = await page.locator('.files-explorer').boundingBox();
+	const document = await preview.boundingBox();
+	expect(
+		header &&
+			explorer &&
+			document &&
+			header.x <= explorer.x &&
+			header.x + header.width >= document.x + document.width - 1 &&
+			explorer.x + explorer.width <= document.x + 1 &&
+			Math.abs(explorer.y - document.y) < 1 &&
+			explorer.height >= 100 &&
+			document.height >= 100 &&
+			header.y + header.height <= document.y,
+	).toBe(true);
+	const close = page.getByRole('button', {name: 'close preview'});
+	await close.press('Enter');
+	await expect(search).toBeFocused();
+	const readme = page.getByRole('treeitem', {name: /README.md/});
+	await readme.press('Enter');
+	await close.press('Space');
+	await expect(readme).toBeFocused();
+});
+
 test('FILE-05 collapsed folders refresh when re-expanded after on-disk changes', async () => {
 	await start();
-	await page.getByRole('button', {name: 'open project files'}).click();
+	await workbenchToggle(page).click();
 	const srcRow = page.getByRole('treeitem', {name: /src/});
 	await expect(srcRow).toBeVisible();
 
@@ -419,10 +605,11 @@ test('A11Y-01 transcript file buttons and file picker pass contrast in both them
 		}, theme);
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 		await page.keyboard.press(shortcut);
-		const dialog = page.getByRole('dialog', {name: 'go to file'});
+		const dialog = page.locator('#workbench-panel-files');
+		await dialog.getByRole('combobox').fill('long.ts');
 		await expect(dialog.getByRole('option').first()).toBeVisible();
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 		await page.keyboard.press('Escape');
-		await expect(dialog).toBeHidden();
+		await expect(dialog.getByRole('tree')).toBeVisible();
 	}
 });

@@ -195,7 +195,7 @@ function transcriptInput(page: Page) {
 }
 
 function transcriptStatus(page: Page) {
-	return transcriptBar(page).locator('.find-bar-status');
+	return transcriptBar(page).getByRole('status');
 }
 
 function diffBar(page: Page) {
@@ -203,7 +203,7 @@ function diffBar(page: Page) {
 }
 
 function diffStatus(page: Page) {
-	return page.locator('.diff-view .find-bar-status');
+	return diffBar(page).getByRole('status');
 }
 
 // Evidence screenshots use the fake fixture only, never a real conversation.
@@ -284,7 +284,11 @@ test('#72 transcript find searches user, Markdown, tool and folded detail text',
 		await page.keyboard.press(findKey);
 		await expect(transcriptInput(page)).toBeFocused();
 		await expect(transcriptStatus(page)).toHaveText(transcriptScope);
+		await expect(transcriptBar(page).locator('.find-bar-count')).toHaveCount(0);
 		await transcriptInput(page).fill('zephyr');
+		await expect(transcriptBar(page).locator('.find-bar-count')).toHaveText(
+			'1/7',
+		);
 		await expect(transcriptStatus(page)).toHaveText(
 			`1 of 7 · ${transcriptScope}`,
 		);
@@ -451,7 +455,7 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 	try {
 		await ask(page, 'diff fixture check');
 		await expect(turnEnded(page)).toBeVisible();
-		await page.getByRole('button', {name: 'open project files'}).click();
+		await page.getByRole('button', {name: 'Toggle workbench'}).click();
 		await page.getByRole('tab', {name: 'review'}).click();
 		await page
 			.getByRole('list', {name: 'changed files'})
@@ -462,7 +466,8 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		});
 		await expect(lines.getByRole('option').first()).toBeVisible();
 
-		await lines.getByRole('option', {name: /removed line 1:/}).focus();
+		const opener = lines.getByRole('option', {name: /removed line 1:/});
+		await opener.focus();
 		await page.keyboard.press(findKey);
 		const diffInput = diffBar(page).locator('input');
 		await expect(diffInput).toBeFocused();
@@ -470,6 +475,7 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		await expect(transcriptBar(page)).toHaveCount(0);
 
 		await diffInput.fill('new line 2450');
+		await expect(diffBar(page).locator('.find-bar-count')).toHaveText('1/1');
 		await expect(diffStatus(page)).toHaveText(`1 of 1 · ${diffScope}`);
 		const active = lines.locator('[data-find-active="true"]');
 		await expect(active).toHaveCount(1);
@@ -518,15 +524,13 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		const mountedRows = await lines.getByRole('option').count();
 		expect(mountedRows).toBeLessThan(150);
 
+		await diffInput.fill('new line 2450');
+		await expect(active).toBeInViewport();
+		await expect(opener).not.toBeInViewport();
 		await page.keyboard.press('Escape');
 		await expect(diffBar(page)).toHaveCount(0);
-		await expect
-			.poll(() =>
-				page.evaluate(() =>
-					Boolean(document.activeElement?.closest('.diff-view')),
-				),
-			)
-			.toBe(true);
+		await expect(opener).toBeFocused();
+		await expect(opener).toBeInViewport();
 
 		// Cmd/Ctrl+F from the review comment textarea opens diff find and returns focus on Escape.
 		await lines
@@ -735,11 +739,9 @@ test('#106 a failed turn row stays beside its turn after the thread is rebuilt f
 
 		// Leaving the thread and coming back asks main for a fresh snapshot.
 		await page.getByRole('button', {name: 'new thread', exact: true}).click();
-		const dialog = page.getByRole('dialog', {name: 'new thread', exact: true});
-		await dialog
-			.getByRole('button', {name: 'keep as new thread draft', exact: true})
-			.click();
-		await expect(dialog).toBeHidden();
+		await expect(
+			page.getByRole('textbox', {name: 'message', exact: true}),
+		).toBeFocused();
 		await page
 			.getByRole('region', {name: 'project threads'})
 			.getByRole('button', {name: /^failed turn one · /})

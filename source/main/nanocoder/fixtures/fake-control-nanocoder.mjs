@@ -1,4 +1,4 @@
-import {existsSync, readFileSync, watch} from 'node:fs';
+import {appendFileSync, existsSync, readFileSync, watch} from 'node:fs';
 import {createInterface} from 'node:readline';
 
 let scenario = '';
@@ -89,8 +89,12 @@ watch('.', {persistent: false}, (_event, name) => {
 	model = 'confirmed';
 	notifyConfig(`session-${nextSession}`);
 });
+const requestLog = process.env.FAKE_CONTROL_REQUEST_LOG;
 createInterface({input: process.stdin}).on('line', line => {
 	const {id, method, params} = JSON.parse(line);
+	// Record requests before replying. ACP replies and stderr use independent pipes.
+	if (requestLog && id !== undefined && typeof method === 'string')
+		appendFileSync(requestLog, `${method}\n`);
 	process.stderr.write(`${JSON.stringify({method, params})}\n`);
 	if (method === 'initialize') {
 		send({

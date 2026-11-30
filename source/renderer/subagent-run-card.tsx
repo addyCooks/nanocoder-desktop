@@ -104,12 +104,15 @@ export const SubagentRunCard = React.memo(function SubagentRunCard({
 					<span data-find-id={findId}>{progress}</span>
 				</p>
 			)}
-			<p className="subagent-fallback">
-				depth, elapsed time and child tool details were not reported.
-			</p>
-			<div className="subagent-foot">
-				<span>display-only progress</span>
-				{canStop && (
+			<details className="subagent-fallback">
+				<summary>Reported details</summary>
+				<p>
+					display-only progress · depth, elapsed time and child tool details
+					were not reported.
+				</p>
+			</details>
+			{canStop && (
+				<div className="subagent-foot">
 					<Button
 						ref={stopButton}
 						variant="reject"
@@ -120,8 +123,8 @@ export const SubagentRunCard = React.memo(function SubagentRunCard({
 						<span aria-hidden="true">✕ </span>
 						{stopping ? 'stopping whole turn' : 'stop whole turn'}
 					</Button>
-				)}
-			</div>
+				</div>
+			)}
 		</section>
 	);
 });

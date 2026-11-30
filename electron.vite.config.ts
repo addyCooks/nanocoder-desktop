@@ -54,6 +54,7 @@ export default defineConfig({
 	},
 	renderer: {
 		root: fromRoot('source/renderer'),
+		publicDir: fromRoot('source/renderer/public'),
 		resolve: {alias},
 		plugins: [recordModules('renderer')],
 		oxc: {jsx: {runtime: 'automatic'}},
