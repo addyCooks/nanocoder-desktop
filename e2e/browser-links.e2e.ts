@@ -181,7 +181,11 @@ test('BRW-10 TERM-05 the page url and title reach the next prompt, and a localho
 	await expect(chips.getByText(`page ${host}`)).toBeVisible();
 	await composer().fill('what is on this page?');
 	await page.getByRole('button', {name: 'send', exact: true}).click();
-	await expect(page.getByText('files fixture done')).toBeVisible();
+	await expect(
+		page
+			.getByRole('list', {name: 'conversation'})
+			.getByText('files fixture done'),
+	).toBeVisible();
 	const answer = page.locator('.stream-markdown').filter({
 		hasText: 'Title: A page',
 	});

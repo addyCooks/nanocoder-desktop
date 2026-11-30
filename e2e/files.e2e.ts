@@ -154,7 +154,11 @@ async function openFiles() {
 async function send(text: string) {
 	await composer().fill(text);
 	await page.getByRole('button', {name: 'send', exact: true}).click();
-	await expect(page.getByText('files fixture done')).toBeVisible();
+	await expect(
+		page
+			.getByRole('list', {name: 'conversation'})
+			.getByText('files fixture done'),
+	).toBeVisible();
 }
 
 async function projectId(): Promise<string> {

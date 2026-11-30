@@ -142,7 +142,11 @@ test('FILE-03 transcript tool locations open preview at line or review diff, and
 
 	// Unchanged file tool location opens File preview scrolled/highlighted at line 45.
 	await sendMessage('read src/long.ts:45');
-	await expect(page.getByText('files fixture done')).toBeVisible();
+	await expect(
+		page
+			.getByRole('list', {name: 'conversation'})
+			.getByText('files fixture done'),
+	).toBeVisible();
 	await page
 		.locator('details summary', {hasText: 'read_file: src/long.ts'})
 		.click();
