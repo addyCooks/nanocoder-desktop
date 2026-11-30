@@ -1710,19 +1710,50 @@ test('SUB-05 live publication splits 10001 updates through the same private slot
 		[1, 2, 3, 4],
 	);
 	const snapshot = await f.service.getThreadSnapshot(request);
-	t.is(snapshot.events.length, 10002);
-	t.true(
+	t.is(
 		snapshot.events
-			.slice(1)
-			.every(
-				(event, index) =>
-					event.type === 'text' && event.text === `piece-${index}`,
-			),
+			.map(event => (event.type === 'text' ? event.text : ''))
+			.join(''),
+		Array.from({length: 10001}, (_, index) => `piece-${index}`).join(''),
 	);
 	t.true(
 		(f.store.threadHistory.read({...request, sessionId: 'fake-session'})
 			?.sequence ?? -1) >
 			snapshot.sequence * 10001 - 1,
+	);
+});
+
+test('PERF-04 streaming and title changes resolve the thread by its session without listing every thread', async t => {
+	const f = await fixture(t, true);
+	const thread = await f.service.createThread({projectId: f.project.id});
+	const request = {projectId: f.project.id, threadId: thread.id};
+	await f.supervisor.ensureProcess(f.project);
+	let listed = 0;
+	const list = f.store.threads.list;
+	f.supervisor.getConnection(f.project.id).prompt = async sessionId => {
+		f.store.threads.list = (projectId, archiveState) => {
+			listed++;
+			return list(projectId, archiveState);
+		};
+		for (const text of ['first ', 'second ', 'third'])
+			f.notifyUpdate({
+				sessionId,
+				update: {
+					sessionUpdate: 'agent_message_chunk',
+					content: {type: 'text', text},
+				},
+			});
+		f.notifyTitle(sessionId, 'titled while streaming');
+		f.store.threads.list = list;
+		return {stopReason: 'end_turn'};
+	};
+	await f.service.promptThread({...request, text: 'prompt'});
+	t.is(listed, 0);
+	const snapshot = await f.service.getThreadSnapshot(request);
+	t.is(snapshot.thread.title, 'titled while streaming');
+	t.deepEqual(
+		snapshot.events.filter(event => event.type === 'text'),
+		[{type: 'text', text: 'first second third'}],
 	);
 });
 

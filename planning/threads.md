@@ -13,6 +13,16 @@ drafting; no queue or automatic send is added. Mapped terminal results settle
 the correct turn after switching away and back, but stale command tickets and
 replaced-generation callbacks remain refused.
 
+The transient snapshot main keeps for each thread (`CHAT-05`, `PERF-04`) is
+bounded by `source/main/threads/thread-snapshot-log.ts`. Adjacent chunks and
+tool updates are joined and an answered permission is removed, so the renderer
+rebuilds the same transcript from far fewer events. Past 16 MiB of event JSON
+the oldest whole turns are dropped, or the oldest output of a single oversized
+turn, and one notice says earlier messages are no longer held. Open
+permissions and the latest commands, mode, config and context usage are kept.
+Saved history in Nanocoder is unaffected. Streamed updates and title changes
+find their thread by its indexed session ID instead of listing the project.
+
 Runtime metadata writes re-read the exact current session and folder owner,
 then patch only their own fields. A generated title accepted while another
 prompt prepares, after a recovery check or during terminal-event delivery

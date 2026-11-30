@@ -38,6 +38,7 @@ import {mapThreadReplay} from '@/main/threads/thread-history-mapping';
 import {createThreadHistoryObserver} from '@/main/threads/thread-history-observer';
 import {mapThreadLive} from '@/main/threads/thread-live-mapping';
 import {createThreadSequence} from '@/main/threads/thread-sequence';
+import {appendToSnapshot} from '@/main/threads/thread-snapshot-log';
 import {createThreadUndo, THREAD_UNDO_MS} from '@/main/threads/thread-undo';
 import type {
 	DiscoveredSession,
@@ -595,7 +596,7 @@ export function createThreadService(
 			}
 			if (chunk.some(event => event.type === 'user')) delete state.result;
 			if (terminal) state.result = structuredClone(terminal);
-			state.events.push(...structuredClone(chunk));
+			appendToSnapshot(state.events, structuredClone(chunk));
 			state.sequence = batch.sequence;
 			snapshots.set(thread.id, state);
 			options.onEvent?.({
@@ -662,6 +663,13 @@ export function createThreadService(
 			phase,
 		});
 	};
+	const threadForSession = (projectId: string, sessionId: string) => {
+		const id = nanocoderSessionIdSchema.safeParse(sessionId);
+		const found = id.success && options.store.threads.getBySessionId(id.data);
+		return found && found.projectId === projectId
+			? options.store.threads.get(projectId, found.id)
+			: undefined;
+	};
 	const unsubscribe = options.supervisor.subscribe(event => {
 		if (event.type === 'supervisor') {
 			const discovery = discoveries.get(event.projectId);
@@ -670,10 +678,7 @@ export function createThreadService(
 			return;
 		}
 		if (event.type !== 'turn') return;
-		const thread = [
-			...options.store.threads.list(event.projectId, 'active'),
-			...options.store.threads.list(event.projectId, 'archived'),
-		].find(thread => thread.nanocoderSessionId === event.threadId);
+		const thread = threadForSession(event.projectId, event.threadId);
 		if (!thread) return;
 		const live = liveTurns.get(thread.id);
 		if (!live || live.failure) return;
@@ -719,10 +724,7 @@ export function createThreadService(
 		}
 	});
 	const unsubscribeTitles = options.supervisor.subscribeTitles(change => {
-		const thread = [
-			...options.store.threads.list(change.projectId, 'active'),
-			...options.store.threads.list(change.projectId, 'archived'),
-		].find(thread => thread.nanocoderSessionId === change.sessionId);
+		const thread = threadForSession(change.projectId, change.sessionId);
 		const title = titleFrom(change.title, SESSION_TITLE_LIMIT);
 		if (
 			thread &&
@@ -1015,9 +1017,11 @@ export function createThreadService(
 			observer.commitReplay(mapped.patch, mapped.observations);
 			if (owner?.observer !== observer) owner?.observer.dispose();
 			historyObservers.set(thread.id, {sessionId, observer});
+			const log: TurnEvent[] = [];
+			appendToSnapshot(log, structuredClone(mapped.events));
 			snapshots.set(thread.id, {
 				sequence: allocator.current(),
-				events: structuredClone(mapped.events),
+				events: log,
 			});
 		} catch (error) {
 			if (observer && owner?.observer !== observer) observer.dispose();
