@@ -5,7 +5,7 @@ Built by the [Nano Collective](https://nanocollective.org) — a community colle
 A local-first desktop workspace around [Nanocoder](https://github.com/Nano-Collective/nanocoder): durable project chats, file browsing, Git review, a terminal and an isolated browser the agent can use.
 
 > [!NOTE]
-> **Pre-v0.1.** Nanocoder Desktop is being built in the open. There is no release yet, stability is not promised, and anything here can change.
+> **Pre-v0.1.** Nanocoder Desktop is being built in the open. There is no stable release, stability is not promised, and anything here can change.
 
 ## What it will do
 
@@ -24,19 +24,19 @@ Like every Nano Collective project, it aims to be **privacy-respecting**, **loca
 
 ## Quick start
 
-There is nothing to install yet. The first builds will be alpha prereleases on [GitHub Releases](https://github.com/Nano-Collective/nanocoder-desktop/releases). To help build it, see [CONTRIBUTING.md](CONTRIBUTING.md).
+Builds are published as alpha prereleases on [GitHub Releases](https://github.com/Nano-Collective/nanocoder-desktop/releases). Until the first one appears there, run it from source. [Installation](docs/getting-started/installation.md) covers the unsigned installers and checksums, and [Setup](docs/getting-started/setup.md) covers configuring a provider and opening a project. To run it from source or help build it, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Status
 
 - Approved for build by the Nano Collective on 12 October 2026. The case for building it is the [Nanocoder Desktop whitepaper](https://docs.nanocollective.org/collective/whitepapers/nanocoder-desktop).
-- Work follows the phases in the [roadmap](planning/roadmap.md), starting with the repository scaffold.
+- Work follows the phases in the [roadmap](planning/roadmap.md). The scaffold, the technical gate and milestones 1 to 3 are built, with a few exit checks still open; milestone 4 (hardening and the first public release) is in progress.
 - Open work is listed in the [work list](https://github.com/Nano-Collective/nanocoder-desktop/issues/17).
 
 ## Documentation
 
 - [Planning set](planning/index.md): scope, architecture, ACP integration, security, features and roadmap.
 - [Design](DESIGN.md): how the app looks.
-- User documentation will live in [`docs/`](docs/) and on [docs.nanocollective.org](https://docs.nanocollective.org) once there is something to use.
+- [User documentation](docs/index.md): installation and setup.
 
 ## Community
 
