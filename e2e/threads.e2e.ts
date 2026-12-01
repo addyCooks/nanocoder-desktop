@@ -217,12 +217,15 @@ for (const [state, label] of [
 			).toBeVisible();
 		}
 		await expect(selected.locator('.thread-status')).toHaveCount(0);
+		// The first prompt renames the thread, and the rail can show the new state before the new title.
+		const title = state === 'new' ? 'new thread' : 'synthetic glyph';
+		await expect(selected.locator('.thread-title')).toHaveText(title);
 		for (const theme of ['dark', 'light']) {
 			await page.evaluate(theme => {
 				document.documentElement.dataset.theme = theme;
 			}, theme);
 			await expect(selected.getByRole('button')).toHaveAccessibleName(
-				`${await selected.locator('.thread-title').innerText()} · ${label}`,
+				`${title} · ${label}`,
 			);
 			await expect(selected).toHaveCSS(
 				'background-color',
