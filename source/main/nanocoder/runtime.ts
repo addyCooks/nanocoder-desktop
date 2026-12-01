@@ -214,7 +214,8 @@ export async function resolveNanocoder(
 		return {
 			ok: false,
 			code: 'DENIED',
-			message: 'Refusing a Nanocoder inside the project folder',
+			message:
+				'the desktop cannot use the Nanocoder CLI inside the project folder',
 		};
 	}
 	const version = readPackageVersion(cliPath);
@@ -266,7 +267,8 @@ export async function resolveNanocoder(
 		return {
 			ok: false,
 			code: 'DENIED',
-			message: 'Refusing a Node.js inside the project folder',
+			message:
+				'the desktop cannot use the Node.js executable inside the project folder',
 		};
 	}
 

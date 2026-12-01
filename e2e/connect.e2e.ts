@@ -613,13 +613,15 @@ test('an older accepted version shows a reason for every disabled feature', asyn
 
 test('the native-picked root is used to refuse a project-local runtime override', async () => {
 	await openFolder(work, 1, {
-		alert: 'Refusing a Nanocoder inside the project folder',
+		alert: 'the desktop cannot use the Nanocoder CLI inside the project folder',
 	});
 	await expect(page.getByLabel('Message')).toHaveCount(0);
 });
 
 test('a refusal for a known folder stays visible after connecting it again', async () => {
-	const refusal = {alert: 'Refusing a Nanocoder inside the project folder'};
+	const refusal = {
+		alert: 'the desktop cannot use the Nanocoder CLI inside the project folder',
+	};
 	await openFolder(work, 1, refusal);
 	await openFolder(work, 1, refusal);
 	await expect(page.getByLabel('Message')).toHaveCount(0);

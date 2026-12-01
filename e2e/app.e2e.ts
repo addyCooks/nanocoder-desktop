@@ -229,7 +229,11 @@ test('the bridge returns the standard result shape', async () => {
 	);
 	expect(result).toEqual({
 		ok: true,
-		value: {name: 'Nanocoder Desktop', version: expect.any(String)},
+		value: {
+			name: 'Nanocoder Desktop',
+			version: expect.any(String),
+			isPackaged: false,
+		},
 	});
 });
 

@@ -282,7 +282,7 @@ test('browser warns when a public default address is saved while public sites ar
 test('browser shows both switches off by default with the RISK-12 wording', t => {
 	const html = render('browser');
 	const publicSites = checkbox(html, 'allow public sites');
-	const own = checkbox(html, "nanocoder's own browser");
+	const own = checkbox(html, "Nanocoder's own browser");
 	t.truthy(publicSites);
 	t.truthy(own);
 	t.false(publicSites?.includes('checked'));
@@ -290,7 +290,7 @@ test('browser shows both switches off by default with the RISK-12 wording', t =>
 	t.true(html.includes(PUBLIC_SCOPE));
 	t.true(html.includes(AGENT_SCOPE));
 	t.true(
-		html.includes('Changes apply to sessions started or reopened afterwards.'),
+		html.includes('the change applies when you start or reopen a session.'),
 	);
 });
 
@@ -300,7 +300,7 @@ test('browser keeps the RISK-12 wording with both switches on', t => {
 		withSettings({publicBrowsingEnabled: true, nanocoderBrowserEnabled: true}),
 	);
 	t.true(checkbox(html, 'allow public sites')?.includes('checked'));
-	t.true(checkbox(html, "nanocoder's own browser")?.includes('checked'));
+	t.true(checkbox(html, "Nanocoder's own browser")?.includes('checked'));
 	t.true(html.includes(PUBLIC_SCOPE));
 	t.true(html.includes(AGENT_SCOPE));
 });
@@ -434,8 +434,8 @@ test('sessions is read-only in every state', t => {
 		null,
 		{retentionDays: 30, maxSessions: 100, reported: false, threads: []},
 		{
-			retentionDays: 14,
-			maxSessions: 50,
+			retentionDays: 1,
+			maxSessions: 1,
 			reported: true,
 			threads: [
 				{
@@ -472,8 +472,8 @@ test('sessions says when the limits are not available', t => {
 test('sessions shows limits Nanocoder reported', t => {
 	const html = render('sessions', {
 		retention: {
-			retentionDays: 14,
-			maxSessions: 50,
+			retentionDays: 1,
+			maxSessions: 1,
 			reported: true,
 			threads: [],
 		},
@@ -481,8 +481,8 @@ test('sessions shows limits Nanocoder reported', t => {
 	t.true(
 		html.includes('<span class="settings-note">reported by Nanocoder</span>'),
 	);
-	t.true(html.includes('<dt>retention window</dt><dd>14 days</dd>'));
-	t.true(html.includes('<dt>maximum saved sessions</dt><dd>50 sessions</dd>'));
+	t.true(html.includes('<dt>retention window</dt><dd>1 day</dd>'));
+	t.true(html.includes('<dt>maximum saved sessions</dt><dd>1 session</dd>'));
 	t.false(html.includes('nearing retention'));
 	t.false(html.includes('not available yet'));
 });

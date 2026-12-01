@@ -333,7 +333,11 @@ test('a healthy store gives no notice that saved data was set aside (DATA-08)', 
 			),
 		).toEqual({
 			ok: true,
-			value: {name: 'Nanocoder Desktop', version: expect.any(String)},
+			value: {
+				name: 'Nanocoder Desktop',
+				version: expect.any(String),
+				isPackaged: false,
+			},
 		});
 	} finally {
 		await app.close();

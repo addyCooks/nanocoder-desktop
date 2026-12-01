@@ -847,6 +847,7 @@ export function registerIpcHandlers(
 		(): AppInfo => ({
 			name: APP_NAME,
 			version: app.getVersion(),
+			isPackaged: app.isPackaged,
 			...(workspaceServices.store?.recoveredFrom
 				? {recoveredDatabase: workspaceServices.store.recoveredFrom}
 				: {}),

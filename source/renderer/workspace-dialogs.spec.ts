@@ -265,6 +265,24 @@ test('REL-02 the runtime source is described truthfully for an override, the shi
 	t.true(label('path').includes('found on this machine'));
 });
 
+test('runtime details describe development, unversioned packages and releases', t => {
+	for (const [isPackaged, version, label] of [
+		[false, '0.0.0', 'development build'],
+		[false, '1.2.3', 'development build'],
+		[true, '0.0.0', 'packaged build'],
+		[true, '0.1.0-beta.2', '0.1.0-beta.2'],
+		[true, '1.2.3', '1.2.3'],
+	] as const) {
+		const html = renderToStaticMarkup(
+			createElement(RuntimeDialogBody, {
+				...runtimeProps,
+				desktopBuild: {isPackaged, version},
+			}),
+		);
+		t.true(html.includes(`<dt>desktop</dt><dd>${label}</dd>`));
+	}
+});
+
 test('runtime details name the runtime source and report a failure', t => {
 	const html = renderToStaticMarkup(
 		createElement(RuntimeDialogBody, runtimeProps),
@@ -278,7 +296,7 @@ test('runtime details name the runtime source and report a failure', t => {
 	const failed = renderToStaticMarkup(
 		createElement(RuntimeDialogBody, {
 			...runtimeProps,
-			desktopVersion: '1.2.3',
+			desktopBuild: {isPackaged: true, version: '1.2.3'},
 			acp: {status: 'acp-exited', exitCode: 3},
 			runtime: {
 				ok: false as const,

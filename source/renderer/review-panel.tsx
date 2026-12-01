@@ -193,6 +193,7 @@ function DiffView({
 		[shown, headerCount],
 	);
 	const scopeLabel = diffScopeLabel(rows.length, MAX_DIFF_ROWS);
+	const hiddenRowCount = rows.length - shown.length;
 	const updateWindow = React.useCallback(
 		(top: number, height: number) => {
 			const next = diffWindow(
@@ -700,10 +701,11 @@ function DiffView({
 					})}
 				</div>
 			</div>
-			{rows.length > MAX_DIFF_ROWS && (
+			{hiddenRowCount > 0 && (
 				<p className="diff-more" role="status">
-					{(rows.length - MAX_DIFF_ROWS).toLocaleString('en')} more lines not
-					shown. open the file in an editor to review them.
+					{hiddenRowCount.toLocaleString('en')} more{' '}
+					{hiddenRowCount === 1 ? 'line' : 'lines'} not shown. open the file in
+					an editor to see more.
 				</p>
 			)}
 			{selection && (
@@ -1005,7 +1007,7 @@ export function ReviewPanel({
 							{value.head
 								? ` · ${value.head.slice(0, 7)}`
 								: ' · no commits yet'}{' '}
-							· git {value.git.version}
+							· Git {value.git.version}
 						</p>
 						{turn && (
 							<p className="files-hint review-turn">
@@ -1120,7 +1122,8 @@ export function ReviewPanel({
 			)}
 			{value.notShown > 0 && (
 				<p className="files-hint" role="status">
-					{value.notShown.toLocaleString('en')} more changed files not shown.
+					{value.notShown.toLocaleString('en')} more changed{' '}
+					{value.notShown === 1 ? 'file' : 'files'} not shown.
 				</p>
 			)}
 		</div>

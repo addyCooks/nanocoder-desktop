@@ -156,7 +156,7 @@ export function FilePreview({
 			aria-label={`preview of ${previewName(preview)}`}
 		>
 			{attachReason && value?.kind === 'text' && (
-				<p className="files-hint">attach is unavailable: {attachReason}</p>
+				<p className="files-hint">cannot attach this file: {attachReason}</p>
 			)}
 			{preview.status === 'loading' && <p role="status">reading the file…</p>}
 			{preview.status === 'error' && <p role="alert">{preview.error}</p>}

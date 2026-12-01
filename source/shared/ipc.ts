@@ -77,6 +77,7 @@ export const CHANNELS = {
 export interface AppInfo {
 	name: string;
 	version: string;
+	isPackaged: boolean;
 	// The folder the saved data was moved to when it could not be read, on a start that began empty.
 	recoveredDatabase?: string;
 }

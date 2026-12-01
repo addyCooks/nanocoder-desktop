@@ -1145,7 +1145,7 @@ export function App() {
 			},
 		},
 		runtime: {
-			desktopVersion: info?.version,
+			desktopBuild: info ?? undefined,
 			acp: processBadge,
 			runtime,
 			processState,
