@@ -222,3 +222,29 @@ test('terminal renderer output bounds lines, large chunks and Unicode', t => {
 	t.true(bounded.length <= 1_048_576);
 	t.false(/^[\uDC00-\uDFFF]/u.test(bounded));
 });
+
+test('TERM-07 trimmed terminal output reports where the kept text starts', async t => {
+	const {model, emit} = fixture();
+	await model.select('one');
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 3), status: 'running'},
+	});
+	const line = `${'x'.repeat(99)}\n`;
+	let sequence = 3;
+	for (let i = 0; i < 201; ++i)
+		emit({
+			type: 'data',
+			projectId: 'one',
+			sequence: ++sequence,
+			data: line.repeat(50),
+		});
+	const state = model.getState();
+	t.is(state.outputStart, 51 * line.length);
+	t.is(state.snapshot?.output.length, (10_050 - 51) * line.length);
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', ++sequence), status: 'running', output: 'x'},
+	});
+	t.is(model.getState().outputStart, 0);
+});

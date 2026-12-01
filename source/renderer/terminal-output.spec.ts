@@ -6,6 +6,7 @@ function fixture() {
 	let generation = 0;
 	let buffer = '';
 	let live = '';
+	let resets = 0;
 	const writes: (() => void)[] = [];
 	const announcements: (() => void)[] = [];
 	const terminal = {
@@ -22,6 +23,7 @@ function fixture() {
 			},
 		},
 		reset() {
+			++resets;
 			buffer = '';
 		},
 		write(data: string, callback: () => void) {
@@ -42,6 +44,7 @@ function fixture() {
 			for (const callback of announcements.splice(0)) callback();
 		},
 		state: () => ({buffer, live, mode}),
+		resets: () => resets,
 	};
 }
 
@@ -79,4 +82,34 @@ test('TERM-04 disposed output cannot repaint a queued old batch', t => {
 	t.is(value.state().buffer, 'old');
 	value.write();
 	t.is(value.state().buffer, 'old');
+});
+
+test('TERM-07 output trimmed at the cap appends without resetting the terminal', t => {
+	const value = fixture();
+	const cap = 1_000;
+	let stream = '';
+	let start = 0;
+	for (let chunk = 0; chunk < 50; ++chunk) {
+		stream += `chunk ${chunk} ${'x'.repeat(90)}\n`;
+		start = Math.max(0, stream.length - cap);
+		value.writer.update(stream.slice(start), start);
+		if (chunk % 3 === 0) value.write();
+	}
+	for (let i = 0; i < 50; ++i) value.write();
+	t.is(value.resets(), 0);
+	t.is(value.state().buffer, stream);
+});
+
+test('TERM-07 an output start that does not match what was drawn repaints', t => {
+	const value = fixture();
+	value.writer.update('abcdef', 0);
+	value.write();
+	value.writer.update('zzz', 2);
+	value.write();
+	t.is(value.resets(), 1);
+	t.is(value.state().buffer, 'zzz');
+	value.writer.update('zzzy', 0);
+	value.write();
+	t.is(value.resets(), 2);
+	t.is(value.state().buffer, 'zzzy');
 });

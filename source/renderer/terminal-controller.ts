@@ -8,6 +8,7 @@ export type TerminalAction = 'start' | 'stop' | 'restart' | 'clear';
 export interface TerminalState {
 	projectId: string | null;
 	snapshot: TerminalSnapshot | null;
+	outputStart: number;
 	loading: boolean;
 	pending: boolean;
 	error: string | null;
@@ -30,6 +31,7 @@ export class TerminalController {
 	private state: TerminalState = {
 		projectId: null,
 		snapshot: null,
+		outputStart: 0,
 		loading: false,
 		pending: false,
 		error: null,
@@ -58,6 +60,7 @@ export class TerminalController {
 		this.update({
 			projectId,
 			snapshot: null,
+			outputStart: 0,
 			loading: projectId !== null,
 			pending: false,
 			error: null,
@@ -193,6 +196,7 @@ export class TerminalController {
 				output,
 				truncated: previous.truncated || output.length < combined.length,
 			},
+			outputStart: this.state.outputStart + combined.length - output.length,
 		});
 	}
 
@@ -202,7 +206,7 @@ export class TerminalController {
 			snapshot.sequence <= (this.state.snapshot?.sequence ?? -1)
 		)
 			return;
-		this.update({snapshot});
+		this.update({snapshot, outputStart: 0});
 	}
 
 	private update(patch: Partial<TerminalState>): void {

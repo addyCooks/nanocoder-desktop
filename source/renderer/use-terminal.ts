@@ -21,6 +21,7 @@ export function useTerminal(projectId: string | null) {
 	}, [projectId]);
 	return {
 		snapshot: state?.projectId === projectId ? state.snapshot : null,
+		outputStart: state?.projectId === projectId ? state.outputStart : 0,
 		loading: state?.projectId === projectId ? state.loading : true,
 		pending: state?.projectId === projectId ? state.pending : false,
 		error: state?.projectId === projectId ? state.error : null,

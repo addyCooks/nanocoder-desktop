@@ -6,28 +6,43 @@ interface TerminalDisplay {
 
 export class TerminalOutput {
 	private desired = '';
+	private desiredStart = 0;
 	private rendered = '';
+	private renderedStart = 0;
 	private writing = false;
 	private disposed = false;
 
 	constructor(private readonly terminal: TerminalDisplay) {}
 
-	update(output: string): void {
+	// start is where output begins in the stream, so a trimmed head still appends.
+	update(output: string, start = 0): void {
 		this.desired = output;
+		this.desiredStart = start;
 		this.paint();
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		this.desired = this.rendered = '';
+		this.desiredStart = this.renderedStart = 0;
 	}
 
 	private paint(): void {
-		if (this.disposed || this.writing || this.desired === this.rendered) return;
-		const append = this.desired.startsWith(this.rendered);
-		const data = append
-			? this.desired.slice(this.rendered.length)
-			: this.desired;
+		if (
+			this.disposed ||
+			this.writing ||
+			(this.desired === this.rendered &&
+				this.desiredStart === this.renderedStart)
+		)
+			return;
+		const dropped = this.desiredStart - this.renderedStart;
+		const kept = this.rendered.length - dropped;
+		const append =
+			dropped >= 0 &&
+			kept >= 0 &&
+			this.desired.length >= kept &&
+			this.desired.startsWith(this.rendered.slice(dropped));
+		const data = append ? this.desired.slice(kept) : this.desired;
 		if (!append) {
 			const screenReader = this.terminal.options.screenReaderMode;
 			// xterm reset does not discard the accessibility announcement queue.
@@ -36,6 +51,7 @@ export class TerminalOutput {
 			this.terminal.options.screenReaderMode = screenReader;
 		}
 		this.rendered = this.desired;
+		this.renderedStart = this.desiredStart;
 		if (!data) return;
 		this.writing = true;
 		this.terminal.write(data, () => {

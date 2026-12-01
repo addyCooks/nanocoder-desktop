@@ -10,6 +10,7 @@ import type {TerminalSnapshot} from '@/shared/terminal';
 
 export function TerminalPanel({
 	snapshot,
+	outputStart = 0,
 	pending,
 	loading,
 	error,
@@ -22,6 +23,7 @@ export function TerminalPanel({
 	onOpenUrl,
 }: {
 	snapshot: TerminalSnapshot | null;
+	outputStart?: number;
 	pending: boolean;
 	loading: boolean;
 	error: string | null;
@@ -197,6 +199,7 @@ export function TerminalPanel({
 				<TerminalView
 					ref={view}
 					output={snapshot?.output ?? ''}
+					outputStart={outputStart}
 					running={running && !pending && !disabledReason && !viewFailed}
 					screenReader={screenReader}
 					onData={onData}

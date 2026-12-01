@@ -78,8 +78,11 @@ The renderer holds bounded, project-scoped display data and uses only the
 typed bridge. Late responses and out-of-order events cannot restore old
 project output or undo a clear. Data after stopped or exited is refused.
 xterm writes are serialised across reset so queued old output cannot
-reappear after clear or stop. Reset cycles the supported screen-reader
-option to dispose stale announcement queues and live-region text while
+reappear after clear or stop. Once output passes the scrollback cap, the
+renderer tracks where its kept text starts in the stream, so new output is
+appended without a reset and xterm's own 10,000-line scrollback bounds the
+view; a reader scrolled back stays in place. Reset cycles the supported
+screen-reader option to dispose stale announcement queues and live-region text while
 restoring the mounted preference. Links, including OSC 8
 links, remain inert until phase 3.6. No remote resources or CSP changes
 are needed.
