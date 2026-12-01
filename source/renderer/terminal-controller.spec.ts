@@ -65,7 +65,7 @@ function fixture(overrides: Partial<TerminalApi> = {}) {
 		},
 		...overrides,
 	};
-	const model = new TerminalController(bridge, () => {});
+	const model = new TerminalController(bridge);
 	return {model, calls, emit: (event: TerminalEvent) => listener(event)};
 }
 
@@ -113,6 +113,38 @@ test('terminal events preserve order and cannot roll back clear or another proje
 	model.dispose();
 	emit({type: 'data', projectId: 'one', sequence: 7, data: 'disposed'});
 	t.is(model.getState().snapshot?.output, 'fresh');
+});
+
+test('TERM-07 terminal output changes the full state but leaves the status the app reads untouched', async t => {
+	const {model, emit} = fixture();
+	await model.select('one');
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 3), status: 'running'},
+	});
+	const status = model.getStatus();
+	let notified = 0;
+	const unsubscribe = model.subscribe(() => ++notified);
+	emit({type: 'data', projectId: 'one', sequence: 4, data: 'first'});
+	emit({type: 'data', projectId: 'one', sequence: 5, data: ' second'});
+	t.is(notified, 2);
+	t.is(model.getState().snapshot?.output, 'first second');
+	t.is(model.getStatus(), status);
+	emit({type: 'snapshot', snapshot: {...snapshot('one', 6), status: 'exited'}});
+	t.not(model.getStatus(), status);
+	t.deepEqual(model.getStatus(), {
+		projectId: 'one',
+		snapshot: {projectId: 'one', status: 'exited'},
+		loading: false,
+		pending: false,
+		error: null,
+	});
+	unsubscribe();
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 7), status: 'running'},
+	});
+	t.is(notified, 3);
 });
 
 test('terminal queues bounded data arriving before the initial snapshot', async t => {

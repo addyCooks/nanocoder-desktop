@@ -77,6 +77,9 @@ using its terminal again.
 The renderer holds bounded, project-scoped display data and uses only the
 typed bridge. Late responses and out-of-order events cannot restore old
 project output or undo a clear. Data after stopped or exited is refused.
+Only the terminal panel subscribes to the output. The rest of the app reads
+the terminal's status (running, exited, pending, loading, error), so output
+from a background process does not re-render the conversation or the shell.
 xterm writes are serialised across reset so queued old output cannot
 reappear after clear or stop. Once output passes the scrollback cap, the
 renderer tracks where its kept text starts in the stream, so new output is

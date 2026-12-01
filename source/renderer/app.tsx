@@ -83,7 +83,7 @@ import {
 	observeSupervisor,
 	type SupervisorIndex,
 } from '@/renderer/supervisor-state';
-import {TerminalPanel} from '@/renderer/terminal-panel';
+import {LiveTerminalPanel} from '@/renderer/terminal-panel';
 import {threadComposerState} from '@/renderer/thread-composer-state';
 import {ThreadDetails} from '@/renderer/thread-details';
 import {type ThreadDialogData, ThreadDialogs} from '@/renderer/thread-dialogs';
@@ -1469,9 +1469,10 @@ export function App() {
 				bottomPanel={
 					terminalOpen &&
 					projectId && (
-						<TerminalPanel
+						<LiveTerminalPanel
 							key={projectId}
-							{...terminal}
+							controller={terminal.controller}
+							projectId={projectId}
 							projectName={currentProject?.displayName ?? 'selected project'}
 							disabledReason={terminalDisabledReason}
 							onAction={onTerminalAction}

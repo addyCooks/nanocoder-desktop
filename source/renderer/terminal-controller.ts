@@ -14,6 +14,15 @@ export interface TerminalState {
 	error: string | null;
 }
 
+// What the app shell needs: it changes with the terminal's status, never with its output.
+export interface TerminalStatus {
+	projectId: string | null;
+	snapshot: Pick<TerminalSnapshot, 'projectId' | 'status'> | null;
+	loading: boolean;
+	pending: boolean;
+	error: string | null;
+}
+
 export function boundTerminalOutput(output: string): string {
 	let start = Math.max(0, output.length - 1_048_576);
 	let lines = 0;
@@ -41,17 +50,27 @@ export class TerminalController {
 	private readonly unsubscribe: () => void;
 	private early: Extract<TerminalEvent, {type: 'data'}>[] = [];
 	private earlySize = 0;
+	private readonly listeners = new Set<() => void>();
+	private status: TerminalStatus = {
+		projectId: null,
+		snapshot: null,
+		loading: false,
+		pending: false,
+		error: null,
+	};
 
-	constructor(
-		private readonly bridge: TerminalApi,
-		private readonly changed: (state: TerminalState) => void,
-	) {
+	constructor(private readonly bridge: TerminalApi) {
 		this.unsubscribe = bridge.onEvent(event => this.receive(event));
 	}
 
-	getState(): TerminalState {
-		return this.state;
-	}
+	getState = (): TerminalState => this.state;
+
+	getStatus = (): TerminalStatus => this.status;
+
+	subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
 
 	async select(projectId: string | null): Promise<void> {
 		const epoch = ++this.epoch;
@@ -156,6 +175,7 @@ export class TerminalController {
 		this.disposed = true;
 		++this.epoch;
 		this.early = [];
+		this.listeners.clear();
 		this.unsubscribe();
 	}
 
@@ -212,6 +232,26 @@ export class TerminalController {
 	private update(patch: Partial<TerminalState>): void {
 		if (this.disposed) return;
 		this.state = {...this.state, ...patch};
-		this.changed(this.state);
+		const {projectId, snapshot, loading, pending, error} = this.state;
+		const previous = this.status;
+		if (
+			projectId !== previous.projectId ||
+			snapshot?.projectId !== previous.snapshot?.projectId ||
+			snapshot?.status !== previous.snapshot?.status ||
+			loading !== previous.loading ||
+			pending !== previous.pending ||
+			error !== previous.error
+		)
+			this.status = {
+				projectId,
+				snapshot: snapshot && {
+					projectId: snapshot.projectId,
+					status: snapshot.status,
+				},
+				loading,
+				pending,
+				error,
+			};
+		for (const listener of this.listeners) listener();
 	}
 }

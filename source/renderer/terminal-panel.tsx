@@ -1,12 +1,44 @@
 import {Ellipsis, Square} from 'lucide-react';
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
-import type {TerminalAction} from '@/renderer/terminal-controller';
+import type {
+	TerminalAction,
+	TerminalController,
+} from '@/renderer/terminal-controller';
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {type TerminalHandle, TerminalView} from '@/renderer/terminal-view';
 import {Button} from '@/renderer/ui';
+import {useTerminalOutput} from '@/renderer/use-terminal';
 import {latestLocalUrl} from '@/shared/local-url';
 import type {TerminalSnapshot} from '@/shared/terminal';
+
+type TerminalPanelProps = {
+	snapshot: TerminalSnapshot | null;
+	outputStart?: number;
+	pending: boolean;
+	loading: boolean;
+	error: string | null;
+	disabledReason: string | null;
+	projectName: string;
+	onAction(action: TerminalAction): Promise<boolean>;
+	onData(data: string): void;
+	onResize(cols: number, rows: number): void;
+	onClose(): void;
+	onOpenUrl(url: string): void;
+};
+
+export function LiveTerminalPanel({
+	controller,
+	projectId,
+	...props
+}: Omit<
+	TerminalPanelProps,
+	'snapshot' | 'outputStart' | 'pending' | 'loading' | 'error'
+> & {controller: TerminalController | null; projectId: string}) {
+	return (
+		<TerminalPanel {...props} {...useTerminalOutput(controller, projectId)} />
+	);
+}
 
 export function TerminalPanel({
 	snapshot,
@@ -21,20 +53,7 @@ export function TerminalPanel({
 	onResize,
 	onClose,
 	onOpenUrl,
-}: {
-	snapshot: TerminalSnapshot | null;
-	outputStart?: number;
-	pending: boolean;
-	loading: boolean;
-	error: string | null;
-	disabledReason: string | null;
-	projectName: string;
-	onAction(action: TerminalAction): Promise<boolean>;
-	onData(data: string): void;
-	onResize(cols: number, rows: number): void;
-	onClose(): void;
-	onOpenUrl(url: string): void;
-}) {
+}: TerminalPanelProps) {
 	const view = React.useRef<TerminalHandle>(null);
 	const returnFocus = React.useRef<HTMLButtonElement>(null);
 	const optionsButton = React.useRef<HTMLButtonElement>(null);
