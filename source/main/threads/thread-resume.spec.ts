@@ -1,3 +1,4 @@
+import {realpathSync} from 'node:fs';
 import test from 'ava';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {
@@ -22,6 +23,9 @@ const history: TurnEvent[] = [{type: 'user', text: 'saved prompt'}];
 
 function resumeFixture(t: Parameters<typeof threadHistoryFixture>[0]) {
 	const f = threadHistoryFixture(t);
+	// The restore check compares canonical paths, and a temp folder is not one where it sits
+	// behind a link (macOS) or a short name (Windows).
+	const root = realpathSync.native(f.root);
 	const events: ProjectEvent[] = [];
 	const operations = {
 		assertCurrent: () => {},
@@ -39,8 +43,8 @@ function resumeFixture(t: Parameters<typeof threadHistoryFixture>[0]) {
 	t.teardown(() => recorder.dispose());
 	const project = {
 		id: f.scope.projectId,
-		canonicalRoot: f.root,
-		sessionCwd: f.root,
+		canonicalRoot: root,
+		sessionCwd: root,
 		displayName: 'fixture',
 		trusted: true,
 		defaultMode: 'normal',
@@ -56,13 +60,13 @@ function resumeFixture(t: Parameters<typeof threadHistoryFixture>[0]) {
 		archiveState: 'active',
 		runState: 'view-only',
 		lastActivityAt: '2026-10-30',
-		sessionCwd: f.root,
+		sessionCwd: root,
 		mode: 'normal',
 		viewOnlyReason: null,
 	};
 	const calls: string[] = [];
 	const connection = {
-		agent: {root: f.root},
+		agent: {root},
 		resumeSession: async (id: string) => {
 			calls.push(`resume ${id}`);
 			if (control.resumeError) throw control.resumeError;
@@ -105,6 +109,7 @@ function resumeFixture(t: Parameters<typeof threadHistoryFixture>[0]) {
 	});
 	return {
 		...f,
+		root,
 		coordinator,
 		recorder,
 		events,
