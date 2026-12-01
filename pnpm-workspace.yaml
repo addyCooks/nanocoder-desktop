@@ -13,6 +13,8 @@ trustPolicyExclude:
 # Electron security releases must apply at once.
 minimumReleaseAgeExclude:
   - electron
+  # Critical Windows command injection fix (GHSA-ghv9-86vm-4v8m).
+  - cross-spawn@7.1.2
 
 allowBuilds:
   electron: true

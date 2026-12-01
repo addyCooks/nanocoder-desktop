@@ -82,7 +82,7 @@ export function WelcomePage({
 										}
 									>
 										<span className="welcome-recent-glyph" aria-hidden="true">
-											⌑
+											<Icon name="folder" />
 										</span>
 										<span className="welcome-recent-text">
 											<span className="welcome-recent-name">
