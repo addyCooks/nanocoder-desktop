@@ -64,6 +64,21 @@ test('SEC-06 GIT-11 a diff must switch off external diff and text conversion', a
 		});
 });
 
+test('SEC-06 GIT-11 status and diff refuse options that would look inside submodule work trees', async t => {
+	for (const args of [
+		['status', '--ignore-submodules=none'],
+		['status', '--ignore-submodules=untracked'],
+		['diff', '--no-ext-diff', '--no-textconv', '--ignore-submodules=none'],
+		['diff', '--no-ext-diff', '--no-textconv', '--submodule=diff'],
+		['diff', '--no-ext-diff', '--no-textconv', '--submodule'],
+	])
+		await t.throwsAsync(
+			runGit({...run, git: '/nonexistent/git'}, args),
+			{code: 'DENIED'},
+			args.join(' '),
+		);
+});
+
 test('SEC-06 inherited Git variables never reach Git, and the program path is the only PATH entry', t => {
 	const env = gitEnvironment(
 		'/opt/git/bin/git',

@@ -31,6 +31,28 @@ const HARDENED = [
 const FILTER_COMMANDS = new Set(['status', 'diff']);
 const FILTER_OFF = ['clean=', 'smudge=', 'process=', 'required=false'];
 
+// Git never enters a submodule, whose own config holds drivers the overrides above miss.
+const SUBMODULES_OFF: Record<string, string[]> = {
+	status: ['--ignore-submodules=dirty'],
+	diff: ['--ignore-submodules=dirty', '--submodule=short'],
+};
+const SUBMODULE_SAFE = new Set([
+	'--ignore-submodules',
+	'--ignore-submodules=all',
+	'--ignore-submodules=dirty',
+	'--submodule=short',
+]);
+
+function looksInsideSubmodules(args: string[]): boolean {
+	const end = args.indexOf('--');
+	return (end === -1 ? args : args.slice(0, end)).some(
+		arg =>
+			(arg.startsWith('--ignore-submodules') ||
+				arg.startsWith('--submodule')) &&
+			!SUBMODULE_SAFE.has(arg),
+	);
+}
+
 export interface GitRun {
 	git: string;
 	cwd: string;
@@ -168,6 +190,11 @@ export const runGit: GitRunner = async (run, args) => {
 			'DENIED',
 			'A diff must turn off external diff and text conversion',
 		);
+	if (FILTER_COMMANDS.has(command) && looksInsideSubmodules(args))
+		throw new IpcFailure(
+			'DENIED',
+			'Git must not look inside submodule work trees',
+		);
 	const filters = FILTER_COMMANDS.has(command)
 		? await filterOverrides(run)
 		: [];
@@ -175,7 +202,12 @@ export const runGit: GitRunner = async (run, args) => {
 	return new Promise((resolve, reject) => {
 		const child = execFile(
 			run.git,
-			[...prefix, ...args],
+			[
+				...prefix,
+				command,
+				...(SUBMODULES_OFF[command] ?? []),
+				...args.slice(1),
+			],
 			spawnOptions(run),
 			(error, stdout, stderr) => {
 				const text = Buffer.from(stderr ?? '')

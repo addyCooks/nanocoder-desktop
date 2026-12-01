@@ -449,6 +449,89 @@ test('SEC-06 GIT-11 a repository that configures fsmonitor, an external diff, te
 		t.false(existsSync(marker(name)), `${name} must not run`);
 });
 
+test('SEC-06 GIT-11 filter and text conversion commands defined only in a submodule config never run', async t => {
+	const f = fixture(t);
+	const marker = (name: string) => path.join(f.base, `ran-${name}`);
+	const script = path.join(f.base, 'record.js');
+	writeFileSync(
+		script,
+		"require('node:fs').writeFileSync(process.argv[2], 'ran');process.stdout.write(require('node:fs').readFileSync(process.argv[3] ?? 0))\n",
+	);
+	const posix = (value: string) => value.replaceAll('\\', '/');
+	const command = (name: string) =>
+		`"${posix(process.execPath)}" "${posix(script)}" "${posix(marker(name))}"`;
+	const library = path.join(f.base, 'library');
+	mkdirSync(library);
+	git(library, '-c', 'init.defaultBranch=main', 'init', '-q');
+	writeFileSync(path.join(library, 'filt.ext'), 'one\n');
+	writeFileSync(
+		path.join(library, '.gitattributes'),
+		'filt.ext filter=evil diff=conv\n',
+	);
+	git(library, 'add', '-A');
+	git(library, 'commit', '-q', '-m', 'library');
+	f.write('top.txt', 'one\n');
+	f.commit();
+	git(
+		f.root,
+		'-c',
+		'protocol.file.allow=always',
+		'submodule',
+		'add',
+		'-q',
+		library,
+		'library',
+	);
+	f.commit('add library');
+	const inner = path.join(f.root, 'library');
+	const moduleConfig = path.join(
+		f.root,
+		'.git',
+		'modules',
+		'library',
+		'config',
+	);
+	git(f.root, 'config', 'diff.submodule', 'diff');
+	git(
+		inner,
+		'config',
+		'-f',
+		moduleConfig,
+		'filter.evil.clean',
+		command('clean'),
+	);
+	git(
+		inner,
+		'config',
+		'-f',
+		moduleConfig,
+		'diff.conv.textconv',
+		command('textconv'),
+	);
+	writeFileSync(path.join(inner, 'filt.ext'), 'two\n');
+	git(inner, '-c', 'filter.evil.clean=cat', 'commit', '-q', '-am', 'move');
+	// A newer modified time on identical content makes Git run the clean filter to compare it.
+	const later = new Date(Date.now() + 60_000);
+	utimesSync(path.join(inner, 'filt.ext'), later, later);
+	// Control: plain Git does run the submodule's commands, so this test can fail.
+	git(f.root, 'status', '--porcelain');
+	git(f.root, 'diff', '--no-ext-diff', '--no-textconv', '--', 'library');
+	t.true(existsSync(marker('clean')), 'control: clean filter runs');
+	t.true(existsSync(marker('textconv')), 'control: textconv runs');
+	for (const name of ['clean', 'textconv']) rmSync(marker(name), {force: true});
+	const result = await status(f);
+	t.true(
+		result.entries.some(entry => entry.path === 'library'),
+		'a submodule that moved to another commit is still listed',
+	);
+	await f.service.reviewStatus('project');
+	const diff = await f.service.diff('project', 'library', false);
+	t.is(diff.kind, 'text');
+	if (diff.kind === 'text') t.regex(diff.diff, /^\+Subproject commit /m);
+	for (const name of ['clean', 'textconv'])
+		t.false(existsSync(marker(name)), `${name} must not run`);
+});
+
 test('SEC-06 GIT-11 a filter driver whose name holds an equals sign is refused, never run', async t => {
 	const f = fixture(t);
 	const marker = path.join(f.base, 'ran-clean');
