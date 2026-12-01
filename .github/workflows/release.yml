@@ -70,7 +70,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm test:all
+      # Without the audit: a new advisory must not stop a version already bumped on main. audit.yml reports it.
+      - run: pnpm test:release
 
   build:
     name: Build (${{ matrix.name }})

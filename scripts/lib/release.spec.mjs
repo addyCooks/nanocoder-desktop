@@ -1,9 +1,11 @@
 import {readFileSync} from 'node:fs';
 import test from 'ava';
 import {
+	auditWorkflowProblems,
 	checksumFile,
 	extractChangelog,
 	releaseDecision,
+	releaseGateProblems,
 	releaseNotes,
 } from './release.mjs';
 
@@ -128,6 +130,106 @@ test('REL-10 a stable release does not carry the pre-v0.1 notice', t => {
 		changelog: '- change',
 	});
 	t.notRegex(notes, /pre-v0\.1/i);
+});
+
+const scripts = {
+	'test:release': 'pnpm test:format && pnpm test:ava',
+	'test:audit': 'pnpm audit --audit-level=high',
+	'test:all': 'pnpm test:release && pnpm test:audit',
+};
+const gate = run =>
+	[
+		'jobs:',
+		'  gate:',
+		'    steps:',
+		'      - run: pnpm install --frozen-lockfile',
+		`      - run: ${run}`,
+		'  build:',
+		'    steps:',
+		'      - run: pnpm test:all',
+	].join('\n');
+
+test('REL-09 the release gate leaves the audit out, so an advisory published after the Version PR cannot stop a release', t => {
+	t.deepEqual(releaseGateProblems(gate('pnpm test:release'), scripts), []);
+	t.deepEqual(releaseGateProblems(gate('pnpm test:all'), scripts), [
+		'the release gate runs pnpm test:all, which includes the audit',
+		'the release gate must run pnpm test:release',
+	]);
+	t.deepEqual(releaseGateProblems(gate('pnpm test:audit'), scripts), [
+		'the release gate runs pnpm test:audit',
+		'the release gate must run pnpm test:release',
+	]);
+	t.deepEqual(
+		releaseGateProblems(gate('pnpm test:release'), {
+			...scripts,
+			'test:release': 'pnpm test:ava && pnpm test:audit',
+		}),
+		['test:release must not run the audit'],
+	);
+	t.deepEqual(
+		releaseGateProblems(gate('pnpm test:release'), {
+			...scripts,
+			'test:all': 'pnpm test:release',
+		}),
+		['test:all must run test:release and test:audit'],
+	);
+	t.deepEqual(releaseGateProblems('jobs:\n  build:\n', scripts), [
+		'the release workflow has no gate job',
+	]);
+});
+
+test('REL-09 the audit still runs on main and on a schedule, and a failure opens an issue', t => {
+	const workflow = [
+		'on:',
+		'  push:',
+		'    branches: [main]',
+		'  schedule:',
+		"    - cron: '0 6 * * *'",
+		'permissions:',
+		'  issues: write',
+		'jobs:',
+		'  audit:',
+		'    steps:',
+		'      - run: pnpm test:audit',
+		'      - if: failure()',
+		'        run: gh issue create --title x --body-file audit.md',
+	].join('\n');
+	t.deepEqual(auditWorkflowProblems(workflow), []);
+	t.deepEqual(
+		auditWorkflowProblems(workflow.replace("    - cron: '0 6 * * *'", '')),
+		['the audit workflow must run on a schedule'],
+	);
+	t.deepEqual(
+		auditWorkflowProblems(workflow.replace('pnpm test:audit', 'pnpm test:ava')),
+		['the audit workflow must run pnpm test:audit'],
+	);
+	t.deepEqual(
+		auditWorkflowProblems(
+			workflow.replace(
+				'gh issue create --title x --body-file audit.md',
+				'true',
+			),
+		),
+		['the audit workflow must open an issue when the audit fails'],
+	);
+	t.deepEqual(auditWorkflowProblems(workflow.replace('  issues: write', '')), [
+		'the audit workflow needs issues: write',
+	]);
+});
+
+test('REL-09 the repository keeps the audit out of the release gate and in its own workflow', t => {
+	const {scripts} = JSON.parse(readFileSync('package.json', 'utf8'));
+	t.deepEqual(
+		releaseGateProblems(
+			readFileSync('.github/workflows/release.yml', 'utf8'),
+			scripts,
+		),
+		[],
+	);
+	t.deepEqual(
+		auditWorkflowProblems(readFileSync('.github/workflows/audit.yml', 'utf8')),
+		[],
+	);
 });
 
 test('REL-12 the publish job attests every installer before the release is created', t => {
