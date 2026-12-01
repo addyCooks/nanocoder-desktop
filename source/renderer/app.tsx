@@ -42,6 +42,7 @@ import {
 	transcriptScopeLabel,
 } from '@/renderer/find-model';
 import {Icon} from '@/renderer/icons';
+import {inspectorPersistence} from '@/renderer/inspector-persistence';
 import {
 	commandModifier,
 	focusReturn,
@@ -275,7 +276,10 @@ export function App() {
 	const configUncertain =
 		modelControls.controls?.modelGate.reason === CONFIG_UNCERTAINTY_REASON;
 	const [inspector, setInspector] = useState<WorkbenchTab | null>(null);
-	const inspectorLoaded = useRef(false);
+	const inspectorSaved = useRef<ReturnType<
+		typeof inspectorPersistence<WorkbenchTab>
+	> | null>(null);
+	const inspectorSeen = useRef<WorkbenchTab | null>(null);
 	const workbenchTrigger = useRef<HTMLButtonElement>(null);
 	const lastWorkbenchTab = useRef<WorkbenchTab>('files');
 	const browserTabOpen = inspector === 'browser' && projectId !== null;
@@ -933,16 +937,27 @@ export function App() {
 		workbenchTrigger.current?.focus();
 	};
 	useEffect(() => {
-		void window.desktop.getUiState({}).then(result => {
-			if (result.ok && result.value.inspector)
-				setInspector(result.value.inspector);
-			inspectorLoaded.current = true;
+		let live = true;
+		inspectorSaved.current = inspectorPersistence<WorkbenchTab>({
+			load: async () => {
+				const result = await window.desktop.getUiState({});
+				return result.ok ? result.value.inspector : null;
+			},
+			save: value =>
+				void window.desktop
+					.updateUiState({patch: {inspector: value}})
+					.catch(() => {}),
+			restore: value => live && setInspector(value),
 		});
+		return () => {
+			live = false;
+		};
 	}, []);
 	useEffect(() => {
 		if (inspector) lastWorkbenchTab.current = inspector;
-		if (inspectorLoaded.current)
-			void window.desktop.updateUiState({patch: {inspector}});
+		if (inspector === inspectorSeen.current) return;
+		inspectorSeen.current = inspector;
+		inspectorSaved.current?.changed(inspector);
 	}, [inspector]);
 	const cancel = async () => {
 		if (thread) await controls.cancel(thread.id);
