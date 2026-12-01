@@ -65,7 +65,7 @@ test('ACP-18 import list retains truthful empty, unknown-activity and escaped fa
 			...props,
 			sessions: [{...props.sessions[0], lastActivityAt: null}],
 			error: '<script>safe refusal</script>',
-		}).includes('last active unavailable'),
+		}).includes('last activity unavailable'),
 	);
 	const html = render({...props, error: '<script>safe refusal</script>'});
 	t.true(html.includes('&lt;script&gt;safe refusal&lt;/script&gt;'));

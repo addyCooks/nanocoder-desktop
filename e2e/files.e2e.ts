@@ -556,11 +556,11 @@ test('SP-08 GIT-02 GIT-03 the review lists the real work tree, including changes
 	await expect(guide).toBeHidden();
 	await expect(page.getByText(/^review is unavailable/)).toHaveCount(0);
 	const source = page.getByText('review source', {exact: true});
-	await expect(page.getByText(/git 2\./)).toBeHidden();
+	await expect(page.getByText(/Git 2\./)).toBeHidden();
 	await source.press('Enter');
-	await expect(page.getByText(/git 2\./)).toBeVisible();
+	await expect(page.getByText(/Git 2\./)).toBeVisible();
 	await source.press('Space');
-	await expect(page.getByText(/git 2\./)).toBeHidden();
+	await expect(page.getByText(/Git 2\./)).toBeHidden();
 });
 
 test('diff source Find reveals the header without moving the virtual body or losing selection', async () => {

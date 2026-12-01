@@ -103,7 +103,7 @@ function ProcessRecovery({
 				<p role="status">waiting for the thread request or native dialog</p>
 			)}
 			<div className="nc-recovery-actions">
-				{state.status !== 'ready' && (
+				{state.status !== 'ready' && state.retry !== false && (
 					<Button onClick={onRetry} disabled={busy || preparing}>
 						retry Nanocoder
 					</Button>

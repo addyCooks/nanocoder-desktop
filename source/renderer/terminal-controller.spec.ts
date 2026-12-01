@@ -65,7 +65,7 @@ function fixture(overrides: Partial<TerminalApi> = {}) {
 		},
 		...overrides,
 	};
-	const model = new TerminalController(bridge, () => {});
+	const model = new TerminalController(bridge);
 	return {model, calls, emit: (event: TerminalEvent) => listener(event)};
 }
 
@@ -113,6 +113,38 @@ test('terminal events preserve order and cannot roll back clear or another proje
 	model.dispose();
 	emit({type: 'data', projectId: 'one', sequence: 7, data: 'disposed'});
 	t.is(model.getState().snapshot?.output, 'fresh');
+});
+
+test('TERM-07 terminal output changes the full state but leaves the status the app reads untouched', async t => {
+	const {model, emit} = fixture();
+	await model.select('one');
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 3), status: 'running'},
+	});
+	const status = model.getStatus();
+	let notified = 0;
+	const unsubscribe = model.subscribe(() => ++notified);
+	emit({type: 'data', projectId: 'one', sequence: 4, data: 'first'});
+	emit({type: 'data', projectId: 'one', sequence: 5, data: ' second'});
+	t.is(notified, 2);
+	t.is(model.getState().snapshot?.output, 'first second');
+	t.is(model.getStatus(), status);
+	emit({type: 'snapshot', snapshot: {...snapshot('one', 6), status: 'exited'}});
+	t.not(model.getStatus(), status);
+	t.deepEqual(model.getStatus(), {
+		projectId: 'one',
+		snapshot: {projectId: 'one', status: 'exited'},
+		loading: false,
+		pending: false,
+		error: null,
+	});
+	unsubscribe();
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 7), status: 'running'},
+	});
+	t.is(notified, 3);
 });
 
 test('terminal queues bounded data arriving before the initial snapshot', async t => {
@@ -221,4 +253,30 @@ test('terminal renderer output bounds lines, large chunks and Unicode', t => {
 	const bounded = boundTerminalOutput(`😀${'x'.repeat(1_048_575)}`);
 	t.true(bounded.length <= 1_048_576);
 	t.false(/^[\uDC00-\uDFFF]/u.test(bounded));
+});
+
+test('TERM-07 trimmed terminal output reports where the kept text starts', async t => {
+	const {model, emit} = fixture();
+	await model.select('one');
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', 3), status: 'running'},
+	});
+	const line = `${'x'.repeat(99)}\n`;
+	let sequence = 3;
+	for (let i = 0; i < 201; ++i)
+		emit({
+			type: 'data',
+			projectId: 'one',
+			sequence: ++sequence,
+			data: line.repeat(50),
+		});
+	const state = model.getState();
+	t.is(state.outputStart, 51 * line.length);
+	t.is(state.snapshot?.output.length, (10_050 - 51) * line.length);
+	emit({
+		type: 'snapshot',
+		snapshot: {...snapshot('one', ++sequence), status: 'running', output: 'x'},
+	});
+	t.is(model.getState().outputStart, 0);
 });

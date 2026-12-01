@@ -30,6 +30,7 @@ export type AgentBrowser = Pick<
 
 const SNAPSHOT_LIMIT = 20_000;
 const TEXT_LIMIT = 2_000;
+const graphemes = new Intl.Segmenter(undefined, {granularity: 'grapheme'});
 const SELECTOR_LIMIT = 500;
 const WAIT_LIMIT = 30_000;
 const POLL_MS = 100;
@@ -445,6 +446,8 @@ export function browserBrokerTools(
 				.refine(oneTarget, ONE_TARGET),
 			run: async (context, args) => {
 				let typed = '';
+				const count = Array.from(graphemes.segment(args.text)).length;
+				const characterCount = `${count} ${count === 1 ? 'character' : 'characters'}`;
 				const outcome = await browser.agentUse(
 					context,
 					'type',
@@ -464,7 +467,7 @@ export function browserBrokerTools(
 								action,
 								found,
 								risks,
-								`The agent wants to type ${args.text.length} characters into ${describe(found)} on ${origin(context)}: ${describeRisks(risks)}. Allow it?`,
+								`The agent wants to type ${characterCount} into ${describe(found)} on ${origin(context)}: ${describeRisks(risks)}. Allow it?`,
 								typeRisks,
 							);
 						const focus = await call(
@@ -486,10 +489,7 @@ export function browserBrokerTools(
 						await action.driver.insertText(`${keep ?? ''}${args.text}`);
 					},
 				);
-				return report(
-					`Typed ${args.text.length} characters into ${typed}.`,
-					outcome,
-				);
+				return report(`Typed ${characterCount} into ${typed}.`, outcome);
 			},
 		}),
 		tool({

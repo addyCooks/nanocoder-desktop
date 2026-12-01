@@ -173,7 +173,7 @@ Idle shutdown uses a small injected activity source rather than owning ThreadSer
 
 Diagnostics combine retained and current redacted stderr into an immutable, project-scoped capture (`SEC-07`, `SEC-08`). Main owns the ring before initialisation, so a failed launch cannot lose it. Captures project only recognised metadata: allowlisted method names, typed startup PID and the matching main-owned root, and the stdin-closed marker. Arbitrary text, unknown fields, protocol stdout and private payloads are omitted, including multiline continuations and escaped credential keys. Oversized partial lines are discarded without exposing a secret split over chunks. Main shows the exact captured lines in a native review dialog, defaults to cancel, then asks for a new file destination. Export refuses existing files and symlinks, writes with mode `0600`, and never transmits anything. Expiry is checked before review, after review and after destination selection.
 
-Current engineering defaults are Suggestions (not discussed), not new product decisions: three automatic attempts after 1, 2 and 4 seconds; a five-minute idle period; a 256 KiB capture limit; eight captures retained for ten minutes. Successful initialisation alone does not reset the crash-loop budget. Explicit retry does. Clocks and idle activity are injectable for deterministic tests. Recovery/diagnostics controls have their own styles and plain props so the workspace shell can mount them without taking process ownership.
+Current engineering defaults are Suggestions (not discussed), not new product decisions: three automatic attempts after 1, 2 and 4 seconds; a five-minute idle period; a 256 KiB capture limit; eight captures retained for ten minutes. Successful initialisation alone does not reset the crash-loop budget. Explicit retry does, and so does a process that ran for ten minutes before it exited. Clocks and idle activity are injectable for deterministic tests. Recovery/diagnostics controls have their own styles and plain props so the workspace shell can mount them without taking process ownership.
 
 ## Sources of truth
 
@@ -383,7 +383,7 @@ Each crash path has a test (phase 4.6, `ACP-17`):
 | Path | Ends in | Proved by |
 |---|---|---|
 | Nanocoder exits during a turn, a limited number of restarts succeed | Failed, then Ready after `session/resume` | `supervisor-recovery.e2e.ts`, `supervisor-recovery.spec.ts` |
-| Nanocoder keeps crashing | Failed with a reason; no further restart until the user retries | `supervisor-recovery.e2e.ts` crash-loop limits |
+| Nanocoder keeps crashing | Failed with a reason; no further restart until the user retries, or until a later process runs ten minutes without crashing | `supervisor-recovery.e2e.ts` crash-loop limits |
 | Nanocoder exits before `initialize` returns, as on a trust refusal | The reason and the trust prompt; never an automatic restart | `supervisor.spec.ts`, `trust.spec.ts` |
 | `session/resume` reports the session is gone | ViewOnly with the retention notice (`ACP-19`) | `thread-service.spec.ts`, `replay-gates.e2e.ts` |
 | The app is killed during a turn | Interrupted on the next launch; the next prompt resumes the session | `crash-recovery.e2e.ts`, `store.spec.ts` |

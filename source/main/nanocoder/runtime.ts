@@ -16,7 +16,13 @@ const MAX_SHIM_BYTES = 64 * 1024;
 
 export type Resolution =
 	| {ok: true; runtime: NanocoderRuntime}
-	| {ok: false; code: 'NOT_FOUND' | 'DENIED' | 'UNSUPPORTED'; message: string};
+	| {
+			ok: false;
+			code: 'NOT_FOUND' | 'DENIED' | 'UNSUPPORTED';
+			message: string;
+			// Starting again cannot succeed until the user changes where the runtime comes from.
+			retry?: false;
+	  };
 
 // The Node and Nanocoder a packaged app ships, staged by scripts/prepare-runtime.mjs (REL-02, REL-04).
 export interface BundledRuntime {
@@ -214,7 +220,8 @@ export async function resolveNanocoder(
 		return {
 			ok: false,
 			code: 'DENIED',
-			message: 'Refusing a Nanocoder inside the project folder',
+			message: `Nanocoder Desktop will not run the Nanocoder at ${cliPath} because it is inside this project, and a project must not supply its own agent. Install Nanocoder outside the project, or set NANOCODER_DESKTOP_CLI to a Nanocoder outside it, then open the project again.`,
+			retry: false,
 		};
 	}
 	const version = readPackageVersion(cliPath);
@@ -266,7 +273,8 @@ export async function resolveNanocoder(
 		return {
 			ok: false,
 			code: 'DENIED',
-			message: 'Refusing a Node.js inside the project folder',
+			message: `Nanocoder Desktop will not run the Node.js at ${nodePath} because it is inside this project, and a project must not supply its own runtime. Install Node.js outside the project, or set NANOCODER_DESKTOP_NODE to a Node.js outside it, then open the project again.`,
+			retry: false,
 		};
 	}
 

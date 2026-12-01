@@ -27,6 +27,7 @@ export function leavesTerminal(
 export function TerminalView(props: {
 	ref: React.Ref<TerminalHandle>;
 	output: string;
+	outputStart: number;
 	running: boolean;
 	screenReader: boolean;
 	onData(data: string): void;
@@ -193,7 +194,7 @@ export function TerminalView(props: {
 			sync.current = () => {
 				terminal.options.disableStdin = !latest.current.running;
 				terminal.options.screenReaderMode = latest.current.screenReader;
-				output?.update(latest.current.output);
+				output?.update(latest.current.output, latest.current.outputStart);
 				fit();
 			};
 			resize = new ResizeObserver(() => {

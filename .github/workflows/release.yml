@@ -70,7 +70,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm test:all
+      # Without the audit: a new advisory must not stop a version already bumped on main. audit.yml reports it.
+      - run: pnpm test:release
 
   build:
     name: Build (${{ matrix.name }})
@@ -140,6 +141,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ needs.check.outputs.tag }}
@@ -164,6 +167,12 @@ jobs:
           node scripts/release.mjs checksums --dir installers --out SHA256SUMS.txt
           node scripts/release.mjs notes --out release-notes.md
           cat SHA256SUMS.txt
+
+      # Signed build provenance for each installer, so a download can be traced to this workflow run
+      # with `gh attestation verify` while the installers themselves are unsigned (REL-12).
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: installers/*
 
       # The release is a draft until every file is attached, so a failed upload never leaves a
       # half-published release that the version check would then treat as done. A draft left by an

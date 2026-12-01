@@ -255,7 +255,7 @@ export async function connectNanocoder(
 	};
 	const readySessions = new Set<string>();
 	const liveModes = new Map<string, NanocoderMode>();
-	const activePrompts = new Set<Promise<unknown>>();
+	const activePrompts = new Map<Promise<unknown>, string>();
 	let notificationControls:
 		| ReturnType<typeof createSessionControls>
 		| undefined;
@@ -357,6 +357,7 @@ export async function connectNanocoder(
 	};
 
 	let closing: Promise<void> | undefined;
+	let hasExited = false;
 	const close = (): Promise<void> => {
 		disposed = true;
 		releaseLeases();
@@ -376,8 +377,14 @@ export async function connectNanocoder(
 				child.stdout.destroy();
 				child.stderr.destroy();
 			}, grace * 2);
-			await Promise.all([...readySessions].map(closeQuietly));
-			await Promise.allSettled([...activePrompts]);
+			if (!hasExited) {
+				for (const sessionId of new Set(activePrompts.values()))
+					void connection.agent
+						.notify(methods.agent.session.cancel, {sessionId})
+						.catch(() => undefined);
+				await Promise.all([...readySessions].map(closeQuietly));
+			}
+			await Promise.allSettled([...activePrompts.keys()]);
 			readySessions.clear();
 			child.stdin.end();
 			connection.close();
@@ -393,6 +400,7 @@ export async function connectNanocoder(
 	options.signal?.addEventListener('abort', abort, {once: true});
 	void exited.then(() => options.signal?.removeEventListener('abort', abort));
 	void exited.then(() => {
+		hasExited = true;
 		disposed = true;
 		releaseLeases();
 		clearReplay();
@@ -711,7 +719,7 @@ export async function connectNanocoder(
 						: 'Nanocoder stopped during the turn',
 				);
 			});
-		activePrompts.add(pending);
+		activePrompts.set(pending, sessionId);
 		try {
 			const response = await pending;
 			const metadata = parsePromptMetadata(response);

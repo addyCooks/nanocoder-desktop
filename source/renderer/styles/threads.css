@@ -172,6 +172,7 @@
 }
 
 .thread-rail-note {
+	padding-inline-start: 32px;
 	color: var(--colors-on-surface-muted);
 	font-size: var(--typography-meta-font-size);
 	overflow-wrap: anywhere;

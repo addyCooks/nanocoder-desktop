@@ -243,11 +243,11 @@ test('browser settings enforce origin policy, show RISK-12 wording and sync with
 	);
 	await expect(
 		dialog.getByRole('checkbox', {
-			name: "nanocoder's own browser",
+			name: "Nanocoder's own browser",
 			exact: true,
 		}),
 	).toHaveAccessibleDescription(
-		/Nanocoder can still reach public sites under its own approval policy.*sessions started or reopened/,
+		/Nanocoder can still reach public sites under its own approval policy.*start or reopen a session/,
 	);
 
 	// Disallowed schemes are refused cleanly.

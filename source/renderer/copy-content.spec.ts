@@ -46,7 +46,7 @@ test('empty and oversized copies leave the clipboard unchanged and explain the l
 	);
 	t.deepEqual(writes, []);
 	t.deepEqual(notices, [
-		'copy failed. text exceeds the 1,000,000 character limit.',
+		'copy failed. text exceeds the 1,000,000-character limit.',
 	]);
 });
 

@@ -2,6 +2,7 @@ import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {
+	THREAD_HISTORY_LIMIT,
 	type ThreadHistory,
 	type ThreadHistoryPatch,
 	type ThreadHistoryScope,
@@ -124,6 +125,11 @@ export function mapThreadReplay(input: {
 	);
 	if (new Set(keys).size !== keys.length) complete = false;
 	if (input.history && !exactHistory(input.history, shapes)) complete = false;
+	if (
+		shapes.length > THREAD_HISTORY_LIMIT ||
+		toolIds.size > THREAD_HISTORY_LIMIT
+	)
+		complete = false;
 	if (complete) {
 		const previousExecutions = new Map(
 			input.history?.executions.map(execution => [

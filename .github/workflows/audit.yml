@@ -1,0 +1,63 @@
+name: Dependency Audit
+
+# The release gate leaves the audit out, so an advisory published after the Version PR merges
+# cannot stop that release. This workflow keeps the audit visible: it runs on every push to main,
+# every day and on demand, and a failure opens an issue, or adds to the one already open.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: dependency-audit
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+
+      - name: Audit
+        run: |
+          set -o pipefail
+          pnpm test:audit 2>&1 | tee "$RUNNER_TEMP/audit.txt"
+
+      - name: Report
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          TITLE='Dependency audit found a high severity advisory'
+          {
+            echo "The dependency audit failed on \`main\` in [this run]($RUN_URL)."
+            echo
+            echo 'Releases do not wait for it. Fix or ignore each advisory by id, then close this issue.'
+            echo
+            echo '```'
+            tail -n 200 "$RUNNER_TEMP/audit.txt" 2>/dev/null || echo 'The audit printed nothing.'
+            echo '```'
+          } > "$RUNNER_TEMP/audit.md"
+          NUMBER=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title \
+            --jq ".[] | select(.title == \"$TITLE\") | .number" | head -n 1)
+          if [ -n "$NUMBER" ]; then
+            gh issue comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/audit.md"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file "$RUNNER_TEMP/audit.md"
+          fi

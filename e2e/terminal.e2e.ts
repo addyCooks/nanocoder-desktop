@@ -468,6 +468,14 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.terminal-view')).toContainText('café UI_READY');
 	});
+	await step('palette shortcut stays with the shell', async () => {
+		await input.focus();
+		await page.keyboard.press(
+			process.platform === 'darwin' ? 'Meta+k' : 'Control+k',
+		);
+		await expect(page.locator('dialog[open]')).toHaveCount(0);
+		await expect(input).toBeFocused();
+	});
 	await step(
 		'ANSI colours are painted in both themes although the style policy blocks inline styles',
 		async () => {
@@ -779,4 +787,46 @@ test('TERM-01/04/07 built main hosts a real UTF-8 PTY and stop leaves no nested 
 			return result.ok && result.value.output.includes('café 😀');
 		})
 		.toBe(true);
+});
+
+test('TERM-07 output past the cap keeps the reader scrolled back', async () => {
+	test.skip(
+		process.platform === 'win32',
+		'POSIX fixture; Windows UI acceptance is separate',
+	);
+	test.setTimeout(120_000);
+	const script = path.join(work, 'chatty.cjs');
+	writeFileSync(
+		script,
+		[
+			'const line = n => "LINE " + n + " " + "x".repeat(40) + "\\n";',
+			'let text = ""; for (let i = 0; i < 10500; ++i) text += line(i);',
+			'process.stdout.write(text + "FIRST_DONE\\n");',
+			'process.stdin.once("data", () => {',
+			'  let more = ""; for (let i = 0; i < 300; ++i) more += "MORE " + i + "\\n";',
+			'  process.stdout.write(more + "http://localhost:4321/\\n", () => process.exit(0));',
+			'});',
+		].join('\n'),
+	);
+	await openSeededProject(page, path.join(work, 'project'));
+	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
+	const view = page.locator('.terminal-view');
+	const rows = view.locator('.xterm-rows');
+	await expect(view).toContainText('$');
+	await call('write', {
+		projectId,
+		data: `"${process.execPath}" "${script}"\r`,
+	});
+	await expect(rows).toContainText('FIRST_DONE', {timeout: 60_000});
+	await view.hover();
+	await page.mouse.wheel(0, -4_000);
+	await expect(rows).not.toContainText('FIRST_DONE');
+	const before = await rows.innerText();
+	await call('write', {projectId, data: '\r'});
+	await expect(
+		page.getByRole('button', {name: 'Preview localhost:4321 in the browser'}),
+	).toBeVisible();
+	expect(await rows.innerText()).not.toContain('MORE');
+	expect(await rows.innerText()).toBe(before);
 });

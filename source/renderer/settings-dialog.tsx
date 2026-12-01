@@ -313,12 +313,12 @@ function PublicSites({
 							})
 						}
 					/>
-					nanocoder's own browser
+					Nanocoder's own browser
 				</label>
 				<p id={agentNoteId} className="settings-note">
 					when Nanocoder's own browser is enabled, Nanocoder can still reach
-					public sites under its own approval policy. Changes apply to sessions
-					started or reopened afterwards.
+					public sites under its own approval policy. the change applies when
+					you start or reopen a session.
 				</p>
 				{gate && !gate.enabled && (
 					<p className="settings-callout">{gate.reason}</p>
@@ -575,11 +575,11 @@ function Sessions({retention}: Pick<SettingsDialogProps, 'retention'>) {
 					<dl className="settings-facts">
 						<div>
 							<dt>retention window</dt>
-							<dd>{`${retention.retentionDays} days`}</dd>
+							<dd>{`${retention.retentionDays} ${retention.retentionDays === 1 ? 'day' : 'days'}`}</dd>
 						</div>
 						<div>
 							<dt>maximum saved sessions</dt>
-							<dd>{`${retention.maxSessions} sessions`}</dd>
+							<dd>{`${retention.maxSessions} ${retention.maxSessions === 1 ? 'session' : 'sessions'}`}</dd>
 						</div>
 					</dl>
 					{nearing > 0 && (

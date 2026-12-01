@@ -100,8 +100,8 @@ export function ThreadRecoveryNotice({
 				</Button>
 			</div>
 			<p className="thread-recovery-note">
-				remove affects desktop metadata only. deleting Nanocoder history is a
-				separate, confirmed action.
+				removing this thread affects desktop metadata only. deleting Nanocoder
+				history is a separate, confirmed action.
 			</p>
 		</section>
 	);

@@ -54,7 +54,7 @@ test('CHAT-09 view-only notice explains missing history and retains escaped desk
 	t.false(html.includes('<textarea'));
 	t.true(
 		html.includes(
-			'remove affects desktop metadata only. deleting Nanocoder history is a separate, confirmed action.',
+			'removing this thread affects desktop metadata only. deleting Nanocoder history is a separate, confirmed action.',
 		),
 	);
 	t.true(html.includes('retry this same thread'));

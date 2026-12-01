@@ -12,9 +12,7 @@ test('delete-history confirmation names the root, promises only the saved sessio
 	t.true(dialog.detail?.includes('fixture thread · fixture project'));
 	t.true(dialog.detail?.includes('/fixture/root'));
 	t.true(
-		dialog.detail?.includes(
-			'deletes the saved Nanocoder session when you confirm',
-		),
+		dialog.detail?.includes('confirming deletes the saved Nanocoder session'),
 	);
 	t.true(dialog.detail?.includes('if Nanocoder does not offer session/delete'));
 	t.true(

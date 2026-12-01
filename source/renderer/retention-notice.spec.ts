@@ -32,16 +32,23 @@ test('CHAT-23 labels how long a thread has before Nanocoder deletes it', t => {
 test('DEC-45 the hint says what retention does, how to keep the chat and where to change the limits', t => {
 	const hint = retentionHint(warnings([warning(3)]));
 	t.regex(hint, /not opened for 30 days/);
-	t.regex(hint, /oldest once there are more than 100/);
+	t.regex(hint, /exceeds 100, Nanocoder deletes the oldest first/);
 	t.regex(hint, /Open the chat to keep it/);
 	t.regex(hint, /Nanocoder's session settings/);
 	t.regex(retentionHint(warnings([warning(3)], false)), /^By default/);
+	t.regex(
+		retentionHint({...warnings([]), retentionDays: 1}),
+		/not opened for 1 day\./,
+	);
 });
 
 test('CHAT-23 announces a set of at-risk threads once, and again only when the set changes', t => {
 	const first = retentionAnnouncement(warnings([warning(3, 'a')]), '');
 	t.truthy(first.message);
-	t.regex(first.message ?? '', /1 chat may be deleted by Nanocoder soon/);
+	t.is(
+		first.message,
+		'1 chat may be deleted by Nanocoder soon. open it to keep it.',
+	);
 	const same = retentionAnnouncement(warnings([warning(2, 'a')]), first.key);
 	t.is(same.message, null);
 	t.is(same.key, first.key);

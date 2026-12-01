@@ -179,10 +179,21 @@ test('refuses a nanocoder inside the project folder', async t => {
 		readNodeVersion: v22,
 	});
 
+	const cli = realpathSync(
+		path.join(
+			project,
+			'node_modules',
+			'@nanocollective',
+			'nanocoder',
+			'dist',
+			'cli.js',
+		),
+	);
 	t.deepEqual(result, {
 		ok: false,
 		code: 'DENIED',
-		message: 'Refusing a Nanocoder inside the project folder',
+		message: `Nanocoder Desktop will not run the Nanocoder at ${cli} because it is inside this project, and a project must not supply its own agent. Install Nanocoder outside the project, or set NANOCODER_DESKTOP_CLI to a Nanocoder outside it, then open the project again.`,
+		retry: false,
 	});
 });
 
@@ -206,8 +217,19 @@ test('refuses a Node.js inside the project folder', async t => {
 		readNodeVersion: v22,
 	});
 
-	t.false(result.ok);
-	if (!result.ok) t.is(result.code, 'DENIED');
+	const node = realpathSync(
+		path.join(
+			project,
+			'bin',
+			process.platform === 'win32' ? 'node.exe' : 'node',
+		),
+	);
+	t.deepEqual(result, {
+		ok: false,
+		code: 'DENIED',
+		message: `Nanocoder Desktop will not run the Node.js at ${node} because it is inside this project, and a project must not supply its own runtime. Install Node.js outside the project, or set NANOCODER_DESKTOP_NODE to a Node.js outside it, then open the project again.`,
+		retry: false,
+	});
 });
 
 const resolveCli = (cli: string) =>
@@ -410,7 +432,8 @@ test('overrides in ..tools never reach the Node version probe', async t => {
 		t.false(result.ok, which);
 		if (!result.ok) {
 			t.is(result.code, 'DENIED');
-			t.regex(result.message, /inside the project folder/);
+			t.regex(result.message, /is inside this project/);
+			t.is(result.retry, false);
 		}
 		t.false(probed);
 	}

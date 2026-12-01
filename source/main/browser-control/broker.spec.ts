@@ -435,10 +435,13 @@ test('BRW-13 typing into password, payment and one-time-code fields asks first; 
 			prepareType: {focused: true, keep: null},
 			approvals: [false],
 		});
-		const result = await call('desktop_browser_type', {ref: 'e3', text: 'x'});
+		const result = await call('desktop_browser_type', {
+			ref: 'e3',
+			text: '👩‍💻',
+		});
 		t.true(result.isError, String(message));
 		t.regex(questions[0] ?? '', message);
-		t.regex(questions[0] ?? '', /type 1 characters into/);
+		t.regex(questions[0] ?? '', /type 1 character into/);
 		t.false(log.some(line => line.startsWith('insert')));
 	}
 	for (const [overrides, message] of [

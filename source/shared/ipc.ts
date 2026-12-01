@@ -77,6 +77,7 @@ export const CHANNELS = {
 export interface AppInfo {
 	name: string;
 	version: string;
+	isPackaged: boolean;
 	// The folder the saved data was moved to when it could not be read, on a start that began empty.
 	recoveredDatabase?: string;
 }
@@ -407,6 +408,8 @@ export interface SupervisorState {
 		| 'untrusted'
 		| 'unsupported';
 	reason: string | null;
+	// False when starting again cannot help until the user changes their setup.
+	retry?: false;
 	runtime: NanocoderRuntime | null;
 	agent: ConnectedAgent | null;
 	gates: CapabilityGates | null;

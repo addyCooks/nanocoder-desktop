@@ -3,6 +3,7 @@ import {IpcFailure} from '@/main/ipc/handle-request';
 import {
 	type ExecutionIdentity,
 	type IdentityOutcome,
+	THREAD_HISTORY_LIMIT,
 	type ThreadHistory,
 	type ThreadHistoryScope,
 	threadHistoryPatchSchema,
@@ -35,8 +36,11 @@ export function mapThreadLive(options: {
 		throw new IpcFailure('VALIDATION', 'The live update is too large');
 	const previous = options.history;
 	const generation = previous?.generation ?? 0;
+	const known = previous?.turns.find(row => row.id === options.turnId);
+	const recorded =
+		known !== undefined || (previous?.turns.length ?? 0) < THREAD_HISTORY_LIMIT;
 	const turn = structuredClone(
-		previous?.turns.find(row => row.id === options.turnId) ?? {
+		known ?? {
 			id: options.turnId,
 			ordinal: previous?.turns.length ?? 0,
 			outcome: 'unknown' as const,
@@ -47,6 +51,8 @@ export function mapThreadLive(options: {
 			.filter(row => row.turnId === turn.id)
 			.map(row => [row.toolCallId, structuredClone(row)]),
 	);
+	const otherExecutions = (previous?.executions.length ?? 0) - executions.size;
+	let complete = recorded;
 	const observations: ReplayObservation[] = [];
 	for (const [offset, event] of options.events.entries()) {
 		if (event.type !== 'tool') continue;
@@ -55,6 +61,13 @@ export function mapThreadLive(options: {
 				'DENIED',
 				'The live update contains replay metadata',
 			);
+		if (
+			!executions.has(event.id) &&
+			(!recorded || otherExecutions + executions.size >= THREAD_HISTORY_LIMIT)
+		) {
+			complete = false;
+			continue;
+		}
 		const execution = executions.get(event.id) ?? {
 			id: randomUUID(),
 			turnId: turn.id,
@@ -101,9 +114,9 @@ export function mapThreadLive(options: {
 		expectedRevision: previous?.revision ?? null,
 		generation,
 		sequence: options.highWaterMark,
-		complete: (previous?.complete ?? true) && options.complete,
+		complete: (previous?.complete ?? true) && options.complete && complete,
 		source: 'live',
-		turns: [turn],
+		turns: recorded ? [turn] : [],
 		executions: [...executions.values()],
 		agentRuns: [],
 	});
@@ -111,7 +124,10 @@ export function mapThreadLive(options: {
 		generation,
 		sequence: patch.sequence,
 		complete: patch.complete,
-		turns: [...(previous?.turns ?? []).filter(row => row.id !== turn.id), turn],
+		turns: [
+			...(previous?.turns ?? []).filter(row => row.id !== turn.id),
+			...patch.turns,
+		],
 		executions: [
 			...(previous?.executions ?? []).filter(row => row.turnId !== turn.id),
 			...executions.values(),
@@ -121,16 +137,17 @@ export function mapThreadLive(options: {
 		patch,
 		observations,
 		history,
-		terminal: options.outcome
-			? {
-					context: {
-						...scope,
-						turnId: turn.id,
-						generation,
-						sequence: options.highWaterMark,
-					},
-					outcome: options.outcome,
-				}
-			: undefined,
+		terminal:
+			options.outcome && recorded
+				? {
+						context: {
+							...scope,
+							turnId: turn.id,
+							generation,
+							sequence: options.highWaterMark,
+						},
+						outcome: options.outcome,
+					}
+				: undefined,
 	};
 }

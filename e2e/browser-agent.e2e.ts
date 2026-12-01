@@ -452,11 +452,11 @@ const recordedMeta = () =>
 test("BRW-18 Nanocoder's own browser is off by default, and the browser tab turns it on for the next chat", async () => {
 	expect(recordedMeta()).toEqual({'nanocoder/disabledTools': ['browser']});
 	await page.getByRole('button', {name: 'browser options'}).click();
-	const toggle = page.getByRole('checkbox', {name: "nanocoder's own browser"});
+	const toggle = page.getByRole('checkbox', {name: "Nanocoder's own browser"});
 	await expect(toggle).not.toBeChecked();
 	await toggle.click();
 	await expect(toggle).toBeChecked();
-	const note = page.getByText("nanocoder's own browser is on");
+	const note = page.getByText("Nanocoder's own browser is on");
 	await expect(note).toBeVisible();
 	await expect(toggle).toHaveAttribute('aria-describedby', /.+/);
 	expect(

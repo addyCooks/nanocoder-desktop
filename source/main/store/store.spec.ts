@@ -339,6 +339,70 @@ test('opening a store reconciles only orphaned running and waiting rows, preserv
 	}
 });
 
+test('opening a store marks agent runs left pending or running by a crash as interrupted (DATA-07, SUB-05)', async t => {
+	const f = fixture(t);
+	const store = await f.open();
+	const owner = project(f.root);
+	store.projects.save(owner);
+	const row = thread(owner, {nanocoderSessionId: randomUUID()});
+	store.threads.save(row);
+	const statuses = [
+		'pending',
+		'running',
+		'completed',
+		'failed',
+		'interrupted',
+		'unknown',
+	] as const;
+	const runs = statuses.map(status => ({
+		id: randomUUID(),
+		threadId: row.id,
+		parentRunId: null,
+		nanocoderChildId: null,
+		role: 'explore',
+		status,
+	}));
+	for (const run of runs) store.agentRuns.save(owner.id, run);
+	store.close();
+	const reopened = await f.open();
+	const byId = new Map(
+		reopened.agentRuns.list(owner.id, row.id).map(run => [run.id, run.status]),
+	);
+	t.deepEqual(
+		runs.map(run => byId.get(run.id)),
+		[
+			'interrupted',
+			'interrupted',
+			'completed',
+			'failed',
+			'interrupted',
+			'unknown',
+		],
+	);
+});
+
+test('a failed ROLLBACK keeps the error that ended the transaction', t => {
+	const f = fixture(t);
+	const db = f.driver.open(f.filename);
+	t.teardown(() => db.close());
+	const injected: SqlDatabase = {
+		...db,
+		exec: sql => {
+			if (sql === 'ROLLBACK')
+				throw new Error('cannot rollback - no transaction is active');
+			db.exec(sql);
+		},
+	};
+	t.throws(
+		() =>
+			transaction(injected, () => {
+				throw new IpcFailure('STORE_CORRUPT', 'fixture corruption');
+			}),
+		{code: 'STORE_CORRUPT'},
+	);
+	db.exec('ROLLBACK');
+});
+
 function legacyMetadata(f: ReturnType<typeof fixture>, version: 1 | 2) {
 	const database = f.driver.open(f.filename);
 	const owner = project(f.root);

@@ -52,12 +52,50 @@ export function pnpmPolicyProblems(workspace) {
 }
 
 // A workflow step that installs without `--frozen-lockfile` could change the lockfile in CI (SEC-18).
+// Commands come from one-line `run:` values and from every line of a `run: |` or `run: >` block.
 export function installProblems(workflow) {
-	const found = [];
+	const commands = [];
+	let blockIndent;
 	for (const line of workflow.split('\n')) {
-		const match = /run:\s*(pnpm (?:install|add|i)(?:\s[^#]*)?)$/.exec(line);
-		if (match && !match[1].includes('--frozen-lockfile'))
-			found.push(match[1].trim());
+		const indent = line.length - line.trimStart().length;
+		if (blockIndent !== undefined) {
+			if (line.trim() === '' || indent > blockIndent) {
+				commands.push(line);
+				continue;
+			}
+			blockIndent = undefined;
+		}
+		const run = /^(\s*)(?:-\s+)?run:\s*(.*)$/.exec(line);
+		if (!run) continue;
+		if (/^[|>][-+]?\s*$/.test(run[2])) blockIndent = indent;
+		else commands.push(run[2]);
+	}
+	const found = [];
+	for (const command of commands) {
+		if (command.trim().startsWith('#')) continue;
+		for (const part of command.split(/&&|\|\||;/)) {
+			const match = /(?:^|\s)(pnpm (?:install|add|i)(?:\s[^#]*)?)$/.exec(
+				part.trimEnd(),
+			);
+			if (match && !match[1].includes('--frozen-lockfile'))
+				found.push(match[1].trim());
+		}
 	}
 	return found;
+}
+
+// electron-builder copies every production dependency into the app; the renderer's packages are
+// already in its bundle, so a dependency that main and preload never load at run time ships twice.
+export function bundledOnlyDependencies(dependencies, mainSource) {
+	const lines = mainSource
+		.split('\n')
+		.filter(line => !/^\s*import type\b/.test(line))
+		.join('\n');
+	return dependencies.filter(
+		name =>
+			!lines.includes(`'${name}'`) &&
+			!lines.includes(`'${name}/`) &&
+			!lines.includes(`"${name}"`) &&
+			!lines.includes(`"${name}/`),
+	);
 }

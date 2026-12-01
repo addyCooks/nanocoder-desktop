@@ -9,6 +9,7 @@ import {
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {expect, test} from '@playwright/test';
+import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {openRuntimeSettings} from './qa/runtime-settings';
 
@@ -40,12 +41,19 @@ test('finds Nanocoder installed after the app started, without a restart', async
 
 		const setup = await openRuntimeSettings(page);
 		const desktopVersion = await app.evaluate(({app}) => app.getVersion());
+		expect(
+			await page.evaluate(() =>
+				(window as unknown as {desktop: DesktopApi}).desktop.getAppInfo(),
+			),
+		).toMatchObject({
+			ok: true,
+			value: {version: desktopVersion, isPackaged: false},
+		});
 		await expect(setup.getByRole('alert')).toContainText(
 			'Nanocoder is not installed',
 		);
-		await expect(setup.locator('.runtime-rows dd')).toContainText([
-			desktopVersion,
-		]);
+		const desktop = setup.getByText('desktop', {exact: true}).locator('..');
+		await expect(desktop.locator('dd')).toHaveText('development build');
 		await page.keyboard.press('Escape');
 		await expect(setup).toBeHidden();
 

@@ -1,27 +1,20 @@
 import {Ellipsis, Square} from 'lucide-react';
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
-import type {TerminalAction} from '@/renderer/terminal-controller';
+import type {
+	TerminalAction,
+	TerminalController,
+} from '@/renderer/terminal-controller';
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {type TerminalHandle, TerminalView} from '@/renderer/terminal-view';
 import {Button} from '@/renderer/ui';
+import {useTerminalOutput} from '@/renderer/use-terminal';
 import {latestLocalUrl} from '@/shared/local-url';
 import type {TerminalSnapshot} from '@/shared/terminal';
 
-export function TerminalPanel({
-	snapshot,
-	pending,
-	loading,
-	error,
-	disabledReason,
-	projectName,
-	onAction,
-	onData,
-	onResize,
-	onClose,
-	onOpenUrl,
-}: {
+type TerminalPanelProps = {
 	snapshot: TerminalSnapshot | null;
+	outputStart?: number;
 	pending: boolean;
 	loading: boolean;
 	error: string | null;
@@ -32,7 +25,35 @@ export function TerminalPanel({
 	onResize(cols: number, rows: number): void;
 	onClose(): void;
 	onOpenUrl(url: string): void;
-}) {
+};
+
+export function LiveTerminalPanel({
+	controller,
+	projectId,
+	...props
+}: Omit<
+	TerminalPanelProps,
+	'snapshot' | 'outputStart' | 'pending' | 'loading' | 'error'
+> & {controller: TerminalController | null; projectId: string}) {
+	return (
+		<TerminalPanel {...props} {...useTerminalOutput(controller, projectId)} />
+	);
+}
+
+export function TerminalPanel({
+	snapshot,
+	outputStart = 0,
+	pending,
+	loading,
+	error,
+	disabledReason,
+	projectName,
+	onAction,
+	onData,
+	onResize,
+	onClose,
+	onOpenUrl,
+}: TerminalPanelProps) {
 	const view = React.useRef<TerminalHandle>(null);
 	const returnFocus = React.useRef<HTMLButtonElement>(null);
 	const optionsButton = React.useRef<HTMLButtonElement>(null);
@@ -197,6 +218,7 @@ export function TerminalPanel({
 				<TerminalView
 					ref={view}
 					output={snapshot?.output ?? ''}
+					outputStart={outputStart}
 					running={running && !pending && !disabledReason && !viewFailed}
 					screenReader={screenReader}
 					onData={onData}

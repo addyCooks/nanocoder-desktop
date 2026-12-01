@@ -357,6 +357,45 @@ test('permissions outside the active session are cancelled instead of becoming h
 	await turn;
 });
 
+test('a turn that ends normally withdraws its leftover approvals (ACP-10)', async t => {
+	let request: ConnectOptions['onPermission'];
+	const supervisor = make({
+		connect: options => {
+			request = options.onPermission;
+			return connectProject(options);
+		},
+	});
+	t.teardown(() => supervisor.close());
+	const chosen = project();
+	const closed: string[] = [];
+	supervisor.subscribe(event => {
+		if (event.type !== 'turn') return;
+		for (const item of event.events)
+			if (item.type === 'permission-closed') closed.push(item.id);
+	});
+	await supervisor.ensureProcess(chosen);
+	const ask = request;
+	if (!ask) throw new Error('Missing permission handler');
+	const {id} = await supervisor.getConnection(chosen.id).newSession('normal');
+	const waiting = nextEvent(
+		supervisor,
+		event => event.type === 'turn' && event.events[0].type === 'permission',
+	);
+	const turn = supervisor.prompt(chosen.id, id, 'live');
+	const shown = (await waiting) as Extract<ProjectEvent, {type: 'turn'}>;
+	const first = shown.events[0];
+	if (first.type !== 'permission') throw new Error('Missing permission');
+	const leftover = ask({
+		sessionId: id,
+		toolCall: {toolCallId: 'leftover'},
+		options: [{optionId: 'allow', name: 'Allow', kind: 'allow_once' as const}],
+	});
+	t.true(supervisor.answerPermission(chosen.id, id, first.request.id, 'allow'));
+	t.is((await turn).stopReason, 'end_turn');
+	t.deepEqual(await leftover, {outcome: {outcome: 'cancelled'}});
+	t.is(closed.length, 2);
+});
+
 test('an ask_user question is display-marked and still answers only with an offered option', async t => {
 	const supervisor = make();
 	t.teardown(() => supervisor.close());
@@ -681,12 +720,37 @@ test('a published-like 1.31.0 fails preflight before opening a project or asking
 	t.throws(() => supervisor.getConnection(chosen.id), {instanceOf: IpcFailure});
 });
 
+test('a runtime refusal that starting again cannot fix marks the state as not retryable, and the next start clears it', async t => {
+	let refuse = true;
+	const supervisor = make({
+		resolveRuntime: async () =>
+			refuse
+				? {
+						ok: false,
+						code: 'DENIED',
+						message: 'inside this project',
+						retry: false,
+					}
+				: {ok: false, code: 'NOT_FOUND', message: 'not on PATH'},
+	});
+	t.teardown(() => supervisor.close());
+	const chosen = project();
+	const refused = await supervisor.ensureProcess(chosen);
+	t.is(refused.status, 'failed');
+	t.is(refused.reason, 'inside this project');
+	t.is(refused.retry, false);
+	refuse = false;
+	const missing = await supervisor.restart(chosen);
+	t.is(missing.status, 'failed');
+	t.is(missing.retry, undefined);
+});
+
 test('records runtime resolution failures without exposing unexpected error details', async t => {
 	for (const resolveRuntime of [
 		async (): Promise<Resolution> => ({
 			ok: false,
 			code: 'DENIED',
-			message: 'Refusing a Nanocoder inside the project folder',
+			message: 'Nanocoder Desktop will not run the Nanocoder at /x',
 		}),
 		async (): Promise<Resolution> => {
 			throw new Error('secret');
@@ -756,7 +820,8 @@ test('an untrusted project probe refuses exact ..tools override paths before any
 		t.teardown(() => supervisor.close());
 		const state = await supervisor.probeProject(chosen);
 		t.is(state.status, 'failed', which);
-		t.regex(state.reason ?? '', /inside the project folder/);
+		t.regex(state.reason ?? '', /is inside this project/);
+		t.is(state.retry, false);
 		t.is(launches, 0);
 		t.is(confirmations, 0);
 		t.false(probed);

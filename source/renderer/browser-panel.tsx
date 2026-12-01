@@ -340,14 +340,14 @@ export function BrowserPanel({
 							aria-describedby={nanocoderBrowser ? nanocoderNote : undefined}
 							onChange={event => onNanocoderBrowser(event.target.checked)}
 						/>{' '}
-						nanocoder's own browser
+						Nanocoder's own browser
 					</label>
 				</div>
 				{nanocoderBrowser && (
 					<p id={nanocoderNote} className="browser-notice">
-						nanocoder's own browser is on. it does not follow these settings,
-						can reach public sites, and asks with nanocoder's own approvals. the
-						change applies to chats started or reopened after it.
+						Nanocoder's own browser is on. it does not follow these settings,
+						can reach public sites, and asks for approval under Nanocoder's own
+						policy. the change applies when you start or reopen a chat.
 					</p>
 				)}
 				<div className="browser-profile">

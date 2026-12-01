@@ -10,6 +10,10 @@ Visual design: see [`DESIGN.md`](../DESIGN.md).
 The renderer owns the command palette, keyboard shortcut sheet and notification
 queue. They add no IPC channels or preload capabilities.
 
+- While another modal dialog is open, such as an ask_user question, the global
+  shortcuts do nothing, even when focus has left that dialog, so the palette
+  never opens on top of it. `⌘K` or `Ctrl+K` inside the terminal goes to the
+  shell, not the palette.
 - `⌘F` on macOS, or `Ctrl+F` elsewhere, is routed through the single global
   `keydown` handler when no modal dialog is open. When focus is inside an open
   text diff, it opens the diff find bar; otherwise, including from the composer,
