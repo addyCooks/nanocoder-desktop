@@ -408,6 +408,8 @@ export interface SupervisorState {
 		| 'untrusted'
 		| 'unsupported';
 	reason: string | null;
+	// False when starting again cannot help until the user changes their setup.
+	retry?: false;
 	runtime: NanocoderRuntime | null;
 	agent: ConnectedAgent | null;
 	gates: CapabilityGates | null;

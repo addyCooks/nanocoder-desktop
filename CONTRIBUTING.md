@@ -26,6 +26,7 @@ The scaffold (roadmap phases S.1 to S.5) is in place, and the technical gate has
 - pnpm 11, through Corepack.
 - Git.
 - Nanocoder 1.32.0 or newer, for `pnpm dev`. Install it globally and the app finds `nanocoder` and `node` on your `PATH`, or point it at one with `NANOCODER_DESKTOP_CLI=/absolute/path/to/nanocoder/dist/cli.js`, and at a Node.js with `NANOCODER_DESKTOP_NODE`. A packaged app does not look at your `PATH`: it runs the Nanocoder and Node.js it ships, unless you set those two variables.
+- To open your Nanocoder checkout as a project, do not use a `nanocoder` linked to that same checkout with `npm link`: the desktop refuses an agent inside the project it opens. Point `NANOCODER_DESKTOP_CLI` at a build in another folder instead, as [Setup](docs/getting-started/setup.md#a-nanocoder-inside-the-project) describes.
 - On Linux only: Python 3, `make` and a C++ compiler, because `node-pty` has no prebuilt Linux binary and builds from source.
 
 ### Setup steps

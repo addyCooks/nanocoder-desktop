@@ -720,13 +720,37 @@ test('a published-like 1.31.0 fails preflight before opening a project or asking
 	t.throws(() => supervisor.getConnection(chosen.id), {instanceOf: IpcFailure});
 });
 
+test('a runtime refusal that starting again cannot fix marks the state as not retryable, and the next start clears it', async t => {
+	let refuse = true;
+	const supervisor = make({
+		resolveRuntime: async () =>
+			refuse
+				? {
+						ok: false,
+						code: 'DENIED',
+						message: 'inside this project',
+						retry: false,
+					}
+				: {ok: false, code: 'NOT_FOUND', message: 'not on PATH'},
+	});
+	t.teardown(() => supervisor.close());
+	const chosen = project();
+	const refused = await supervisor.ensureProcess(chosen);
+	t.is(refused.status, 'failed');
+	t.is(refused.reason, 'inside this project');
+	t.is(refused.retry, false);
+	refuse = false;
+	const missing = await supervisor.restart(chosen);
+	t.is(missing.status, 'failed');
+	t.is(missing.retry, undefined);
+});
+
 test('records runtime resolution failures without exposing unexpected error details', async t => {
 	for (const resolveRuntime of [
 		async (): Promise<Resolution> => ({
 			ok: false,
 			code: 'DENIED',
-			message:
-				'the desktop cannot use the Nanocoder CLI inside the project folder',
+			message: 'Nanocoder Desktop will not run the Nanocoder at /x',
 		}),
 		async (): Promise<Resolution> => {
 			throw new Error('secret');
@@ -796,7 +820,8 @@ test('an untrusted project probe refuses exact ..tools override paths before any
 		t.teardown(() => supervisor.close());
 		const state = await supervisor.probeProject(chosen);
 		t.is(state.status, 'failed', which);
-		t.regex(state.reason ?? '', /inside the project folder/);
+		t.regex(state.reason ?? '', /is inside this project/);
+		t.is(state.retry, false);
 		t.is(launches, 0);
 		t.is(confirmations, 0);
 		t.false(probed);

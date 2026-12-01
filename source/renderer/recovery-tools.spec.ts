@@ -107,3 +107,13 @@ test('a failed process offers a metadata-only new thread after diagnostics, refu
 test('a process that is not failed offers no new thread action', t => {
 	t.false(renderWithNew('ready').includes('start a new thread'));
 });
+
+test('a refusal that starting again cannot fix offers no retry but keeps diagnostics', t => {
+	const state = {...supervisor('failed'), reason: 'inside this project'};
+	const retryable = render(state, null);
+	t.true(retryable.includes('retry Nanocoder'));
+	const blocked = render({...state, retry: false}, null);
+	t.false(blocked.includes('retry Nanocoder'));
+	t.true(blocked.includes('review diagnostics'));
+	t.true(blocked.includes('inside this project'));
+});

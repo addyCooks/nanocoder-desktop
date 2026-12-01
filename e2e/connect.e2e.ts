@@ -611,16 +611,26 @@ test('an older accepted version shows a reason for every disabled feature', asyn
 	await expect(capabilitiesDialog()).toBeHidden();
 });
 
-test('the native-picked root is used to refuse a project-local runtime override', async () => {
+test('the native-picked root is used to refuse a project-local runtime override, saying why and offering no retry', async () => {
 	await openFolder(work, 1, {
-		alert: 'the desktop cannot use the Nanocoder CLI inside the project folder',
+		alert: `Nanocoder Desktop will not run the Nanocoder at ${fakeCli} because it is inside this project`,
 	});
 	await expect(page.getByLabel('Message')).toHaveCount(0);
+	await expect(
+		page.getByRole('alert').filter({hasText: 'set NANOCODER_DESKTOP_CLI'}),
+	).toBeVisible();
+	const recovery = page.getByLabel('Nanocoder recovery');
+	await expect(
+		recovery.getByRole('button', {name: 'review diagnostics'}),
+	).toBeVisible();
+	await expect(
+		recovery.getByRole('button', {name: 'retry Nanocoder'}),
+	).toHaveCount(0);
 });
 
 test('a refusal for a known folder stays visible after connecting it again', async () => {
 	const refusal = {
-		alert: 'the desktop cannot use the Nanocoder CLI inside the project folder',
+		alert: `Nanocoder Desktop will not run the Nanocoder at ${fakeCli}`,
 	};
 	await openFolder(work, 1, refusal);
 	await openFolder(work, 1, refusal);

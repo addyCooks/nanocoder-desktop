@@ -594,7 +594,10 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 				this.options.resolveRuntime(root, signal),
 				signal,
 			);
-			if (!resolved.ok) throw new IpcFailure(resolved.code, resolved.message);
+			if (!resolved.ok) {
+				if (resolved.retry === false) entry.state.retry = false;
+				throw new IpcFailure(resolved.code, resolved.message);
+			}
 			entry.state.runtime = resolved.runtime;
 			const policy = versionPolicy(resolved.runtime.version);
 			if (policy.status === 'refused') {
