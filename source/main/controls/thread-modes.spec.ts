@@ -654,3 +654,21 @@ test('aborting the attempt that adopted a pending yolo choice forgets it (DEC-31
 		})
 		.catch(() => undefined);
 });
+
+test('reading the live mode while another connection is current keeps the pending choice (CHAT-04)', async t => {
+	const f = fixture();
+	await f.modes.setThreadMode(f.request('plan'));
+	const other = {
+		agent: {root: '/fixture'},
+	} as unknown as NanocoderConnection;
+	f.connections.set('project', other);
+	t.is(f.modes.resolveLiveMode('project', 'thread', null, other), undefined);
+	f.connections.delete('project');
+	t.is(f.modes.resolveLiveMode('project', 'thread', null, undefined), 'plan');
+	await f.prepare(true);
+	t.deepEqual(f.order, ['new', 'safe-mode', 'prompt']);
+	t.is(
+		f.modes.resolveLiveMode('project', 'thread', 'session', f.connection),
+		'plan',
+	);
+});

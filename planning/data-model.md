@@ -88,7 +88,7 @@ Suggestion (not discussed):
 
 - Threads stay until the user removes them, even when their Nanocoder session is gone (they become view-only).
 - `turn_summary` keeps the most recent 200 turns per thread; older rows are deleted at startup.
-- `agent_run` rows are deleted with their thread.
+- `agent_run` rows are deleted with their thread. On open, a run left `pending` or `running` by a crash becomes `interrupted`, as a running thread does.
 - `browser_tab` rows are deleted when browser data is cleared (`BRW-08`).
 
 ## Privacy review of stored columns

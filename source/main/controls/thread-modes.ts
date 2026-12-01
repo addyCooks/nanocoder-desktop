@@ -128,7 +128,6 @@ export function createThreadModes(options: ThreadModeOptions) {
 				options.getConnection(projectId) === connection
 			)
 				return choice.mode;
-			forgetPending(key);
 			return undefined;
 		}
 		const acknowledged = live.get(key);
