@@ -136,7 +136,7 @@ const results = {
 		return {
 			sessionId: scopedSessions
 				? `${sessionPrefix}-${randomUUID()}`
-				: mode === 'multiple-sessions'
+				: ['multiple-sessions', 'resume-fails'].includes(mode)
 					? `fake-session-${++nextSession}`
 					: 'fake-session',
 			modes: modeState(),
@@ -235,6 +235,7 @@ async function resume(id, params) {
 		});
 		return;
 	}
+	if (mode === 'die-on-resume') process.exit(3);
 	if (mode === 'resume-fails') {
 		send({id, error: {code: -32603, message: 'Internal error'}});
 		return;

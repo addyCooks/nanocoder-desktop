@@ -237,9 +237,7 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 				() => (window as unknown as GateWindow).replayRestart,
 			);
 			expect(restarted?.ok).toBe(true);
-			expect(restarted?.ok && restarted.value.status).toBe(
-				outcome === 'complete' ? 'ready' : 'failed',
-			);
+			expect(restarted?.ok && restarted.value.status).toBe('ready');
 			if (outcome !== 'complete') {
 				if (outcome === 'missing') {
 					const notice = page.getByRole('region', {name: 'view-only thread'});

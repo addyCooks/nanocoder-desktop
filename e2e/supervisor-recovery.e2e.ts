@@ -638,7 +638,7 @@ test('failed resume preserves the visible failed turn and cannot accept another 
 	await recovery
 		.getByRole('button', {name: 'retry Nanocoder', exact: true})
 		.click();
-	await expect(recovery).toContainText('no longer has this session');
+	await expect(recovery).toHaveCount(0);
 	await expect(
 		page.getByRole('textbox', {name: 'message', exact: true}),
 	).toHaveCount(0);

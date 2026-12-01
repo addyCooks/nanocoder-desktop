@@ -663,12 +663,10 @@ for (const source of ['open', 'recovery'] as const) {
 				connection.resumeSession = async () => {
 					throw new NanocoderFailure(code, 'safe fixture resume refusal');
 				};
-				await t.throwsAsync(
-					f.service.restore(
-						f.project,
-						connection,
-						new AbortController().signal,
-					),
+				await f.service.restore(
+					f.project,
+					connection,
+					new AbortController().signal,
 				);
 			}
 			const after = await f.service.getThreadSnapshot(request);
@@ -2791,7 +2789,7 @@ for (const mode of [
 	'mode-fails',
 	'no-normal',
 ]) {
-	test(`${mode} automatic thread recovery stays unavailable without replacement history or re-prompt (ACP-13, CHAT-04)`, async t => {
+	test(`${mode} automatic thread recovery keeps the process up, fails only that thread and is not repeated by retry (ACP-13, CHAT-04, CHAT-09)`, async t => {
 		const {project, service, store, supervisor, clock, connections} =
 			await fixture(t, true, undefined, true);
 		const thread = await service.createThread({projectId: project.id});
@@ -2810,34 +2808,139 @@ for (const mode of [
 		);
 		await failed;
 		writeFileSync(path.join(project.canonicalRoot, '.fake-nanocoder'), mode);
-		const unavailable = deferred<void>();
+		const settled = deferred<string>();
 		const off = supervisor.subscribe(event => {
 			if (
 				event.type === 'supervisor' &&
-				['failed', 'unsupported'].includes(event.state.status) &&
-				event.state.restart.nextAttemptAt === null
+				['ready', 'failed', 'unsupported'].includes(event.state.status)
 			)
-				unavailable.resolve();
+				settled.resolve(event.state.status);
 		});
 		clock.advance(1000);
-		await unavailable.promise;
+		t.is(await settled.promise, 'ready');
 		off();
-		t.throws(() => supervisor.getConnection(project.id));
-		t.is(clock.pending, 0);
 		const connection = connections.at(-1);
 		if (!connection) throw new Error('Missing recovered connection');
-		const methods = fakeEvents(connection.stderr.lines()).map(
-			event => event.method,
-		);
-		t.false(methods.includes('session/new'));
-		t.false(methods.includes('session/prompt'));
-		t.is(methods.includes('session/resume'), mode !== 'no-resume');
-		t.is(
-			store.threads.get(project.id, thread.id)?.nanocoderSessionId,
-			'fake-session',
-		);
+		t.is(supervisor.getConnection(project.id), connection);
+		const methods = (target: NanocoderConnection) =>
+			fakeEvents(target.stderr.lines()).map(event => event.method);
+		t.false(methods(connection).includes('session/new'));
+		t.false(methods(connection).includes('session/prompt'));
+		t.is(methods(connection).includes('session/resume'), mode !== 'no-resume');
+		const saved = store.threads.get(project.id, thread.id);
+		t.is(saved?.nanocoderSessionId, 'fake-session');
+		t.is(saved?.runState, mode === 'missing-session' ? 'view-only' : 'failed');
+		t.truthy(saved?.viewOnlyReason);
+
+		await supervisor.restart(project);
+		t.is(supervisor.getState(project.id).status, 'ready');
+		const restarted = connections.at(-1);
+		if (!restarted || restarted === connection)
+			throw new Error('Missing restarted connection');
+		t.false(methods(restarted).includes('session/resume'));
 	});
 }
+
+test('another thread takes a prompt on the same process after a failed recovery resume (ACP-13, CHAT-09)', async t => {
+	const {project, service, store, supervisor, clock, connections} =
+		await fixture(t, true, undefined, true);
+	const thread = await service.createThread({projectId: project.id});
+	const marker = path.join(project.canonicalRoot, '.fake-nanocoder');
+	const crashed = nextFailure(supervisor);
+	writeFileSync(marker, 'die-in-turn');
+	await t.throwsAsync(
+		service.promptThread({
+			projectId: project.id,
+			threadId: thread.id,
+			text: 'synthetic failure',
+		}),
+	);
+	await crashed;
+	writeFileSync(marker, 'resume-fails');
+	const ready = deferred<void>();
+	const off = supervisor.subscribe(event => {
+		if (event.type === 'supervisor' && event.state.status === 'ready')
+			ready.resolve();
+	});
+	clock.advance(1000);
+	await ready.promise;
+	off();
+	const connection = supervisor.getConnection(project.id);
+	const launched = connections.length;
+
+	const other = await service.createThread({projectId: project.id});
+	const denied = supervisor.subscribe(event => {
+		if (event.type !== 'turn') return;
+		for (const item of event.events)
+			if (item.type === 'permission')
+				queueMicrotask(() =>
+					supervisor.answerPermission(
+						project.id,
+						event.threadId,
+						item.request.id,
+						'deny',
+					),
+				);
+	});
+	t.deepEqual(
+		await service.promptThread({
+			projectId: project.id,
+			threadId: other.id,
+			text: 'another prompt',
+		}),
+		{stopReason: 'end_turn'},
+	);
+	denied();
+
+	t.is(supervisor.getConnection(project.id), connection);
+	t.is(connections.length, launched);
+	t.is(supervisor.getState(project.id).status, 'ready');
+	t.is(store.threads.get(project.id, other.id)?.runState, 'ready');
+	t.not(
+		store.threads.get(project.id, other.id)?.nanocoderSessionId,
+		'fake-session',
+	);
+	t.is(store.threads.get(project.id, thread.id)?.runState, 'failed');
+});
+
+test('Nanocoder dying during a recovery resume is retried as a process without resuming that thread again (ACP-13, CHAT-09)', async t => {
+	const {project, service, store, supervisor, clock, connections} =
+		await fixture(t, true, undefined, true);
+	const thread = await service.createThread({projectId: project.id});
+	const marker = path.join(project.canonicalRoot, '.fake-nanocoder');
+	const crashed = nextFailure(supervisor);
+	writeFileSync(marker, 'die-in-turn');
+	await t.throwsAsync(
+		service.promptThread({
+			projectId: project.id,
+			threadId: thread.id,
+			text: 'synthetic failure',
+		}),
+	);
+	await crashed;
+	writeFileSync(marker, 'die-on-resume');
+	const died = nextFailure(supervisor);
+	clock.advance(1000);
+	await died;
+	t.is(store.threads.get(project.id, thread.id)?.runState, 'failed');
+	t.not(supervisor.getState(project.id).restart.nextAttemptAt, null);
+	const ready = deferred<void>();
+	const off = supervisor.subscribe(event => {
+		if (event.type === 'supervisor' && event.state.status === 'ready')
+			ready.resolve();
+	});
+	clock.advance(60_000);
+	await ready.promise;
+	off();
+	const retried = connections.at(-1);
+	if (!retried) throw new Error('Missing retried connection');
+	t.is(supervisor.getConnection(project.id), retried);
+	t.false(
+		fakeEvents(retried.stderr.lines()).some(
+			event => event.method === 'session/resume',
+		),
+	);
+});
 
 test('detaching a failed thread cancels its pending recovery without a later launch (ACP-13)', async t => {
 	const {project, service, supervisor, clock, calls} = await fixture(

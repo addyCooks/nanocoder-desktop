@@ -41,7 +41,7 @@ are removed only after their thread-scoped twins pass. All twins below are in
 | Recovery applies safe mode before ready, using the supplied starting connection | `thread recovery uses the supplied starting connection and replaces its mapped snapshot without raw replay or re-prompting` |
 | Failed-process detach clears scheduled retry | `detaching a failed thread cancels its pending recovery without a later launch` |
 | Failed cached resume and missing mode cannot prompt | `cached resume-fails`, `cached mode-fails`, `cached no-normal`, `cached missing-session` and `cached no-resume` keep identity and require explicit same-history retry |
-| Missing/unsupported resume and failed mode cannot recover by creating or re-prompting | Five `automatic thread recovery stays unavailable without replacement history or re-prompt` cases |
+| Missing/unsupported resume and failed mode fail only that thread, never create or re-prompt, and are not repeated by retry | Five `automatic thread recovery keeps the process up, fails only that thread and is not repeated by retry` cases |
 | Recovery stays starting during mode confirmation and detach awaits child exit | `thread recovery remains starting through slow mode confirmation and detach settles the child without replaying content` |
 | Activity, running/start cancellation, idle preservation and all-settled cleanup | `thread lifecycle attachment reports activity`, `thread detach cancels running and starting projects while preserving idle processes`, `thread detached cleanup settles every project even if one stop rejects` |
 | Located root/cwd and already/late-aborted recovery cannot resume or replace history | `thread recovery refuses a located root or mismatched supplied connection before session resume`, `thread recovery refuses already-aborted and late-aborted mode results without replacing history` |
@@ -56,9 +56,11 @@ Ordinary failed history open deliberately replaces TechnicalSessions'
 “fresh session on retry” rule: the thread keeps its saved ID and replay prefix,
 shows the actual resume/mode reason and refuses prompts. Other thread metadata
 and the initialised ACP process remain usable. Explicit stop-and-reopen retries
-the same history, never `session/new`. Automatic recovery starts from an
-already-crashed process and remains unavailable if that saved history cannot
-be restored safely. Phase 1.8 now distinguishes missing history from retryable
+the same history, never `session/new`. Automatic recovery treats a failed
+resume the same way: only that thread fails, the new process stays ready, and
+the thread is dropped from recovery, so neither a scheduled retry nor
+**retry Nanocoder** repeats it. An unsafe owner, folder or cancelled recovery
+still refuses and closes the process. Phase 1.8 now distinguishes missing history from retryable
 resume/mode/capability failures. Only actual `NOT_FOUND` becomes view-only:
 the existing composer guard hides input, while a dashed muted notice retains
 desktop title/activity and calls the existing same-thread retry and

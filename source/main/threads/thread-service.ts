@@ -1246,6 +1246,10 @@ export function createThreadService(
 					) {
 						projectOperations.assertCurrent(lease);
 						markResumeFailure(request, error);
+						// One thread's failed resume must not take the project process down or be retried.
+						if (currentSessions.get(project.id) === cached)
+							currentSessions.delete(project.id);
+						return;
 					}
 					throw error;
 				} finally {
