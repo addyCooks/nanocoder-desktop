@@ -130,7 +130,7 @@ Evidence: [`store.spec.ts`](../source/main/store/store.spec.ts) introspects ever
 
 ### Structural replay foundation
 
-`DesktopStore.threadHistory` and `DesktopStore.agentRuns` are main-only repositories, not IPC capabilities. A structural patch is a bounded upsert, not permission to replace or reassign an earlier identity. It checks the exact current project/thread/session, expected revision and increasing counters, rejects duplicate IDs or slots, and keeps at most 10,000 turns and executions per thread. A changed saved session cannot inherit the old ledger.
+`DesktopStore.threadHistory` and `DesktopStore.agentRuns` are main-only repositories, not IPC capabilities. A structural patch is a bounded upsert, not permission to replace or reassign an earlier identity. It checks the exact current project/thread/session, expected revision and increasing counters, rejects duplicate IDs or slots, and keeps at most 10,000 turns and executions per thread. Once that is reached, live and replay mapping stop adding identities and mark the ledger incomplete instead of failing the turn. A changed saved session cannot inherit the old ledger.
 
 One main-owned session-ID schema protects thread metadata, structural scopes, new/resumed acknowledgements and the existing import IPC boundary. It rejects unpaired UTF-16 surrogates, control/format characters and IDs over 200 UTF-8 bytes instead of allowing SQLite to change an opaque ID. Valid Unicode remains exact. A resumed acknowledgement must also match the saved ID before mode metadata, hooks or replay change. Discovery/import composition is still pending; listed IDs must pass this same schema before caching, publication or persistence.
 

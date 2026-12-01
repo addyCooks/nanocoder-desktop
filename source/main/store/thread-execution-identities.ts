@@ -64,6 +64,9 @@ export interface ThreadHistoryRepository {
 	apply(scope: ThreadHistoryScope, patch: ThreadHistoryPatch): number;
 }
 
+// Turns and tool calls one session's ledger keeps; later ones are left out and the ledger marked incomplete.
+export const THREAD_HISTORY_LIMIT = 10000;
+
 const counter = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const scopeSchema = z.strictObject({
 	projectId: z.uuid(),
@@ -73,14 +76,14 @@ const scopeSchema = z.strictObject({
 const outcomeSchema = z.enum(['unknown', 'completed', 'failed', 'interrupted']);
 const turnSchema = z.strictObject({
 	id: z.uuid(),
-	ordinal: counter.max(9999),
+	ordinal: counter.max(THREAD_HISTORY_LIMIT - 1),
 	outcome: outcomeSchema,
 });
 const executionSchema = z.strictObject({
 	id: z.uuid(),
 	turnId: z.uuid(),
 	toolCallId: boundedIdentity(512),
-	ordinal: counter.max(9999),
+	ordinal: counter.max(THREAD_HISTORY_LIMIT - 1),
 	outcome: outcomeSchema,
 });
 const historySchema = z.strictObject({
@@ -88,8 +91,8 @@ const historySchema = z.strictObject({
 	generation: counter,
 	sequence: counter,
 	complete: z.boolean(),
-	turns: z.array(turnSchema).max(10000),
-	executions: z.array(executionSchema).max(10000),
+	turns: z.array(turnSchema).max(THREAD_HISTORY_LIMIT),
+	executions: z.array(executionSchema).max(THREAD_HISTORY_LIMIT),
 });
 const patchSchema = z.strictObject({
 	expectedRevision: counter.max(Number.MAX_SAFE_INTEGER - 1).nullable(),
@@ -335,7 +338,8 @@ export function threadHistoryRepository(
 							`SELECT COUNT(*) AS count FROM (SELECT 1 FROM ${table} WHERE thread_id=? AND session_id=? LIMIT 10001)`,
 						)
 						.get(scope.threadId, scope.sessionId);
-					if (Number(count?.count) > 10000) changedIdentity();
+					if (Number(count?.count) > THREAD_HISTORY_LIMIT)
+						throw new IpcFailure('DENIED', 'The thread history is full');
 				}
 				return Number(
 					database
