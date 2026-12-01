@@ -72,7 +72,7 @@ import {defaultSide, visibleEntries} from '@/renderer/review-controller';
 import {type ReviewPanelHandle} from '@/renderer/review-panel';
 import {SessionImportList} from '@/renderer/session-import-list';
 import {
-	shouldAutoStartTerminal,
+	OpenCycleGate,
 	shouldOpenBrowserDefault,
 } from '@/renderer/settings-controller';
 import {SidebarFooter} from '@/renderer/sidebar-footer';
@@ -82,7 +82,7 @@ import {
 	observeSupervisor,
 	type SupervisorIndex,
 } from '@/renderer/supervisor-state';
-import {TerminalPanel} from '@/renderer/terminal-panel';
+import {TerminalAutoStart, TerminalDock} from '@/renderer/terminal-dock';
 import {threadComposerState} from '@/renderer/thread-composer-state';
 import {ThreadDetails} from '@/renderer/thread-details';
 import {type ThreadDialogData, ThreadDialogs} from '@/renderer/thread-dialogs';
@@ -113,7 +113,7 @@ import {useRetentionWarnings} from '@/renderer/use-retention-warnings';
 import {useReview} from '@/renderer/use-review';
 import {useSessionImports} from '@/renderer/use-session-imports';
 import {useOncePerOpen, useSettings} from '@/renderer/use-settings';
-import {useTerminal} from '@/renderer/use-terminal';
+import {useTerminalStore} from '@/renderer/use-terminal';
 import {useEffectiveTheme} from '@/renderer/use-theme';
 import {useThreads} from '@/renderer/use-threads';
 import {WelcomePage} from '@/renderer/welcome-page';
@@ -172,7 +172,8 @@ export function App() {
 		workspaceSettings.settings.theme,
 		workspaceSettings.loaded,
 	);
-	const terminal = useTerminal(projectId);
+	const terminalStore = useTerminalStore(projectId);
+	const [terminalGate] = useState(() => new OpenCycleGate());
 	const [terminalOpen, setTerminalOpen] = useState(false);
 	const terminalTrigger = useRef<HTMLButtonElement>(null);
 	const selected = supervisors[projectId ?? ''];
@@ -802,33 +803,6 @@ export function App() {
 				void browser.open(targetUrl);
 		},
 	});
-	const terminalOpenCycle = useOncePerOpen({
-		open: terminalOpen,
-		ready:
-			!chatCovered &&
-			workspaceSettings.loaded &&
-			!terminal.loading &&
-			terminal.snapshot !== null &&
-			terminal.snapshot.projectId === projectId,
-		run: () => {
-			if (
-				shouldAutoStartTerminal({
-					terminalOpen,
-					autoStart: workspaceSettings.settings.terminalAutoStart,
-					projectId,
-					disabledReason: terminalDisabledReason ?? undefined,
-					snapshot: terminal.snapshot,
-					pending: terminal.pending,
-					loading: terminal.loading,
-				})
-			)
-				terminal.action('start');
-		},
-	});
-	const onTerminalAction = (action: Parameters<typeof terminal.action>[0]) => {
-		terminalOpenCycle.consume();
-		return terminal.action(action);
-	};
 	const onBrowserSetProfile = (profile: string) => {
 		browserOpen.consume();
 		browser.setProfile(profile);
@@ -1454,14 +1428,13 @@ export function App() {
 				bottomPanel={
 					terminalOpen &&
 					projectId && (
-						<TerminalPanel
+						<TerminalDock
 							key={projectId}
-							{...terminal}
+							store={terminalStore}
+							gate={terminalGate}
+							projectId={projectId}
 							projectName={currentProject?.displayName ?? 'selected project'}
 							disabledReason={terminalDisabledReason}
-							onAction={onTerminalAction}
-							onData={terminal.write}
-							onResize={terminal.resize}
 							onOpenUrl={openInBrowser}
 							onClose={() => {
 								setTerminalOpen(false);
@@ -1851,6 +1824,17 @@ export function App() {
 					<Card variant="failure" role="alert">
 						<span>{opened.error.message}</span>
 					</Card>
+				)}
+				{terminalOpen && (
+					<TerminalAutoStart
+						store={terminalStore}
+						gate={terminalGate}
+						projectId={projectId}
+						settingsLoaded={workspaceSettings.loaded}
+						autoStart={workspaceSettings.settings.terminalAutoStart}
+						chatCovered={chatCovered}
+						disabledReason={terminalDisabledReason}
+					/>
 				)}
 			</AppShell>
 		</OverlayProvider>
