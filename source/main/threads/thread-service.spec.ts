@@ -934,8 +934,14 @@ test('CHAT-08 cancelling a replay handoff preserves interrupted rather than inve
 	t.deepEqual(await turning, {stopReason: 'cancelled'});
 	const snapshot = await f.service.getThreadSnapshot(request);
 	t.is(snapshot.thread.runState, 'interrupted');
-	t.deepEqual(snapshot.events, []);
+	t.deepEqual(
+		snapshot.events.map(event => event.type),
+		['user', 'text', 'tool'],
+	);
+	t.false(snapshot.replaying);
 	t.false(f.calls.some(call => call.startsWith('prompt')));
+	t.is(f.supervisor.getState(f.project.id).status, 'ready');
+	t.truthy(f.service.getControlConnection(f.project.id));
 });
 
 test('CHAT-08 opaque replay boundaries surround commit before ready publication', async t => {
@@ -1324,7 +1330,7 @@ test('CHAT-17 declining history deletion keeps cancellation truthful after an au
 test('CHAT-17 preparation cancellation holds the slot through both the pending hook and child-stop settlement', async t => {
 	const entered = deferred<void>();
 	const releaseHook = deferred<void>();
-	const f = await fixture(t, true, undefined, false, {
+	const f = await fixture(t, true, undefined, true, {
 		beforeFirstPrompt: async () => {
 			entered.resolve();
 			await releaseHook.promise;
@@ -1345,6 +1351,7 @@ test('CHAT-17 preparation cancellation holds the slot through both the pending h
 		return state;
 	};
 	const cancellation = f.service.cancelThread(target);
+	f.clock.advance(10_000);
 	try {
 		await stopped.promise;
 		for (const attempt of [
@@ -3549,8 +3556,13 @@ for (const [mode, resume] of [
 	['slow-resume', true],
 	['slow-mode', true],
 ] as const) {
-	test(`thread cancel stops ${mode} ${resume ? 'resume' : 'new'} preparation before any prompt (CHAT-06, ACP-10)`, async t => {
-		const {service, supervisor, store, project} = await fixture(t, true);
+	test(`thread cancel stops hung ${mode} ${resume ? 'resume' : 'new'} preparation after the grace period, before any prompt (CHAT-06, ACP-10)`, async t => {
+		const {service, supervisor, store, project, clock} = await fixture(
+			t,
+			true,
+			undefined,
+			true,
+		);
 		writeFileSync(path.join(project.canonicalRoot, '.fake-nanocoder'), mode);
 		const thread = resume
 			? seed(project, {nanocoderSessionId: 'fake-session'})
@@ -3587,7 +3599,11 @@ for (const [mode, resume] of [
 		);
 		t.is(supervisor.getState(project.id).status, 'ready');
 		t.true(service.activity(project.id).preparing);
-		t.is(await service.cancelThread(request), null);
+		const cancellation = service.cancelThread(request);
+		clock.advance(9_999);
+		t.is(supervisor.getState(project.id).status, 'ready');
+		clock.advance(1);
+		t.is(await cancellation, null);
 		t.is(supervisor.getState(project.id).status, 'stopped');
 		t.deepEqual(await turn, {stopReason: 'cancelled'});
 		off();
@@ -3595,6 +3611,56 @@ for (const [mode, resume] of [
 		t.is(snapshot.thread.runState, 'interrupted');
 		t.deepEqual(snapshot.events, []);
 		if (!resume) t.is(snapshot.thread.nanocoderSessionId, null);
+		t.false(
+			fakeEvents(connection.stderr.lines()).some(
+				event => event.method === 'session/prompt',
+			),
+		);
+	});
+}
+
+for (const deletes of [true, false]) {
+	test(`cancelling between session/new returning and the id being saved keeps the process and ${deletes ? 'deletes the unused session' : 'records a session it cannot delete'} (CHAT-06, ACP-18)`, async t => {
+		const {service, store, supervisor, project, clock} = await fixture(
+			t,
+			true,
+			undefined,
+			true,
+		);
+		const thread = await service.createThread({projectId: project.id});
+		await supervisor.ensureProcess(project);
+		const connection = supervisor.getConnection(project.id);
+		const entered = deferred<void>();
+		const release = deferred<void>();
+		t.teardown(() => release.resolve());
+		const create = connection.newSession;
+		connection.newSession = async mode => {
+			const session = await create(mode);
+			entered.resolve();
+			await release.promise;
+			return session;
+		};
+		const deleted: string[] = [];
+		connection.deleteSession = async id => {
+			deleted.push(id);
+			if (!deletes) throw new NanocoderFailure('UNSUPPORTED', 'no delete');
+		};
+		const request = {projectId: project.id, threadId: thread.id};
+		const turn = service.promptThread({...request, text: 'never sent'});
+		await entered.promise;
+		const cancellation = service.cancelThread(request);
+		release.resolve();
+		t.is(await cancellation, null);
+		t.deepEqual(await turn, {stopReason: 'cancelled'});
+		t.is(supervisor.getState(project.id).status, 'ready');
+		t.is(supervisor.getConnection(project.id), connection);
+		clock.advance(10_000);
+		t.is(supervisor.getState(project.id).status, 'ready');
+		t.deepEqual(deleted, ['fake-session']);
+		const saved = store.threads.get(project.id, thread.id);
+		t.is(saved?.runState, 'interrupted');
+		t.is(saved?.nanocoderSessionId, deletes ? null : 'fake-session');
+		t.deepEqual((await service.getThreadSnapshot(request)).events, []);
 		t.false(
 			fakeEvents(connection.stderr.lines()).some(
 				event => event.method === 'session/prompt',
@@ -3676,7 +3742,16 @@ for (const action of ['cancel', 'detach'] as const) {
 			else t.deepEqual(await turn, {stopReason: 'cancelled'});
 			const snapshot = await service.getThreadSnapshot(request);
 			t.is(snapshot.thread.nanocoderSessionId, resume ? 'fake-session' : null);
-			t.deepEqual(snapshot.events, []);
+			// A cancel lets the resume in flight finish, so its saved history is shown.
+			t.deepEqual(
+				snapshot.events.map(event => event.type),
+				action === 'cancel' && resume ? ['user', 'text', 'tool'] : [],
+			);
+			t.false(
+				snapshot.events.some(
+					event => event.type === 'user' && event.text === 'never published',
+				),
+			);
 			t.false(
 				fakeEvents(connection.stderr.lines()).some(
 					event => event.method === 'session/prompt',

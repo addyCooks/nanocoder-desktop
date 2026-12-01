@@ -381,6 +381,16 @@ export function createProjectOperations(options: ProjectOperationOptions) {
 				throw denied();
 			state.thread.nanocoderSessionId = sessionId;
 		},
+		unbindSession: (lease: ProjectOperationLease) => {
+			const state = executionState(lease, false);
+			if (
+				!state.thread ||
+				options.getThread(lease.projectId, state.thread.id)
+					?.nanocoderSessionId !== null
+			)
+				throw denied();
+			state.thread.nanocoderSessionId = null;
+		},
 		bindConnection: (lease: ProjectOperationLease, connection: object) => {
 			const state = executionState(lease);
 			if (

@@ -83,3 +83,32 @@ test('ACP-18 real cwd-scoped discovery offers Nanocoder-saved history without pr
 		await project.provider.close();
 	}
 });
+
+test('ACP-18 a session cancelled before its first turn deletes cleanly and leaves nothing to import', async t => {
+	t.timeout(180_000);
+	const project = await setupProject(folder.work, 'unused-session', []);
+	try {
+		await trustDirectory({runtime, root: project.root, env: project.env});
+		const connection = await connectNanocoder({
+			runtime,
+			root: project.root,
+			clientInfo,
+			env: project.env,
+		});
+		try {
+			const session = await connection.newSession('normal');
+			await connection.deleteSession(session.id);
+			if (!connection.listSessions) throw new Error('Missing listing adapter');
+			const offers = await sessionDiscovery(
+				await connection.listSessions(),
+				project.root,
+			);
+			t.false(offers.some(row => row.session.id === session.id));
+		} finally {
+			await connection.close();
+			await connection.exited;
+		}
+	} finally {
+		await project.provider.close();
+	}
+});

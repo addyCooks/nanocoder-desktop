@@ -107,6 +107,7 @@ interface ThreadOptions {
 		| 'getCapabilityGates'
 		| 'prompt'
 		| 'cancel'
+		| 'cancelPreparation'
 		| 'answerPermission'
 		| 'subscribe'
 		| 'subscribeTitles'
@@ -172,6 +173,33 @@ class PreparationCancelled extends IpcFailure {
 		super('AGENT_UNAVAILABLE', 'The thread preparation was cancelled');
 	}
 }
+
+interface Preparation {
+	threadId: string;
+	abort: AbortController;
+	turnStarted: boolean;
+	cancelled: boolean;
+	settled: Promise<void>;
+	settle: () => void;
+}
+
+const newPreparation = (
+	threadId: string,
+	abort: AbortController,
+): Preparation => {
+	let settle = () => {};
+	const settled = new Promise<void>(resolve => {
+		settle = resolve;
+	});
+	return {
+		threadId,
+		abort,
+		turnStarted: false,
+		cancelled: false,
+		settled,
+		settle,
+	};
+};
 
 interface DiscoverySnapshot {
 	connection: NanocoderConnection;
@@ -255,10 +283,7 @@ export function createThreadService(
 		{lease: ProjectOperationLease; threadId?: string}
 	>();
 	const pending = new Map<string, string>();
-	const preparationAborts = new Map<
-		string,
-		{threadId: string; abort: AbortController; turnStarted: boolean}
-	>();
+	const preparationAborts = new Map<string, Preparation>();
 	const mutations = new Set<string>();
 	const permissionIds = new Map<string, Set<string>>();
 	const attached = new Set<string>();
@@ -1429,11 +1454,10 @@ export function createThreadService(
 								'open',
 							);
 							pending.set(project.id, thread.id);
-							preparationAborts.set(project.id, {
-								threadId: thread.id,
-								abort,
-								turnStarted: false,
-							});
+							preparationAborts.set(
+								project.id,
+								newPreparation(thread.id, abort),
+							);
 							await options.supervisor.ensureProcess(project);
 							ownedSignal.throwIfAborted();
 							await validateProject(getThread(request));
@@ -1760,12 +1784,16 @@ export function createThreadService(
 						signal.throwIfAborted();
 					}
 					pending.set(thread.projectId, thread.id);
-					preparationAborts.set(thread.projectId, {
-						threadId: thread.id,
-						abort,
-						turnStarted: false,
-					});
+					const preparation = newPreparation(thread.id, abort);
+					preparationAborts.set(thread.projectId, preparation);
 					let started = false;
+					let created:
+						| {connection: NanocoderConnection; sessionId: string}
+						| undefined;
+					const checkpoint = () => {
+						signal.throwIfAborted();
+						if (preparation.cancelled) throw new PreparationCancelled();
+					};
 					const owns = (
 						current: ThreadInfo | undefined,
 					): current is ThreadInfo => {
@@ -1779,11 +1807,11 @@ export function createThreadService(
 					};
 					try {
 						const project = await validateProject(thread);
-						signal.throwIfAborted();
+						checkpoint();
 						await options.supervisor.ensureProcess(project);
-						signal.throwIfAborted();
+						checkpoint();
 						await validateProject(getThread(request));
-						signal.throwIfAborted();
+						checkpoint();
 						const connection = options.supervisor.getConnection(project.id);
 						if (!thread.nanocoderSessionId) {
 							projectOperations.assertCurrent(lease);
@@ -1801,6 +1829,7 @@ export function createThreadService(
 									mode: session.mode,
 								}));
 								projectOperations.bindSession(lease, sessionId);
+								created = {connection, sessionId};
 							} catch (error) {
 								await options.supervisor
 									.stop(project.id)
@@ -1811,6 +1840,7 @@ export function createThreadService(
 									'The session id could not be stored',
 								);
 							}
+							checkpoint();
 							await handoffSession(
 								lease,
 								thread,
@@ -1834,6 +1864,7 @@ export function createThreadService(
 							);
 							thread = getThread(request);
 						}
+						checkpoint();
 						projectOperations.bindConnection(lease, connection);
 						if (
 							prompted.get(thread.id) !== connection &&
@@ -1860,7 +1891,7 @@ export function createThreadService(
 						}
 						thread = getThread(request);
 						await validateProject(getThread(request));
-						signal.throwIfAborted();
+						checkpoint();
 						if (options.supervisor.getConnection(project.id) !== connection)
 							throw new IpcFailure(
 								'AGENT_UNAVAILABLE',
@@ -1914,8 +1945,7 @@ export function createThreadService(
 						}));
 						remember(thread, connection);
 						signal.throwIfAborted();
-						const preparation = preparationAborts.get(thread.projectId);
-						if (preparation?.abort === abort) preparation.turnStarted = true;
+						preparation.turnStarted = true;
 						started = true;
 						prompted.set(thread.id, connection);
 						append(thread, [
@@ -1977,11 +2007,33 @@ export function createThreadService(
 						completed = {stopReason: result.stopReason};
 						return {stopReason: result.stopReason};
 					} catch (error) {
-						if (
-							!started &&
-							!scope.aborted &&
-							signal.reason instanceof PreparationCancelled
-						) {
+						if (!started && !scope.aborted && preparation.cancelled) {
+							// An unused session may never be saved by Nanocoder, so the thread must not
+							// keep its id. One that cannot be deleted stays with the thread (ACP-18).
+							if (created) {
+								const {connection, sessionId} = created;
+								const deleted = await projectOperations.runCancellationStep(
+									lease,
+									() =>
+										connection.deleteSession(sessionId).then(
+											() => true,
+											() => false,
+										),
+								);
+								if (deleted) {
+									thread = updateThread(thread, () => ({
+										nanocoderSessionId: null,
+									}));
+									projectOperations.unbindSession(lease);
+									prepared.delete(thread.id);
+									preparedSessions.delete(thread.id);
+									if (
+										currentSessions.get(thread.projectId)?.thread.id ===
+										thread.id
+									)
+										currentSessions.delete(thread.projectId);
+								}
+							}
 							updateThread(thread, () => ({
 								runState: 'interrupted',
 								lastActivityAt: now(),
@@ -2030,6 +2082,7 @@ export function createThreadService(
 							liveTurns.delete(thread.id);
 						}
 						finishPreparation(thread, abort, scope);
+						preparation.settle();
 					}
 				},
 				{threadId: request.threadId},
@@ -2062,12 +2115,13 @@ export function createThreadService(
 				) {
 					const preparation = preparationAborts.get(thread.projectId);
 					if (preparation?.threadId === thread.id && !preparation.turnStarted) {
-						await projectOperations.runCancellationStep(
-							owner.lease,
-							async () => {
-								preparation.abort.abort(new PreparationCancelled());
-								await options.supervisor.stop(thread.projectId);
-							},
+						preparation.cancelled = true;
+						await projectOperations.runCancellationStep(owner.lease, () =>
+							options.supervisor.cancelPreparation(
+								thread.projectId,
+								preparation.settled,
+								() => preparation.abort.abort(new PreparationCancelled()),
+							),
 						);
 					}
 				}

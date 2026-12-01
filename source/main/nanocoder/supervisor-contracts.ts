@@ -13,6 +13,12 @@ export interface NanocoderSupervisor {
 	getState(projectId: string): SupervisorState;
 	getConnection(projectId: string): NanocoderConnection;
 	stop(projectId: string): Promise<SupervisorState>;
+	// Cancels a turn that has not started: `abandon` and a stop follow only if it does not settle in time.
+	cancelPreparation(
+		projectId: string,
+		settled: Promise<void>,
+		abandon: () => void,
+	): Promise<void>;
 	restart(project: ProjectInfo): Promise<SupervisorState>;
 	getCapabilityGates(projectId: string): CapabilityGates;
 	getDiagnostics(projectId: string): DiagnosticsSnapshot;

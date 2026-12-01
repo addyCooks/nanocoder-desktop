@@ -53,6 +53,8 @@ The `cancelThread()` bridge sends only desktop project/thread IDs on `threads:ca
 
 Cancellation reuses `ProjectSupervisor.cancel`, which cancels pending permissions and waits for the turn to settle. A cancelled turn is shown as interrupted, not successful or failed. If Nanocoder has not ended the turn 10 seconds after the cancel, the supervisor ends it as cancelled itself, stops the project's process (which may still be acting on the turn) and shows why in the recovery notice; the next start is an ordinary one. The cancel control remains available during approval, and the composer becomes usable again afterwards.
 
+A cancel that arrives while a thread is still being prepared, before its prompt is sent, keeps the project's process running (`ACP-18`). The step in flight (process start, `session/new`, resume, mode or hook) is allowed to finish, nothing is sent, and the thread is shown as interrupted. A resume that finishes this way shows its saved history. A session created by this preparation has had no turn, and Nanocoder 1.32.0 does not save one until it has, so the desktop deletes it and the thread keeps no session ID; the next message creates a new one. If Nanocoder cannot delete it, the ID stays with the thread, so it is never offered for import. If the step has not finished 10 seconds after the cancel, the desktop abandons it and stops the process.
+
 The temporary `sendPrompt`, `answerPermission`, `cancelPrompt` and legacy event bridge are retired. ThreadService owns prompt, approval and cancel routing. Its tests retain scoped forwarding, offered-option refusals, cancellation during preparation and the requirement to await supervisor settlement.
 
 ## Verification

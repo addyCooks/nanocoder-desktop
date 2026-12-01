@@ -916,6 +916,25 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 		this.publish(entry);
 	}
 
+	async cancelPreparation(
+		projectId: string,
+		settled: Promise<void>,
+		abandon: () => void,
+	): Promise<void> {
+		let stopTimer = () => {};
+		const overdue = new Promise<true>(resolve => {
+			stopTimer = this.clock.setTimeout(
+				() => resolve(true),
+				this.cancelGraceMs,
+			);
+		});
+		const expired = await Promise.race([settled, overdue]);
+		stopTimer();
+		if (!expired) return;
+		abandon();
+		await this.stop(projectId);
+	}
+
 	stop(projectId: string): Promise<SupervisorState> {
 		const entry = this.entries.get(projectId);
 		if (!entry) return Promise.resolve(stopped(projectId));

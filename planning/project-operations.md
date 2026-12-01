@@ -76,7 +76,9 @@ stop, even after prompt terminal delivery. Revoked trust cannot prevent stopping
 the exact old owner, but root/epoch/thread/session changes and a replacement
 connection still refuse. The stopping connection may disappear; cancellation
 cannot follow it into a new connection. Idle/wrong-thread cancellation remains a
-local no-op. Preparation cancellation holds both unfinished hooks and child stop.
+local no-op. Cancelling before the prompt is sent holds the slot while the step
+in flight finishes; if it overruns the cancel grace period, the slot is held
+through the child stop (see [approvals and cancel](approvals-and-cancel.md)).
 
 ## Metadata mutations and history confirmation
 
