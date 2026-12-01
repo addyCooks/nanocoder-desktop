@@ -44,7 +44,7 @@ export function decodeText(bytes: Buffer): Decoded {
 		return {
 			kind: 'unsupported',
 			detail:
-				'It is not valid UTF-8 and may use another encoding such as Latin-1. It is shown unchanged on disk.',
+				'It is not valid UTF-8 and may use another encoding such as Latin-1. The file remains unchanged on disk.',
 		};
 	}
 }

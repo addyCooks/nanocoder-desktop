@@ -41,7 +41,8 @@
 		"package": "pnpm build && pnpm prepare:runtime && electron-builder",
 		"package:dir": "pnpm build && pnpm prepare:runtime && electron-builder --dir",
 		"format": "biome check --write .",
-		"test:all": "pnpm test:format && pnpm test:types && pnpm test:lint && pnpm test:ava && pnpm test:knip && pnpm test:audit",
+		"test:all": "pnpm test:release && pnpm test:audit",
+		"test:release": "pnpm test:format && pnpm test:types && pnpm test:lint && pnpm test:ava && pnpm test:knip",
 		"test:format": "biome ci --formatter-enabled=true --linter-enabled=false --assist-enabled=false .",
 		"test:types": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.e2e.json",
 		"test:lint": "biome lint .",
@@ -135,6 +136,7 @@
 		"@types/node": "^24.19.2",
 		"@types/react": "^19.3.0",
 		"@types/react-dom": "^19.3.0",
+		"@xterm/xterm": "^6.0.0",
 		"ava": "^8.1.0",
 		"c8": "^12.0.0",
 		"electron": "45.1.0",
@@ -155,7 +157,6 @@
 		"zod": "^4.6.7"
 	},
 	"dependencies": {
-		"@xterm/xterm": "^6.0.0",
 		"node-pty": "^1.1.0"
 	}
 }

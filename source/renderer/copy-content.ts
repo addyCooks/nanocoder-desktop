@@ -56,7 +56,7 @@ export async function copyContent(
 ): Promise<void> {
 	if (text.length === 0) return;
 	if (text.length > MAX_CLIPBOARD_LENGTH) {
-		notify('copy failed. text exceeds the 1,000,000 character limit.');
+		notify('copy failed. text exceeds the 1,000,000-character limit.');
 		return;
 	}
 	try {

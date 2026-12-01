@@ -36,7 +36,10 @@ export function transaction<T>(
 		database.exec('COMMIT');
 		return result;
 	} catch (error) {
-		database.exec('ROLLBACK');
+		// SQLite may already have ended the transaction; the first error is the one that matters.
+		try {
+			database.exec('ROLLBACK');
+		} catch {}
 		throw error;
 	}
 }

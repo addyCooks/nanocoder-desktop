@@ -8,6 +8,7 @@ import type {PermissionRequestInfo, TurnEvent} from '@/shared/ipc';
 interface Pending {
 	optionIds: ReadonlySet<string>;
 	resolve(response: RequestPermissionResponse): void;
+	release(): void;
 }
 
 const CANCELLED: RequestPermissionResponse = {outcome: {outcome: 'cancelled'}};
@@ -42,21 +43,19 @@ export class PermissionBroker {
 			...(question ? {question: true} : {}),
 		};
 		return new Promise(resolve => {
+			// A desktop question the user interrupted is withdrawn, never answered for them.
+			const withdraw = () => {
+				if (!this.pending.delete(id)) return;
+				resolve(CANCELLED);
+				this.emit({type: 'permission-closed', id});
+			};
 			this.pending.set(id, {
 				optionIds: new Set(info.options.map(option => option.id)),
 				resolve,
+				release: () => signal?.removeEventListener('abort', withdraw),
 			});
 			this.emit({type: 'permission', request: info});
-			// A desktop question the user interrupted is withdrawn, never answered for them.
-			signal?.addEventListener(
-				'abort',
-				() => {
-					if (!this.pending.delete(id)) return;
-					resolve(CANCELLED);
-					this.emit({type: 'permission-closed', id});
-				},
-				{once: true},
-			);
+			signal?.addEventListener('abort', withdraw, {once: true});
 		});
 	}
 
@@ -65,6 +64,7 @@ export class PermissionBroker {
 		const entry = this.pending.get(id);
 		if (!entry?.optionIds.has(optionId)) return false;
 		this.pending.delete(id);
+		entry.release();
 		entry.resolve({outcome: {outcome: 'selected', optionId}});
 		this.emit({type: 'permission-closed', id});
 		return true;
@@ -72,6 +72,7 @@ export class PermissionBroker {
 
 	cancelAll(): void {
 		for (const [id, entry] of this.pending) {
+			entry.release();
 			entry.resolve(CANCELLED);
 			this.emit({type: 'permission-closed', id});
 		}

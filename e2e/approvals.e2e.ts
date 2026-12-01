@@ -293,6 +293,33 @@ test('ask_user presents only Nanocoder question options and sends the selected a
 	await expect(input()).toBeFocused();
 });
 
+test('the command palette and shortcuts never open over an ask_user question, even with focus outside it', async () => {
+	await open('ask-user');
+	await prompt();
+	const question = page.locator('dialog.question-dialog');
+	await expect(question).toBeVisible();
+	await page.evaluate(() => {
+		if (document.activeElement instanceof HTMLElement)
+			document.activeElement.blur();
+	});
+	for (const key of [paletteKey, '?']) await page.keyboard.press(key);
+	await expect(page.locator('dialog[open]')).toHaveCount(1);
+	await expect(page.getByRole('dialog', {name: 'command palette'})).toHaveCount(
+		0,
+	);
+	await question
+		.getByRole('button', {name: 'close choice', exact: true})
+		.focus();
+	await page.keyboard.press(paletteKey);
+	await expect(page.locator('dialog[open]')).toHaveCount(1);
+	await page.keyboard.press('Escape');
+	await expect(question).toHaveCount(0);
+	await expect(dialogs()).toBeFocused();
+	await page.keyboard.press('2');
+	await expect(cards()).toHaveCount(0);
+	await expect(turnEnded(page)).toBeVisible();
+});
+
 test('closing an ask_user question with its close control sends no answer and the shelf still answers', async () => {
 	await open('ask-user');
 	await prompt();

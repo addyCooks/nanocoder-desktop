@@ -42,6 +42,7 @@ import {
 	transcriptScopeLabel,
 } from '@/renderer/find-model';
 import {Icon} from '@/renderer/icons';
+import {inspectorPersistence} from '@/renderer/inspector-persistence';
 import {
 	commandModifier,
 	focusReturn,
@@ -72,7 +73,7 @@ import {defaultSide, visibleEntries} from '@/renderer/review-controller';
 import {type ReviewPanelHandle} from '@/renderer/review-panel';
 import {SessionImportList} from '@/renderer/session-import-list';
 import {
-	OpenCycleGate,
+	shouldAutoStartTerminal,
 	shouldOpenBrowserDefault,
 } from '@/renderer/settings-controller';
 import {SidebarFooter} from '@/renderer/sidebar-footer';
@@ -82,7 +83,7 @@ import {
 	observeSupervisor,
 	type SupervisorIndex,
 } from '@/renderer/supervisor-state';
-import {TerminalAutoStart, TerminalDock} from '@/renderer/terminal-dock';
+import {LiveTerminalPanel} from '@/renderer/terminal-panel';
 import {threadComposerState} from '@/renderer/thread-composer-state';
 import {ThreadDetails} from '@/renderer/thread-details';
 import {type ThreadDialogData, ThreadDialogs} from '@/renderer/thread-dialogs';
@@ -113,7 +114,7 @@ import {useRetentionWarnings} from '@/renderer/use-retention-warnings';
 import {useReview} from '@/renderer/use-review';
 import {useSessionImports} from '@/renderer/use-session-imports';
 import {useOncePerOpen, useSettings} from '@/renderer/use-settings';
-import {useTerminalStore} from '@/renderer/use-terminal';
+import {useTerminal} from '@/renderer/use-terminal';
 import {useEffectiveTheme} from '@/renderer/use-theme';
 import {useThreads} from '@/renderer/use-threads';
 import {WelcomePage} from '@/renderer/welcome-page';
@@ -172,8 +173,7 @@ export function App() {
 		workspaceSettings.settings.theme,
 		workspaceSettings.loaded,
 	);
-	const terminalStore = useTerminalStore(projectId);
-	const [terminalGate] = useState(() => new OpenCycleGate());
+	const terminal = useTerminal(projectId);
 	const [terminalOpen, setTerminalOpen] = useState(false);
 	const terminalTrigger = useRef<HTMLButtonElement>(null);
 	const selected = supervisors[projectId ?? ''];
@@ -276,7 +276,10 @@ export function App() {
 	const configUncertain =
 		modelControls.controls?.modelGate.reason === CONFIG_UNCERTAINTY_REASON;
 	const [inspector, setInspector] = useState<WorkbenchTab | null>(null);
-	const inspectorLoaded = useRef(false);
+	const inspectorSaved = useRef<ReturnType<
+		typeof inspectorPersistence<WorkbenchTab>
+	> | null>(null);
+	const inspectorSeen = useRef<WorkbenchTab | null>(null);
 	const workbenchTrigger = useRef<HTMLButtonElement>(null);
 	const lastWorkbenchTab = useRef<WorkbenchTab>('files');
 	const browserTabOpen = inspector === 'browser' && projectId !== null;
@@ -803,6 +806,33 @@ export function App() {
 				void browser.open(targetUrl);
 		},
 	});
+	const terminalOpenCycle = useOncePerOpen({
+		open: terminalOpen,
+		ready:
+			!chatCovered &&
+			workspaceSettings.loaded &&
+			!terminal.loading &&
+			terminal.snapshot !== null &&
+			terminal.snapshot.projectId === projectId,
+		run: () => {
+			if (
+				shouldAutoStartTerminal({
+					terminalOpen,
+					autoStart: workspaceSettings.settings.terminalAutoStart,
+					projectId,
+					disabledReason: terminalDisabledReason ?? undefined,
+					snapshot: terminal.snapshot,
+					pending: terminal.pending,
+					loading: terminal.loading,
+				})
+			)
+				terminal.action('start');
+		},
+	});
+	const onTerminalAction = (action: Parameters<typeof terminal.action>[0]) => {
+		terminalOpenCycle.consume();
+		return terminal.action(action);
+	};
 	const onBrowserSetProfile = (profile: string) => {
 		browserOpen.consume();
 		browser.setProfile(profile);
@@ -907,16 +937,27 @@ export function App() {
 		workbenchTrigger.current?.focus();
 	};
 	useEffect(() => {
-		void window.desktop.getUiState({}).then(result => {
-			if (result.ok && result.value.inspector)
-				setInspector(result.value.inspector);
-			inspectorLoaded.current = true;
+		let live = true;
+		inspectorSaved.current = inspectorPersistence<WorkbenchTab>({
+			load: async () => {
+				const result = await window.desktop.getUiState({});
+				return result.ok ? result.value.inspector : null;
+			},
+			save: value =>
+				void window.desktop
+					.updateUiState({patch: {inspector: value}})
+					.catch(() => {}),
+			restore: value => live && setInspector(value),
 		});
+		return () => {
+			live = false;
+		};
 	}, []);
 	useEffect(() => {
 		if (inspector) lastWorkbenchTab.current = inspector;
-		if (inspectorLoaded.current)
-			void window.desktop.updateUiState({patch: {inspector}});
+		if (inspector === inspectorSeen.current) return;
+		inspectorSeen.current = inspector;
+		inspectorSaved.current?.changed(inspector);
 	}, [inspector]);
 	const cancel = async () => {
 		if (thread) await controls.cancel(thread.id);
@@ -1119,7 +1160,7 @@ export function App() {
 			},
 		},
 		runtime: {
-			desktopVersion: info?.version,
+			desktopBuild: info ?? undefined,
 			acp: processBadge,
 			runtime,
 			processState,
@@ -1428,13 +1469,15 @@ export function App() {
 				bottomPanel={
 					terminalOpen &&
 					projectId && (
-						<TerminalDock
+						<LiveTerminalPanel
 							key={projectId}
-							store={terminalStore}
-							gate={terminalGate}
+							controller={terminal.controller}
 							projectId={projectId}
 							projectName={currentProject?.displayName ?? 'selected project'}
 							disabledReason={terminalDisabledReason}
+							onAction={onTerminalAction}
+							onData={terminal.write}
+							onResize={terminal.resize}
 							onOpenUrl={openInBrowser}
 							onClose={() => {
 								setTerminalOpen(false);
@@ -1824,17 +1867,6 @@ export function App() {
 					<Card variant="failure" role="alert">
 						<span>{opened.error.message}</span>
 					</Card>
-				)}
-				{terminalOpen && (
-					<TerminalAutoStart
-						store={terminalStore}
-						gate={terminalGate}
-						projectId={projectId}
-						settingsLoaded={workspaceSettings.loaded}
-						autoStart={workspaceSettings.settings.terminalAutoStart}
-						chatCovered={chatCovered}
-						disabledReason={terminalDisabledReason}
-					/>
 				)}
 			</AppShell>
 		</OverlayProvider>

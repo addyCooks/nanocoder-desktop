@@ -103,6 +103,9 @@ interface SupervisorOptions {
 	) => Promise<ResumedSession | void>;
 }
 
+// A process that ran this long before crashing earns back the whole recovery budget.
+const STABLE_RUN_MS = 10 * 60_000;
+
 const stopped = (projectId: string): SupervisorState => ({
 	projectId,
 	status: 'stopped',
@@ -591,7 +594,10 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 				this.options.resolveRuntime(root, signal),
 				signal,
 			);
-			if (!resolved.ok) throw new IpcFailure(resolved.code, resolved.message);
+			if (!resolved.ok) {
+				if (resolved.retry === false) entry.state.retry = false;
+				throw new IpcFailure(resolved.code, resolved.message);
+			}
 			entry.state.runtime = resolved.runtime;
 			const policy = versionPolicy(resolved.runtime.version);
 			if (policy.status === 'refused') {
@@ -717,6 +723,7 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 					sequence: this.sequence(project.id),
 					gates: this.getCapabilityGates(project.id),
 				});
+				const readyAt = this.clock.now();
 				void result.exited.then(exit => {
 					if (entry.connection !== result || signal.aborted) return;
 					this.retainDiagnostics(entry);
@@ -732,6 +739,8 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 						activeThreadId: null,
 						reason: 'Start the project again when you are ready.',
 					};
+					if (this.clock.now() - readyAt >= STABLE_RUN_MS)
+						entry.state.restart = {...entry.state.restart, attempt: 0};
 					this.scheduleRetry(entry);
 					this.publish(entry);
 				});
@@ -801,6 +810,7 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 			return await Promise.race([answer, abandoned]);
 		} finally {
 			turn.questions.clear();
+			entry.permissions.get(sessionId)?.cancelAll();
 			if (entry.activeTurn === turn) {
 				entry.activeTurn = undefined;
 				entry.lastActivityAt = this.clock.now();

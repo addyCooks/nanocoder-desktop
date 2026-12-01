@@ -416,6 +416,32 @@ test('reports a Nanocoder that stops during the turn', async t => {
 	t.is((result as Error).message, 'Nanocoder stopped during the turn');
 });
 
+test('quitting mid-turn cancels the turn instead of waiting out the grace period', async t => {
+	const connection = await connect(fakeProject('wait-for-cancel'), {
+		shutdownGraceMs: 60_000,
+	});
+	const session = await connection.newSession('normal');
+	const result = connection.prompt(session.id, 'Run it.');
+	await waitForFakeMethod(connection, 'session/prompt');
+	await connection.close();
+	t.deepEqual(await result, {stopReason: 'cancelled'});
+	const methods = fakeEvents(connection.stderr.lines()).map(
+		event => event.method,
+	);
+	t.true(methods.includes('session/cancel'));
+});
+
+test('quitting after Nanocoder has exited sends it nothing and returns at once', async t => {
+	const connection = await connect(fakeProject('die-in-turn'), {
+		shutdownGraceMs: 60_000,
+	});
+	const session = await connection.newSession('normal');
+	await t.throwsAsync(connection.prompt(session.id, 'Run it.'));
+	await connection.exited;
+	await connection.close();
+	t.pass();
+});
+
 test('tells an error Nanocoder reports apart from Nanocoder stopping', async t => {
 	const root = fakeProject('prompt-error');
 	const connection = await connect(root, {homeDir: path.dirname(root)});

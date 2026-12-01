@@ -22,6 +22,11 @@ cannot be independently detected at the pinned Nanocoder version.
 
 The staged replay is bounded to 100,000 events and 16 MiB of JSON UTF-8.
 The store still limits each accumulated identity collection to 10,000 rows.
+A thread whose ledger is full keeps working: later turns and tool calls are
+shown and run as usual but get no durable identity, and the ledger is marked
+incomplete, so a later resume shows their outcome as unknown and keeps no
+subagent run for them. A replay with more than 10,000 turns or tool calls is
+shown the same way, without durable joins.
 Live permission and permission-closed packets are refused, not replayed.
 Tool IDs retain their original bounded opaque strings.
 

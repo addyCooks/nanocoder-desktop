@@ -424,10 +424,8 @@ export function OverlayProvider({
 				undoNotifications.current?.releaseShortcut();
 			if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
 				return;
-			const activeModal =
-				event.target instanceof Element
-					? event.target.closest('dialog:modal')
-					: null;
+			// Focus can sit outside an open modal, so the document is asked, not the target.
+			const activeModal = document.querySelector('dialog:modal');
 			if (activeModal && activeModal !== dialog.current) return;
 			if (event.key === 'Escape' && dialog.current?.open) {
 				event.preventDefault();
@@ -454,7 +452,13 @@ export function OverlayProvider({
 			) {
 				event.preventDefault();
 				void undoNotifications.current.undoLatest();
-			} else if (modifier && !event.altKey && !event.shiftKey && key === 'k') {
+			} else if (
+				modifier &&
+				!event.altKey &&
+				!event.shiftKey &&
+				key === 'k' &&
+				!(target instanceof Element && target.closest('.terminal-view'))
+			) {
 				event.preventDefault();
 				open('palette');
 			} else if (modifier && !event.altKey && !event.shiftKey && key === 'n') {

@@ -87,7 +87,7 @@ export function SessionImportList(
 									{session.lastActivityAt && when ? (
 										<time dateTime={session.lastActivityAt}>{when}</time>
 									) : (
-										'last active unavailable'
+										'last activity unavailable'
 									)}
 								</p>
 							</div>

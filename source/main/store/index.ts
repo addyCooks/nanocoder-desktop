@@ -212,6 +212,11 @@ async function openStore(options: StoreOptions): Promise<DesktopStore> {
 				"UPDATE thread SET run_state = 'interrupted' WHERE run_state IN ('running', 'waiting-approval') AND removal_expires_at IS NULL",
 			)
 			.run();
+		database
+			.prepare(
+				"UPDATE agent_run SET status = 'interrupted' WHERE status IN ('pending', 'running')",
+			)
+			.run();
 		return createStore(database, recoveredFrom);
 	} catch (error) {
 		database?.close();

@@ -1,3 +1,4 @@
+import {getEventListeners} from 'node:events';
 import type {RequestPermissionRequest} from '@agentclientprotocol/sdk';
 import test from 'ava';
 import {PermissionBroker} from '@/main/nanocoder/permissions';
@@ -245,4 +246,16 @@ test('BRW-14 a withdrawn request closes its card and answers cancelled, and cann
 	t.false(b.answer('permission-1', 'allow'));
 	const late = b.request(request, false, AbortSignal.abort());
 	t.deepEqual(await late, {outcome: {outcome: 'cancelled'}});
+});
+
+test('an answered or cancelled request removes its abort listener from a long-lived signal', async t => {
+	const {broker: b} = broker();
+	const controller = new AbortController();
+	const answered = b.request(request, false, controller.signal);
+	t.true(b.answer('permission-1', 'allow'));
+	await answered;
+	const cancelled = b.request(request, false, controller.signal);
+	b.cancelAll();
+	await cancelled;
+	t.is(getEventListeners(controller.signal, 'abort').length, 0);
 });

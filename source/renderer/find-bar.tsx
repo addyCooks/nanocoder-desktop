@@ -1,4 +1,4 @@
-import {ChevronUp, ChevronDown} from 'lucide-react';
+import {ChevronDown, ChevronUp} from 'lucide-react';
 import * as React from 'react';
 import {findKeyAction, findStatus} from '@/renderer/find-model';
 import {Icon} from '@/renderer/icons';

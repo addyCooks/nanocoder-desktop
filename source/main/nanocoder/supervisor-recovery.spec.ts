@@ -161,6 +161,51 @@ test('crash-loop budget survives ready starts and explicit retry resets it', asy
 	t.is(launches, 5);
 });
 
+test('ten minutes of stable running restores the full crash-recovery budget', async t => {
+	const clock = new FakeClock();
+	const supervisor = new ProjectSupervisor({
+		clock,
+		idleTimeoutMs: 24 * 60 * 60_000,
+		resolveRuntime: async () => ({ok: true, runtime}),
+		clientInfo: {name: 'test', version: '0'},
+		confirmTrust: async () => false,
+	});
+	t.teardown(() => supervisor.close());
+	const chosen = project('die-in-turn');
+	await supervisor.ensureProcess(chosen);
+	const crash = async () => {
+		await supervisor.getConnection(chosen.id).newSession('normal');
+		const failed = next(
+			supervisor,
+			event => event.type === 'supervisor' && event.state.status === 'failed',
+		);
+		await t.throwsAsync(
+			supervisor.prompt(chosen.id, 'fake-session', 'synthetic'),
+		);
+		await failed;
+	};
+	const recover = async () => {
+		const ready = next(
+			supervisor,
+			event => event.type === 'supervisor' && event.state.status === 'ready',
+		);
+		clock.advance(60_000);
+		await ready;
+	};
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		await crash();
+		await recover();
+	}
+	t.is(supervisor.getState(chosen.id).restart.attempt, 3);
+	clock.advance(10 * 60_000);
+	await crash();
+	const state = supervisor.getState(chosen.id);
+	t.is(state.restart.attempt, 1);
+	t.is(state.restart.nextAttemptAt, new Date(clock.now() + 1000).toISOString());
+	await recover();
+	t.is(supervisor.getState(chosen.id).status, 'ready');
+});
+
 test('idle shutdown waits for turns, open sessions, preparation and recent activity, then closes loaded sessions', async t => {
 	const clock = new FakeClock();
 	const activity = {

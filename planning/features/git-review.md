@@ -46,6 +46,8 @@ All with an argument array, `--no-pager` behaviour (`GIT_PAGER=cat`), and `-c co
 
 Every diff command also turns off Git's ANSI escape output with the matching `git diff` option, because a repository's configuration can force it on even when output is not a terminal.
 
+Status and diff never look inside a submodule: they run with `--ignore-submodules=dirty`, and diff also with `--submodule=short`, so a submodule shows only a change to its recorded commit. Otherwise Git would run status or diff inside the submodule, where filter drivers and text conversion commands defined in the submodule's own config are never switched off (`SEC-06`).
+
 ### Status mapping
 
 From porcelain v2 records ([Git documentation][git-status]): ordinary changes (`1`) give staged and unstaged states per side; renames and copies (`2`) give the old and new path; unmerged entries (`u`) mark a conflict; `?` is untracked and `!` is ignored. The review list shows one row per path with its staged state, unstaged state and, for renames, the old path.

@@ -468,6 +468,14 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		await page.keyboard.press('Enter');
 		await expect(page.locator('.terminal-view')).toContainText('café UI_READY');
 	});
+	await step('palette shortcut stays with the shell', async () => {
+		await input.focus();
+		await page.keyboard.press(
+			process.platform === 'darwin' ? 'Meta+k' : 'Control+k',
+		);
+		await expect(page.locator('dialog[open]')).toHaveCount(0);
+		await expect(input).toBeFocused();
+	});
 	await step(
 		'ANSI colours are painted in both themes although the style policy blocks inline styles',
 		async () => {

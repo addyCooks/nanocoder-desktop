@@ -9,8 +9,9 @@ export function retentionLabel(warning: RetentionWarning): string {
 export function retentionHint(warnings: RetentionWarnings): string {
 	const lead = warnings.reported
 		? 'Nanocoder deletes'
-		: 'By default Nanocoder deletes';
-	return `${lead} chats not opened for ${warnings.retentionDays} days, and the oldest once there ${warnings.maxSessions === 1 ? 'is' : 'are'} more than ${warnings.maxSessions}. Open the chat to keep it. You can change the limits in Nanocoder's session settings.`;
+		: 'By default, Nanocoder deletes';
+	const days = warnings.retentionDays;
+	return `${lead} chats not opened for ${days} ${days === 1 ? 'day' : 'days'}. When the number of saved chats exceeds ${warnings.maxSessions}, Nanocoder deletes the oldest first. Open the chat to keep it. You can change the limits in Nanocoder's session settings.`;
 }
 
 // One announcement per set of at-risk threads, so a refresh does not repeat it.
@@ -23,7 +24,10 @@ export function retentionAnnouncement(
 	if (ids.length === 0) return {message: null, key: ''};
 	if (key === announcedKey) return {message: null, key};
 	return {
-		message: `${ids.length} ${ids.length === 1 ? 'chat' : 'chats'} may be deleted by Nanocoder soon. open them to keep them.`,
+		message:
+			ids.length === 1
+				? '1 chat may be deleted by Nanocoder soon. open it to keep it.'
+				: `${ids.length} chats may be deleted by Nanocoder soon. open them to keep them.`,
 		key,
 	};
 }

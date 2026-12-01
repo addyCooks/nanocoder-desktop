@@ -26,7 +26,11 @@ test('main-owned yolo confirmation defaults and Escape both cancel and explain t
 			'Nanocoder runs tools without asking in this live session only.',
 		),
 	);
-	t.true(shown?.detail?.includes('not restored after resume or restart'));
+	t.true(
+		shown?.detail?.includes(
+			'not restored when you resume the session or restart Nanocoder',
+		),
+	);
 	t.true(shown?.detail?.includes('project default'));
 	t.true(shown?.detail?.includes('alwaysAllow'));
 	t.true(shown?.message.includes('fixture thread'));
