@@ -2,6 +2,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'ava';
 import {
+	bundledOnlyDependencies,
 	installProblems,
 	pinnedElectron,
 	pnpmPolicyProblems,
@@ -93,6 +94,68 @@ test('SEC-18 every pnpm install in a workflow uses the frozen lockfile', t => {
 	);
 });
 
+test('SEC-18 an install inside a multi-line run block, or after another command, is checked too', t => {
+	t.deepEqual(
+		installProblems(
+			[
+				'      - run: |',
+				'          pnpm install --frozen-lockfile',
+				'          pnpm build',
+				'      - name: Later',
+				'        run: |',
+				'          # pnpm install would be fine in a comment',
+				'          corepack enable',
+				'          pnpm install',
+				'',
+				'          pnpm i --prefer-offline',
+				'      - run: >-',
+				'          pnpm add left-pad',
+				'      - run: cd sub && pnpm install',
+				'      - run: pnpm build; pnpm install --frozen-lockfile',
+				'      - working-directory: x',
+				'        run: |',
+				'          echo pnpm installation-notes',
+				'      - run: echo done',
+				'        env:',
+				'          NOTE: pnpm install',
+			].join('\n'),
+		),
+		[
+			'pnpm install',
+			'pnpm i --prefer-offline',
+			'pnpm add left-pad',
+			'pnpm install',
+		],
+	);
+});
+
+test('a production dependency must be loaded by the main process or preload, or it ships unused', t => {
+	const main = [
+		"import type {IPty} from 'node-pty';",
+		"const native = createRequire(import.meta.url)(\n\t'node-pty',\n);",
+		"import {z} from 'zod';",
+	].join('\n');
+	t.deepEqual(
+		bundledOnlyDependencies(['node-pty', '@xterm/xterm', 'zod'], main),
+		['@xterm/xterm'],
+	);
+	t.deepEqual(
+		bundledOnlyDependencies(
+			['node-pty'],
+			"import type {IPty} from 'node-pty';",
+		),
+		['node-pty'],
+		'a type-only import loads nothing at run time',
+	);
+	t.deepEqual(
+		bundledOnlyDependencies(
+			['@xterm/xterm'],
+			"import '@xterm/xterm/css/xterm.css';",
+		),
+		[],
+	);
+});
+
 test('SEC-18 the repository itself meets all of it', t => {
 	const workflows = '.github/workflows';
 	for (const name of readdirSync(workflows).filter(file =>
@@ -110,7 +173,27 @@ test('SEC-18 the repository itself meets all of it', t => {
 			`${name} installs without the frozen lockfile`,
 		);
 	}
-	t.true(pinnedElectron(JSON.parse(readFileSync('package.json', 'utf8'))));
+	const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+	t.true(pinnedElectron(manifest));
+	const loaded = ['source/main', 'source/preload']
+		.flatMap(folder =>
+			readdirSync(folder, {recursive: true, withFileTypes: true})
+				.filter(
+					entry =>
+						entry.isFile() &&
+						/\.ts$/.test(entry.name) &&
+						!/\.(spec|acp)\.ts$/.test(entry.name),
+				)
+				.map(entry =>
+					readFileSync(path.join(entry.parentPath, entry.name), 'utf8'),
+				),
+		)
+		.join('\n');
+	t.deepEqual(
+		bundledOnlyDependencies(Object.keys(manifest.dependencies ?? {}), loaded),
+		[],
+		'renderer-only packages belong in devDependencies: the bundler includes them',
+	);
 	t.deepEqual(
 		pnpmPolicyProblems(readFileSync('pnpm-workspace.yaml', 'utf8')),
 		[],

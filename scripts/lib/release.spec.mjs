@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import test from 'ava';
 import {
 	checksumFile,
@@ -112,6 +113,10 @@ test('REL-10 prerelease notes state pre-v0.1 status and that the build is unsign
 	t.regex(notes, /stability is not promised/i);
 	t.regex(notes, /not signed/);
 	t.regex(notes, /SHA256SUMS\.txt/);
+	t.regex(
+		notes,
+		/gh attestation verify <file> --repo Nano-Collective\/nanocoder-desktop/,
+	);
 	t.regex(notes, /- first change/);
 	t.false(notes.includes(String.fromCharCode(0x2014)));
 });
@@ -123,4 +128,18 @@ test('REL-10 a stable release does not carry the pre-v0.1 notice', t => {
 		changelog: '- change',
 	});
 	t.notRegex(notes, /pre-v0\.1/i);
+});
+
+test('REL-12 the publish job attests every installer before the release is created', t => {
+	const workflow = readFileSync('.github/workflows/release.yml', 'utf8');
+	const publish = workflow.slice(workflow.indexOf('\n  publish:'));
+	t.regex(publish, /\n {6}id-token: write\n/);
+	t.regex(publish, /\n {6}attestations: write\n/);
+	const attest = publish.indexOf('uses: actions/attest-build-provenance@');
+	t.true(attest > publish.indexOf('release.mjs checksums'));
+	t.true(attest < publish.indexOf('gh release create'));
+	t.regex(
+		publish.slice(attest),
+		/^[^\n]*\n {8}with:\n {10}subject-path: installers\/\*\n/,
+	);
 });

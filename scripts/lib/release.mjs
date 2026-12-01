@@ -67,7 +67,7 @@ export function releaseNotes({version, prerelease, changelog}) {
 		[
 			'## Before you install',
 			'',
-			'These installers are not signed or notarised yet, so macOS and Windows will warn before they open. Check each download against `SHA256SUMS.txt` before you run it.',
+			'These installers are not signed or notarised yet, so macOS and Windows will warn before they open. Check each download against `SHA256SUMS.txt`, and its build provenance with `gh attestation verify <file> --repo Nano-Collective/nanocoder-desktop`, before you run it.',
 		].join('\n'),
 	);
 	parts.push(`## Changes in ${version}\n\n${changelog}`);

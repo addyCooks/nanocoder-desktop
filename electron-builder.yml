@@ -42,7 +42,7 @@ buildDependenciesFromSource: true
 mac:
   icon: build/icon.icns
   category: public.app-category.developer-tools
-  # electron-updater needs the .zip.
+  # Kept for the planned electron-updater (REL-08), which updates macOS from the .zip; nothing uses it yet.
   target:
     - dmg
     - zip
