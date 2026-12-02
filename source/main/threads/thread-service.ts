@@ -15,10 +15,6 @@ import type {
 } from '@/main/nanocoder/supervisor';
 import {canonicalPath} from '@/main/paths';
 import type {DesktopStore} from '@/main/store/contracts';
-import type {
-	ThreadHistory,
-	ThreadHistoryScope,
-} from '@/main/store/thread-execution-identities';
 import {
 	nanocoderSessionIdSchema,
 	threadTitlePatch,
@@ -26,7 +22,6 @@ import {
 } from '@/main/store/validation';
 import {
 	createProjectOperations,
-	type MetadataOperationLease,
 	type ProjectOperationLease,
 } from '@/main/threads/project-operations';
 import {retentionWarningsFromStore} from '@/main/threads/retention';
@@ -34,12 +29,12 @@ import {
 	type DiscoveredSessionProof,
 	sessionDiscovery,
 } from '@/main/threads/session-discovery';
-import {mapThreadReplay} from '@/main/threads/thread-history-mapping';
-import {createThreadHistoryObserver} from '@/main/threads/thread-history-observer';
-import {mapThreadLive} from '@/main/threads/thread-live-mapping';
-import {createThreadSequence} from '@/main/threads/thread-sequence';
-import {appendToSnapshot} from '@/main/threads/thread-snapshot-log';
-import {createThreadUndo, THREAD_UNDO_MS} from '@/main/threads/thread-undo';
+import {createThreadMetadata} from '@/main/threads/thread-metadata';
+import {
+	createResumeCoordinator,
+	startingMode,
+} from '@/main/threads/thread-resume';
+import {createTurnRecorder} from '@/main/threads/thread-turn-recorder';
 import type {
 	DiscoveredSession,
 	IpcResult,
@@ -49,18 +44,11 @@ import type {
 	PromptAttachment,
 	SessionInfo,
 	ThreadInfo,
-	ThreadReplay,
 	ThreadRequest,
-	ThreadSnapshot,
 	ThreadUndoOffer,
-	TurnEvent,
 	TurnResult,
 } from '@/shared/ipc';
-import {missingSessionReason} from '@/shared/retention';
-import {
-	REPLAY_FAILURE_REASON,
-	threadReplaySchema,
-} from '@/shared/thread-replay';
+import {REPLAY_FAILURE_REASON} from '@/shared/thread-replay';
 
 export interface OwnedSessionContext {
 	lease: ProjectOperationLease;
@@ -87,12 +75,6 @@ const titleFrom = (text: string, limit = 80): string =>
 	)
 		.slice(0, limit)
 		.join('');
-
-function assertResumedIdentity(expected: string, session: SessionInfo): void {
-	const id = validate(nanocoderSessionIdSchema, session.id);
-	if (id !== expected)
-		throw new IpcFailure('DENIED', 'The resumed session changed');
-}
 
 // `open` is an explicit same-thread open or retry; `restore` is automatic recovery.
 export type ThreadPrepareReason = 'open' | 'restore' | 'prompt';
@@ -213,13 +195,8 @@ export function createThreadService(
 	options: ThreadOptions,
 ): ThreadRuntimeService {
 	const undoClock = options.undoClock ?? systemClock;
-	const undo = createThreadUndo(undoClock, options.store.threads);
-	const recoveringConnections = new Map<
-		string,
-		{connection: NanocoderConnection; signal: AbortSignal}
-	>();
 	const connectionBinding = (projectId: string) => {
-		const recovery = recoveringConnections.get(projectId);
+		const recovery = resume.recovery(projectId);
 		if (recovery?.signal.aborted) return undefined;
 		if (
 			recovery &&
@@ -238,45 +215,11 @@ export function createThreadService(
 			options.store.threads.get(projectId, threadId),
 		getConnection: connectionBinding,
 	});
-	const snapshots = new Map<
-		string,
-		Pick<ThreadSnapshot, 'sequence' | 'events' | 'result'>
-	>();
-	const replays = new Map<
-		string,
-		ThreadReplay & {
-			threadId: string;
-			sessionId: string;
-			lease: ProjectOperationLease;
-		}
-	>();
-	const historyObservers = new Map<
-		string,
-		{
-			sessionId: string;
-			observer: ReturnType<typeof createThreadHistoryObserver>;
-		}
-	>();
-	const liveTurns = new Map<
-		string,
-		{
-			lease: ProjectOperationLease;
-			scope: ThreadHistoryScope;
-			turnId: string;
-			history?: ThreadHistory;
-			complete: boolean;
-			accepted: boolean;
-			observer: ReturnType<typeof createThreadHistoryObserver>;
-			failure?: IpcFailure;
-			outcome?: 'failed' | 'cancelled';
-		}
-	>();
-	const prepared = new Map<string, NanocoderConnection>();
-	const preparedSessions = new Map<
-		string,
-		Pick<OwnedSessionContext, 'session' | 'source'>
-	>();
-	const prompted = new Map<string, NanocoderConnection>();
+	const recorder = createTurnRecorder({
+		store: options.store,
+		operations: projectOperations,
+		onEvent: event => options.onEvent?.(event),
+	});
 	const pinning = new Set<Promise<void>>();
 	const activeLeases = new Map<
 		string,
@@ -284,15 +227,8 @@ export function createThreadService(
 	>();
 	const pending = new Map<string, string>();
 	const preparationAborts = new Map<string, Preparation>();
-	const mutations = new Set<string>();
-	const permissionIds = new Map<string, Set<string>>();
 	const attached = new Set<string>();
 	const lastActivity = new Map<string, number>();
-	const currentSessions = new Map<
-		string,
-		{thread: ThreadInfo; connection: NanocoderConnection}
-	>();
-	const restoring = new Map<string, AbortSignal>();
 	const operations = new Map<string, Set<Promise<unknown>>>();
 	const discoveries = new Map<string, DiscoverySnapshot>();
 	let attachment = new AbortController();
@@ -308,7 +244,7 @@ export function createThreadService(
 		) {
 			preparationAborts.delete(thread.projectId);
 			pending.delete(thread.projectId);
-			permissionIds.delete(thread.id);
+			recorder.clearPermissions(thread.id);
 		}
 	};
 	const trackOperation = <T>(projectId: string, task: Promise<T>) => {
@@ -347,7 +283,7 @@ export function createThreadService(
 			projectId,
 			kind,
 			async lease => {
-				const replay = replays.get(projectId);
+				const replay = resume.replay(projectId);
 				if (
 					(kind === 'mode' || kind === 'config') &&
 					replay &&
@@ -396,10 +332,7 @@ export function createThreadService(
 	const now = () => (options.now?.() ?? new Date()).toISOString();
 	const presentThread = (thread: ThreadInfo) => {
 		const connection = connectionBinding(thread.projectId);
-		const acknowledged =
-			prepared.get(thread.id) === connection
-				? preparedSessions.get(thread.id)?.session
-				: undefined;
+		const acknowledged = resume.acknowledgedSession(thread, connection);
 		const mode = options.resolveLiveMode
 			? options.resolveLiveMode(
 					thread.projectId,
@@ -413,7 +346,7 @@ export function createThreadService(
 		return {...thread, ...(mode && {mode})};
 	};
 	const publishThread = (thread: ThreadInfo) => {
-		const replay = replays.get(thread.projectId);
+		const replay = resume.replay(thread.projectId);
 		if (
 			replay?.threadId === thread.id &&
 			replay.phase === 'begin' &&
@@ -465,16 +398,6 @@ export function createThreadService(
 		attached.add(projectId);
 		lastActivity.set(projectId, (options.clock ?? systemClock).now());
 	};
-	const remember = (thread: ThreadInfo, connection: NanocoderConnection) => {
-		if (replays.get(thread.projectId)?.threadId !== thread.id)
-			replays.delete(thread.projectId);
-		prepared.set(thread.id, connection);
-		currentSessions.set(thread.projectId, {
-			thread: structuredClone(thread),
-			connection,
-		});
-		attachProject(thread.projectId);
-	};
 	const unavailable = async (): Promise<never> => {
 		throw new IpcFailure('UNAVAILABLE', 'This feature is not available yet');
 	};
@@ -514,179 +437,15 @@ export function createThreadService(
 			throw new IpcFailure('DENIED', 'The thread session changed');
 		return saveThread({...current, ...changes(current)});
 	};
-	const assertMutable = (thread: ThreadInfo) => {
-		const active = options.supervisor.getState(thread.projectId).activeThreadId;
-		if (
-			mutations.has(thread.id) ||
-			(restoring.has(thread.projectId) &&
-				currentSessions.get(thread.projectId)?.thread.id === thread.id) ||
-			pending.get(thread.projectId) === thread.id ||
-			(thread.nanocoderSessionId !== null &&
-				active === thread.nanocoderSessionId)
-		)
-			throw new IpcFailure('BUSY', 'Wait for this thread to finish', true);
-	};
 	const snapshot = (request: ThreadRequest) => {
 		const thread = presentThread(getThread(request));
-		const candidate = replays.get(request.projectId);
-		const replay =
-			candidate?.threadId === thread.id &&
-			candidate.sessionId === thread.nanocoderSessionId
-				? candidate
-				: undefined;
+		const replay = resume.replayOf(thread);
 		return {
 			thread,
-			...(snapshots.get(request.threadId) ?? {sequence: 0, events: []}),
+			...(recorder.log(request.threadId) ?? {sequence: 0, events: []}),
 			replaying: replay ? replay.phase !== 'complete' : false,
 			...(replay && {replayEpoch: replay.epoch}),
 		};
-	};
-	const append = (
-		thread: ThreadInfo,
-		events: TurnEvent[],
-		result?: IpcResult<TurnResult>,
-		persist = true,
-		cancelledOwner?: ProjectOperationLease,
-		replay?: ThreadReplay,
-	) => {
-		const live = liveTurns.get(thread.id);
-		const cancelling =
-			live &&
-			cancelledOwner === live.lease &&
-			result?.ok === true &&
-			result.value.stopReason === 'cancelled' &&
-			events.length === 0;
-		if (cancelledOwner && !cancelling)
-			throw new IpcFailure('DENIED', 'The cancelled turn changed');
-		if (live && !cancelling) projectOperations.assertCurrent(live.lease);
-		const state: Pick<ThreadSnapshot, 'sequence' | 'events' | 'result'> =
-			snapshots.get(thread.id) ?? {sequence: 0, events: []};
-		const allocator = createThreadSequence({
-			sequence: state.sequence,
-			highWaterMark: live?.history?.sequence,
-		});
-		const batches = allocator.reserve(events.length);
-		let offset = 0;
-		for (const [index, batch] of batches.entries()) {
-			const chunk = events.slice(offset, offset + batch.count);
-			offset += batch.count;
-			const terminal = index === batches.length - 1 ? result : undefined;
-			if (live && !live.outcome)
-				for (const event of chunk)
-					if (
-						event.type === 'metadata' &&
-						(event.metadata.outcome === 'failed' ||
-							event.metadata.outcome === 'cancelled')
-					) {
-						live.outcome = event.metadata.outcome;
-						break;
-					}
-			if (
-				persist &&
-				live &&
-				(live.accepted || chunk.some(event => event.type === 'user')) &&
-				(terminal || chunk.some(event => ['user', 'tool'].includes(event.type)))
-			) {
-				const mapped = mapThreadLive({
-					scope: live.scope,
-					history: live.history,
-					turnId: live.turnId,
-					complete: live.complete,
-					firstSequence: batch.firstSlot,
-					highWaterMark: batch.highWaterMark,
-					events: chunk,
-					outcome: terminal
-						? terminal.ok
-							? (live.outcome ??
-								(terminal.value.stopReason === 'cancelled'
-									? 'cancelled'
-									: 'completed'))
-							: 'failed'
-						: undefined,
-				});
-				if (!cancelling) projectOperations.assertCurrent(live.lease);
-				const revision = live.observer.commitLive(
-					mapped.patch,
-					mapped.observations,
-					mapped.terminal,
-				);
-				live.history = {...mapped.history, revision};
-				live.accepted = true;
-				const previous = historyObservers.get(thread.id);
-				if (previous?.observer !== live.observer) previous?.observer.dispose();
-				historyObservers.set(thread.id, {
-					sessionId: live.scope.sessionId,
-					observer: live.observer,
-				});
-			}
-			if (chunk.some(event => event.type === 'user')) delete state.result;
-			if (terminal) state.result = structuredClone(terminal);
-			appendToSnapshot(state.events, structuredClone(chunk));
-			state.sequence = batch.sequence;
-			snapshots.set(thread.id, state);
-			options.onEvent?.({
-				type: 'turn',
-				projectId: thread.projectId,
-				threadId: thread.id,
-				sequence: state.sequence,
-				events: structuredClone(chunk),
-				...(terminal && {result: structuredClone(terminal)}),
-				...(replay && {replay: threadReplaySchema.parse(replay)}),
-			});
-		}
-	};
-	const beginReplay = (thread: ThreadInfo, lease: ProjectOperationLease) => {
-		projectOperations.assertCurrent(lease);
-		if (!thread.nanocoderSessionId)
-			throw new IpcFailure('AGENT_UNAVAILABLE', 'No saved session is ready');
-		if (!snapshots.has(thread.id)) {
-			const history = options.store.threadHistory.read({
-				projectId: thread.projectId,
-				threadId: thread.id,
-				sessionId: thread.nanocoderSessionId,
-			});
-			const allocator = createThreadSequence({
-				highWaterMark: history?.sequence,
-			});
-			projectOperations.assertCurrent(lease);
-			snapshots.set(thread.id, {sequence: allocator.current(), events: []});
-		}
-		const replay = {
-			epoch: randomUUID(),
-			phase: 'begin' as ThreadReplay['phase'],
-			threadId: thread.id,
-			sessionId: thread.nanocoderSessionId,
-			lease,
-		};
-		replays.set(thread.projectId, replay);
-		append(thread, [], undefined, false, undefined, {
-			epoch: replay.epoch,
-			phase: 'begin',
-		});
-		return replay;
-	};
-	const finishReplay = (
-		thread: ThreadInfo,
-		replay: ReturnType<typeof beginReplay>,
-		phase: 'complete' | 'failed',
-	) => {
-		if (replays.get(thread.projectId) !== replay) return;
-		replay.phase = phase;
-		if (phase === 'failed') {
-			prepared.delete(thread.id);
-			preparedSessions.delete(thread.id);
-			prompted.delete(thread.id);
-		}
-		try {
-			projectOperations.assertCurrent(replay.lease);
-		} catch (error) {
-			if (phase === 'complete') throw error;
-			return;
-		}
-		append(thread, [], undefined, false, undefined, {
-			epoch: replay.epoch,
-			phase,
-		});
 	};
 	const threadForSession = (projectId: string, sessionId: string) => {
 		const id = nanocoderSessionIdSchema.safeParse(sessionId);
@@ -705,7 +464,7 @@ export function createThreadService(
 		if (event.type !== 'turn') return;
 		const thread = threadForSession(event.projectId, event.threadId);
 		if (!thread) return;
-		const live = liveTurns.get(thread.id);
+		const live = recorder.turn(thread.id);
 		if (!live || live.failure) return;
 		try {
 			projectOperations.assertCurrent(live.lease);
@@ -716,29 +475,17 @@ export function createThreadService(
 			(pending.get(event.projectId) === thread.id &&
 				options.supervisor.getState(event.projectId).activeThreadId !==
 					thread.nanocoderSessionId) ||
-			(restoring.has(event.projectId) &&
-				currentSessions.get(event.projectId)?.thread.id === thread.id)
+			resume.isResuming(thread)
 		)
 			return;
-		const ids = permissionIds.get(thread.id) ?? new Set<string>();
-		let changed = false;
-		for (const item of event.events) {
-			if (item.type === 'permission' && !ids.has(item.request.id)) {
-				ids.add(item.request.id);
-				changed = true;
-			} else if (item.type === 'permission-closed' && ids.delete(item.id)) {
-				changed = true;
-			}
-		}
-		if (changed) {
-			if (ids.size) permissionIds.set(thread.id, ids);
-			else permissionIds.delete(thread.id);
-			const runState = ids.size ? 'waiting-approval' : 'running';
+		const permissions = recorder.trackPermissions(thread.id, event.events);
+		if (permissions.changed) {
+			const runState = permissions.waiting ? 'waiting-approval' : 'running';
 			if (thread.runState !== runState)
 				saveThread({...thread, runState, lastActivityAt: now()});
 		}
 		try {
-			append(thread, event.events);
+			recorder.append(thread, event.events);
 		} catch (error) {
 			live.failure = requestFailure(error);
 			live.complete = false;
@@ -790,48 +537,6 @@ export function createThreadService(
 		}
 		return project;
 	};
-	const removeMetadata = (
-		request: ThreadRequest,
-		lease: ProjectOperationLease | MetadataOperationLease,
-		expiresAt?: number,
-	) => {
-		projectOperations.removeOwnedThread(lease, () => {
-			if (expiresAt === undefined)
-				options.store.threads.remove(request.projectId, request.threadId);
-			else
-				options.store.threads.softRemove(
-					request.projectId,
-					request.threadId,
-					expiresAt,
-				);
-		});
-		undo.forget(request.threadId);
-		projectOperations.invalidateThread(request.projectId, request.threadId);
-		if (currentSessions.get(request.projectId)?.thread.id === request.threadId)
-			currentSessions.delete(request.projectId);
-		snapshots.delete(request.threadId);
-		if (replays.get(request.projectId)?.threadId === request.threadId)
-			replays.delete(request.projectId);
-		const history = historyObservers.get(request.threadId);
-		history?.observer.forgetThread(request.threadId);
-		history?.observer.dispose();
-		historyObservers.delete(request.threadId);
-		liveTurns.delete(request.threadId);
-		prepared.delete(request.threadId);
-		preparedSessions.delete(request.threadId);
-		prompted.delete(request.threadId);
-		permissionIds.delete(request.threadId);
-		const ui = options.store.getUiState();
-		options.store.updateUiState({
-			activeThreadId:
-				ui.activeThreadId === request.threadId ? null : ui.activeThreadId,
-			openThreadIds: ui.openThreadIds.filter(id => id !== request.threadId),
-		});
-		options.supervisor.publishThreadRemoved(
-			request.projectId,
-			request.threadId,
-		);
-	};
 	const requestFailure = (error: unknown): IpcFailure => {
 		if (error instanceof IpcFailure) return error;
 		if (error instanceof NanocoderFailure)
@@ -844,40 +549,6 @@ export function createThreadService(
 	const failure = (error: unknown): never => {
 		throw requestFailure(error);
 	};
-	const select = (request: ThreadRequest) => {
-		attachProject(request.projectId);
-		const ids = options.store.getUiState().openThreadIds;
-		options.store.updateUiState({
-			activeProjectId: request.projectId,
-			activeThreadId: request.threadId,
-			openThreadIds: ids.includes(request.threadId)
-				? ids
-				: [...ids.slice(-99), request.threadId],
-		});
-		options.onThreadSelected?.(request.projectId, request.threadId);
-	};
-	const renameMetadata = (
-		patch: Parameters<DesktopStore['threads']['setTitle']>[0],
-	) => {
-		const previous = getThread(patch);
-		const manuallySet = options.store.threads.getTitleManuallySet(
-			patch.projectId,
-			patch.threadId,
-		);
-		const renamed = options.store.threads.setTitle(patch);
-		const thread = presentThread(publishThread(renamed));
-		options.onUndoOffered?.(
-			undo.record(patch, {
-				kind: 'rename',
-				previousTitle: previous.title,
-				manuallySet: manuallySet === true,
-				title: renamed.title,
-			}),
-		);
-		return thread;
-	};
-	const startingMode = (thread: ThreadInfo, project: ProjectInfo) =>
-		thread.mode === 'yolo' ? project.defaultMode : thread.mode;
 	const hasReadyOffers = (
 		connection: NanocoderConnection,
 		sessionId: string,
@@ -994,154 +665,52 @@ export function createThreadService(
 					),
 				);
 			});
-		preparedSessions.set(thread.id, {
-			session: structuredClone(session),
-			source,
-		});
-		prompted.delete(thread.id);
+		resume.prepare(thread.id, session, source);
 		if (source === 'resume')
 			void keepSession(thread, () => connection, session.id);
 	};
-	const commitHistory = (
-		thread: ThreadInfo,
-		events: TurnEvent[],
-		lease: ProjectOperationLease,
-		epoch: string,
-	) => {
-		projectOperations.assertCurrent(lease);
-		const sessionId = thread.nanocoderSessionId;
-		if (!sessionId)
-			throw new IpcFailure('AGENT_UNAVAILABLE', 'No session is ready');
-		const scope = {projectId: thread.projectId, threadId: thread.id, sessionId};
-		const owner = historyObservers.get(thread.id);
-		let observer: ReturnType<typeof createThreadHistoryObserver> | undefined;
-		try {
-			const previous = options.store.threadHistory.read(scope);
-			observer =
-				owner?.sessionId === sessionId
-					? owner.observer
-					: createThreadHistoryObserver({
-							scope,
-							history: options.store.threadHistory,
-							runs: options.store.agentRuns,
-						});
-			const allocator = createThreadSequence({
-				sequence: snapshots.get(thread.id)?.sequence ?? 0,
-				highWaterMark: previous?.sequence,
-			});
-			const batches = allocator.reserve(events.length);
-			const mapped = mapThreadReplay({
-				scope,
-				history: previous,
-				generation: (previous?.generation ?? 0) + 1,
-				firstSequence: batches[0].firstSlot,
-				epoch,
-				events,
-			});
-			projectOperations.assertCurrent(lease);
-			observer.commitReplay(mapped.patch, mapped.observations);
-			if (owner?.observer !== observer) owner?.observer.dispose();
-			historyObservers.set(thread.id, {sessionId, observer});
-			const log: TurnEvent[] = [];
-			appendToSnapshot(log, structuredClone(mapped.events));
-			snapshots.set(thread.id, {
-				sequence: allocator.current(),
-				events: log,
-			});
-		} catch (error) {
-			if (observer && owner?.observer !== observer) observer.dispose();
-			prepared.delete(thread.id);
-			preparedSessions.delete(thread.id);
-			prompted.delete(thread.id);
-			throw error;
-		}
-	};
-	const resume = async (
-		thread: ThreadInfo,
-		connection: NanocoderConnection,
-		project: ProjectInfo,
-		signal: AbortSignal,
-		lease: ProjectOperationLease,
-		requestedMode: NanocoderMode,
-	) => {
-		const sessionId = thread.nanocoderSessionId;
-		if (!sessionId) return;
-		const replay = beginReplay(thread, lease);
-		try {
-			const restored = await projectOperations.runOwnedStep(lease, () =>
-				connection.resumeSession(sessionId, startingMode(thread, project)),
-			);
-			signal.throwIfAborted();
-			assertResumedIdentity(sessionId, restored.session);
-			const request = {projectId: thread.projectId, threadId: thread.id};
-			const current = getThread(request);
-			if (current.nanocoderSessionId !== sessionId)
-				throw new IpcFailure('DENIED', 'The thread session changed');
-			await validateProject(current);
-			signal.throwIfAborted();
-			if (options.supervisor.getConnection(project.id) !== connection)
-				throw new IpcFailure(
-					'AGENT_UNAVAILABLE',
-					'The project process changed',
-				);
-			const fresh = getThread(request);
-			if (
-				fresh.nanocoderSessionId !== sessionId ||
-				fresh.sessionCwd !== current.sessionCwd
-			)
-				throw new IpcFailure('DENIED', 'The thread session changed');
-			const acknowledged = updateThread(fresh, () => ({
-				mode: restored.session.mode,
-			}));
-			await handoffSession(
-				lease,
-				acknowledged,
-				connection,
-				restored.session,
-				'resume',
-				requestedMode,
-			);
-			signal.throwIfAborted();
-			commitHistory(acknowledged, restored.history, lease, replay.epoch);
-			finishReplay(acknowledged, replay, 'complete');
-			const ready = updateThread(acknowledged, () => ({
-				runState: 'ready',
-				viewOnlyReason: null,
-			}));
-			remember(ready, connection);
-		} catch (error) {
-			finishReplay(thread, replay, 'failed');
-			throw error;
-		}
-	};
-	const markResumeFailure = (request: ThreadRequest, error: unknown) => {
-		const current = getThread(request);
-		const missing =
-			error instanceof NanocoderFailure && error.code === 'NOT_FOUND';
-		const reason = missing
-			? missingSessionReason(options.store.retention.get())
-			: error instanceof IpcFailure || error instanceof NanocoderFailure
-				? error.message
-				: 'Nanocoder could not resume this thread';
-		// Only `failed` accepts prompts, so a view-only thread keeps its reason.
-		if (current.runState === 'view-only') {
-			saveThread({
-				...current,
-				viewOnlyReason: current.viewOnlyReason ?? reason,
-			});
-			return;
-		}
-		saveThread({
-			...current,
-			runState: missing ? 'view-only' : 'failed',
-			viewOnlyReason: reason,
-		});
-	};
+	const resume = createResumeCoordinator({
+		store: options.store,
+		operations: projectOperations,
+		supervisor: options.supervisor,
+		recorder,
+		getProject,
+		getThread,
+		updateThread,
+		saveThread,
+		validateProject,
+		handoff: handoffSession,
+		attachProject,
+		isAttached: projectId => attached.has(projectId),
+		isDisposed: () => disposed,
+		activeLease: projectId => activeLeases.get(projectId),
+		runProjectOperation,
+		validateBeforePrepare: (lease, thread, reason) =>
+			options.validateBeforePrepare?.(lease, thread, reason),
+	});
+	const metadata = createThreadMetadata({
+		store: options.store,
+		supervisor: options.supervisor,
+		operations: projectOperations,
+		runMetadataOperation,
+		recorder,
+		resume,
+		undoClock,
+		getThread,
+		saveThread,
+		presentThread,
+		publishThread,
+		attachProject,
+		isPreparing: thread => pending.get(thread.projectId) === thread.id,
+		onUndoOffered: offer => options.onUndoOffered?.(offer),
+		onThreadSelected: (projectId, threadId) =>
+			options.onThreadSelected?.(projectId, threadId),
+	});
 	return {
 		getControlConnection: projectId => {
 			if (disposed) return undefined;
 			const active = activeLeases.get(projectId);
-			const replay = replays.get(projectId);
+			const replay = resume.replay(projectId);
 			if (
 				replay?.phase === 'failed' &&
 				(!active ||
@@ -1168,144 +737,17 @@ export function createThreadService(
 			openSessions: attached.has(projectId) ? 1 : 0,
 			preparing:
 				pending.has(projectId) ||
-				restoring.has(projectId) ||
+				resume.isRestoring(projectId) ||
 				projectOperations.isBusy(projectId),
 			lastActivityAt: lastActivity.get(projectId) ?? 0,
 		}),
-		restore: async (project, connection, signal) => {
-			signal.throwIfAborted();
-			const cached = currentSessions.get(project.id);
-			if (!cached || !attached.has(project.id)) return;
-			const request = {projectId: project.id, threadId: cached.thread.id};
-			const active = activeLeases.get(project.id);
-			if (active && active.threadId !== cached.thread.id) return;
-			if (restoring.has(project.id))
-				throw new IpcFailure('BUSY', 'The project is already resuming', true);
-			const check = async () => {
-				signal.throwIfAborted();
-				if (disposed || !attached.has(project.id))
-					throw new IpcFailure(
-						'AGENT_UNAVAILABLE',
-						'The thread workspace detached',
-					);
-				const thread = getThread(request);
-				const owner = getProject(project.id);
-				if (
-					thread.nanocoderSessionId !== cached.thread.nanocoderSessionId ||
-					!thread.nanocoderSessionId ||
-					thread.sessionCwd !== cached.thread.sessionCwd ||
-					thread.sessionCwd !== owner.sessionCwd ||
-					owner.sessionCwd !== owner.canonicalRoot ||
-					owner.canonicalRoot !== project.canonicalRoot ||
-					owner.sessionCwd !== project.sessionCwd ||
-					cached.connection.agent.root !== project.canonicalRoot ||
-					connection.agent.root !== project.canonicalRoot ||
-					(await canonicalPath(owner.canonicalRoot)) !== owner.canonicalRoot
-				)
-					throw new IpcFailure(
-						'DENIED',
-						'The project folder changed; open it again before resuming',
-					);
-				signal.throwIfAborted();
-				const fresh = getThread(request);
-				if (
-					getProject(project.id).canonicalRoot !== owner.canonicalRoot ||
-					getProject(project.id).sessionCwd !== owner.sessionCwd ||
-					fresh.nanocoderSessionId !== thread.nanocoderSessionId ||
-					fresh.sessionCwd !== thread.sessionCwd
-				)
-					throw new IpcFailure('DENIED', 'The thread session changed');
-				return {...fresh, nanocoderSessionId: thread.nanocoderSessionId};
-			};
-			const binding = {connection, signal};
-			recoveringConnections.set(project.id, binding);
-			const restoreOwned = async (lease: ProjectOperationLease) => {
-				let replay: ReturnType<typeof beginReplay> | undefined;
-				binding.signal = AbortSignal.any([signal, lease.signal]);
-				restoring.set(project.id, signal);
-				try {
-					options.validateBeforePrepare?.(
-						lease,
-						structuredClone(getThread(request)),
-						'restore',
-					);
-					const thread = await check();
-					const requestedMode = thread.mode;
-					replay = beginReplay(thread, lease);
-					const restored = await projectOperations.runOwnedStep(lease, () =>
-						connection.resumeSession(
-							thread.nanocoderSessionId,
-							startingMode(thread, project),
-						),
-					);
-					assertResumedIdentity(thread.nanocoderSessionId, restored.session);
-					const fresh = await check();
-					const acknowledged = updateThread(fresh, () => ({
-						mode: restored.session.mode,
-					}));
-					await handoffSession(
-						lease,
-						acknowledged,
-						connection,
-						restored.session,
-						'resume',
-						requestedMode,
-					);
-					const current = await check();
-					commitHistory(current, restored.history, lease, replay.epoch);
-					finishReplay(current, replay, 'complete');
-					const ready = updateThread(current, () => ({
-						runState: 'ready',
-						viewOnlyReason: null,
-					}));
-					remember(ready, connection);
-				} catch (error) {
-					if (replay) finishReplay(cached.thread, replay, 'failed');
-					if (
-						replay &&
-						!binding.signal.aborted &&
-						!(
-							error instanceof IpcFailure &&
-							['DENIED', 'BUSY', 'VALIDATION'].includes(error.code)
-						)
-					) {
-						projectOperations.assertCurrent(lease);
-						markResumeFailure(request, error);
-						// One thread's failed resume must not take the project process down or be retried.
-						if (currentSessions.get(project.id) === cached)
-							currentSessions.delete(project.id);
-						return;
-					}
-					throw error;
-				} finally {
-					if (restoring.get(project.id) === signal)
-						restoring.delete(project.id);
-				}
-			};
-			try {
-				if (active)
-					await projectOperations.runOwnedStep(active.lease, () =>
-						restoreOwned(active.lease),
-					);
-				else
-					await runProjectOperation(project.id, 'resume', restoreOwned, {
-						threadId: cached.thread.id,
-						signal,
-					});
-			} catch (error) {
-				if (signal.aborted) throw signal.reason;
-				throw error;
-			} finally {
-				if (recoveringConnections.get(project.id) === binding)
-					recoveringConnections.delete(project.id);
-			}
-		},
+		restore: resume.restore,
 		detach: async projects => {
 			discoveries.clear();
 			const tasks = [...operations.values()].flatMap(values => [...values]);
 			const ids = new Set([
 				...pending.keys(),
-				...restoring.keys(),
+				...resume.restoringProjects(),
 				...operations.keys(),
 			]);
 			const candidates = new Set([
@@ -1330,34 +772,24 @@ export function createThreadService(
 			attached.clear();
 			pending.clear();
 			preparationAborts.clear();
-			mutations.clear();
-			restoring.clear();
-			permissionIds.clear();
-			for (const [threadId, state] of snapshots)
-				snapshots.set(threadId, {
-					...state,
-					events: state.events.filter(
-						event =>
-							event.type !== 'permission' && event.type !== 'permission-closed',
-					),
-				});
+			metadata.detached();
+			resume.detaching();
+			recorder.detaching();
 			const stopped = [...ids].map(id => {
 				const stop = Promise.resolve().then(() => options.supervisor.stop(id));
 				projectOperations.invalidate(id, stop);
 				return stop;
 			});
 			await Promise.allSettled([...stopped, ...tasks]);
-			for (const {observer} of historyObservers.values()) observer.dispose();
-			historyObservers.clear();
-			liveTurns.clear();
-			replays.clear();
+			recorder.detached();
+			resume.detached();
 		},
 		settlePins: async () => {
 			await Promise.all([...pinning]);
 		},
 		dispose: () => {
 			disposed = true;
-			undo.dispose();
+			metadata.dispose();
 			discoveries.clear();
 			projectOperations.dispose();
 			attachment.abort(
@@ -1365,11 +797,8 @@ export function createThreadService(
 			);
 			unsubscribe();
 			unsubscribeTitles();
-			permissionIds.clear();
-			for (const {observer} of historyObservers.values()) observer.dispose();
-			historyObservers.clear();
-			liveTurns.clear();
-			replays.clear();
+			recorder.dispose();
+			resume.dispose();
 		},
 		getRetentionWarnings: async () =>
 			retentionWarningsFromStore(options.store, options.now?.() ?? new Date()),
@@ -1415,7 +844,7 @@ export function createThreadService(
 				viewOnlyReason: null,
 			};
 			saveThread(thread);
-			select({projectId, threadId: thread.id});
+			metadata.select({projectId, threadId: thread.id});
 			return presentThread(thread);
 		},
 		openThread: request =>
@@ -1423,7 +852,7 @@ export function createThreadService(
 				const abort = new AbortController();
 				const signal = AbortSignal.any([scope, abort.signal]);
 				const thread = getThread(request);
-				select(request);
+				metadata.select(request);
 				if (!thread.nanocoderSessionId)
 					return structuredClone(snapshot(request));
 				try {
@@ -1432,8 +861,10 @@ export function createThreadService(
 					const state = options.supervisor.getState(project.id);
 					if (
 						state.status === 'ready' &&
-						prepared.get(thread.id) ===
-							options.supervisor.getConnection(project.id) &&
+						resume.isPrepared(
+							thread,
+							options.supervisor.getConnection(project.id),
+						) &&
 						sessionReady(thread, options.supervisor.getConnection(project.id))
 					)
 						return structuredClone(snapshot(request));
@@ -1462,7 +893,7 @@ export function createThreadService(
 							ownedSignal.throwIfAborted();
 							await validateProject(getThread(request));
 							ownedSignal.throwIfAborted();
-							await resume(
+							await resume.resume(
 								getThread(request),
 								options.supervisor.getConnection(project.id),
 								project,
@@ -1480,7 +911,7 @@ export function createThreadService(
 						['DENIED', 'BUSY', 'VALIDATION'].includes(error.code)
 					)
 						return failure(error);
-					markResumeFailure(request, error);
+					resume.markResumeFailure(request, error);
 				} finally {
 					finishPreparation(thread, abort, scope);
 				}
@@ -1494,22 +925,13 @@ export function createThreadService(
 			});
 			const initial = getThread(request);
 			if (initial.nanocoderSessionId === null)
-				return runMetadataOperation(
-					request.projectId,
-					'rename-unsaved-thread',
-					async lease => {
-						assertMutable(getThread(request));
-						projectOperations.assertMetadataCurrent(lease);
-						return renameMetadata(patch);
-					},
-					{threadId: request.threadId},
-				);
+				return metadata.renameUnsaved(request, patch);
 			return runProjectOperation(
 				request.projectId,
 				'rename-thread',
 				async lease => {
 					const thread = getThread(request);
-					assertMutable(thread);
+					metadata.assertMutable(thread);
 					const sessionId = thread.nanocoderSessionId;
 					if (!sessionId)
 						throw new IpcFailure('DENIED', 'The thread session changed');
@@ -1526,137 +948,48 @@ export function createThreadService(
 							throw new IpcFailure('DENIED', 'The thread session changed');
 						return current;
 					};
-					mutations.add(thread.id);
-					try {
-						const owner = await projectOperations.runOwnedStep(lease, () =>
-							validateProject(unchanged()),
-						);
-						await projectOperations.runOwnedStep(lease, () =>
-							options.supervisor.ensureProcess(owner),
-						);
-						await projectOperations.runOwnedStep(lease, () =>
-							validateProject(unchanged()),
-						);
-						const gate = options.supervisor.getCapabilityGates(owner.id)
-							.features.rename;
-						if (!gate.enabled) throw new IpcFailure('UNSUPPORTED', gate.reason);
-						const connection = options.supervisor.getConnection(owner.id);
-						projectOperations.bindConnection(lease, connection);
-						const title = await projectOperations.runOwnedStep(lease, () =>
-							connection.renameSession(sessionId, patch.title),
-						);
-						await projectOperations.runOwnedStep(lease, () =>
-							validateProject(unchanged()),
-						);
-						return renameMetadata({...patch, title});
-					} catch (error) {
-						return failure(error);
-					} finally {
-						mutations.delete(thread.id);
-					}
+					return metadata.mutating(thread.id, async () => {
+						try {
+							const owner = await projectOperations.runOwnedStep(lease, () =>
+								validateProject(unchanged()),
+							);
+							await projectOperations.runOwnedStep(lease, () =>
+								options.supervisor.ensureProcess(owner),
+							);
+							await projectOperations.runOwnedStep(lease, () =>
+								validateProject(unchanged()),
+							);
+							const gate = options.supervisor.getCapabilityGates(owner.id)
+								.features.rename;
+							if (!gate.enabled)
+								throw new IpcFailure('UNSUPPORTED', gate.reason);
+							const connection = options.supervisor.getConnection(owner.id);
+							projectOperations.bindConnection(lease, connection);
+							const title = await projectOperations.runOwnedStep(lease, () =>
+								connection.renameSession(sessionId, patch.title),
+							);
+							await projectOperations.runOwnedStep(lease, () =>
+								validateProject(unchanged()),
+							);
+							return metadata.renameMetadata({...patch, title});
+						} catch (error) {
+							return failure(error);
+						}
+					});
 				},
 				{threadId: request.threadId},
 			);
 		},
-		archiveThread: request =>
-			runMetadataOperation(
-				request.projectId,
-				'archive-thread',
-				async lease => {
-					const previous = getThread(request);
-					assertMutable(previous);
-					projectOperations.assertMetadataCurrent(lease);
-					const thread = {
-						...previous,
-						archiveState: request.archived ? 'archived' : 'active',
-					} satisfies ThreadInfo;
-					saveThread(thread);
-					if (thread.archiveState !== previous.archiveState) {
-						const offer = undo.record(request, {
-							kind: request.archived ? 'archive' : 'unarchive',
-							previous: previous.archiveState,
-						});
-						options.onUndoOffered?.(offer);
-					}
-					return presentThread(thread);
-				},
-				{threadId: request.threadId},
-			),
-		removeThread: request =>
-			runMetadataOperation(
-				request.projectId,
-				'remove-thread',
-				async lease => {
-					assertMutable(getThread(request));
-					const expiresAt = undoClock.now() + THREAD_UNDO_MS;
-					removeMetadata(request, lease, expiresAt);
-					const offer = undo.record(request, {kind: 'remove'}, expiresAt);
-					options.onUndoOffered?.(offer);
-					return null;
-				},
-				{threadId: request.threadId},
-			),
-		undoThreadChange: request =>
-			runMetadataOperation(
-				request.projectId,
-				'undo-thread-change',
-				async lease => {
-					const {offer, change} = undo.get(request);
-					const {projectId, threadId} = request;
-					projectOperations.assertMetadataCurrent(lease);
-					let thread: ThreadInfo;
-					let selected = false;
-					if (change.kind === 'remove') {
-						thread = options.store.threads.restoreRemoved(
-							projectId,
-							threadId,
-							offer.expiresAt,
-							undoClock.now(),
-						);
-					} else {
-						const current = getThread(request);
-						assertMutable(current);
-						if (change.kind === 'rename') {
-							if (
-								current.title !== change.title ||
-								options.store.threads.getTitleManuallySet(
-									projectId,
-									threadId,
-								) !== true
-							)
-								throw new IpcFailure('DENIED', 'The thread title changed');
-							thread = options.store.threads.restoreTitle({
-								projectId,
-								threadId,
-								title: change.previousTitle,
-								manuallySet: change.manuallySet,
-							});
-						} else {
-							if (
-								current.archiveState === change.previous ||
-								options.store.getUiState().activeProjectId !== projectId
-							)
-								throw new IpcFailure(
-									'DENIED',
-									'The thread or selected project changed',
-								);
-							thread = {...current, archiveState: change.previous};
-							options.store.threads.save(thread);
-							select(request);
-							selected = true;
-						}
-					}
-					undo.forget(threadId);
-					return {thread: presentThread(publishThread(thread)), selected};
-				},
-			),
+		archiveThread: metadata.archive,
+		removeThread: metadata.remove,
+		undoThreadChange: metadata.undo,
 		deleteThreadHistory: request =>
 			runConfirmationOperation(
 				request.projectId,
 				'delete-history',
 				async pendingLease => {
 					const thread = getThread(request);
-					assertMutable(thread);
+					metadata.assertMutable(thread);
 					const project = getProject(thread.projectId);
 					const sessionId = thread.nanocoderSessionId;
 					if (!sessionId)
@@ -1680,53 +1013,52 @@ export function createThreadService(
 							);
 						return current;
 					};
-					mutations.add(thread.id);
-					try {
-						const confirmed = await projectOperations.runConfirmationStep(
-							pendingLease,
-							() =>
-								Promise.resolve(
-									options.confirmDeleteHistory?.(
-										structuredClone({project, thread}),
-									),
-								),
-						);
-						if (confirmed !== true) return {status: 'cancelled' as const};
-						unchanged();
-						const lease = projectOperations.confirmExecution(pendingLease);
-						const active = {lease, threadId: thread.id};
-						activeLeases.set(thread.projectId, active);
+					return metadata.mutating(thread.id, async () => {
 						try {
-							const owner = await projectOperations.runOwnedStep(lease, () =>
-								validateProject(unchanged()),
+							const confirmed = await projectOperations.runConfirmationStep(
+								pendingLease,
+								() =>
+									Promise.resolve(
+										options.confirmDeleteHistory?.(
+											structuredClone({project, thread}),
+										),
+									),
 							);
-							await projectOperations.runOwnedStep(lease, () =>
-								options.supervisor.ensureProcess(owner),
-							);
-							await projectOperations.runOwnedStep(lease, () =>
-								validateProject(unchanged()),
-							);
-							const gate = options.supervisor.getCapabilityGates(owner.id)
-								.features.delete;
-							if (!gate.enabled)
-								throw new IpcFailure('UNSUPPORTED', gate.reason);
-							const connection = options.supervisor.getConnection(owner.id);
-							projectOperations.bindConnection(lease, connection);
-							await projectOperations.runOwnedStep(lease, () =>
-								connection.deleteSession(sessionId),
-							);
+							if (confirmed !== true) return {status: 'cancelled' as const};
 							unchanged();
-							removeMetadata(request, lease);
-							return {status: 'deleted' as const};
-						} finally {
-							if (activeLeases.get(thread.projectId) === active)
-								activeLeases.delete(thread.projectId);
+							const lease = projectOperations.confirmExecution(pendingLease);
+							const active = {lease, threadId: thread.id};
+							activeLeases.set(thread.projectId, active);
+							try {
+								const owner = await projectOperations.runOwnedStep(lease, () =>
+									validateProject(unchanged()),
+								);
+								await projectOperations.runOwnedStep(lease, () =>
+									options.supervisor.ensureProcess(owner),
+								);
+								await projectOperations.runOwnedStep(lease, () =>
+									validateProject(unchanged()),
+								);
+								const gate = options.supervisor.getCapabilityGates(owner.id)
+									.features.delete;
+								if (!gate.enabled)
+									throw new IpcFailure('UNSUPPORTED', gate.reason);
+								const connection = options.supervisor.getConnection(owner.id);
+								projectOperations.bindConnection(lease, connection);
+								await projectOperations.runOwnedStep(lease, () =>
+									connection.deleteSession(sessionId),
+								);
+								unchanged();
+								metadata.removeMetadata(request, lease);
+								return {status: 'deleted' as const};
+							} finally {
+								if (activeLeases.get(thread.projectId) === active)
+									activeLeases.delete(thread.projectId);
+							}
+						} catch (error) {
+							return failure(error);
 						}
-					} catch (error) {
-						return failure(error);
-					} finally {
-						mutations.delete(thread.id);
-					}
+					});
 				},
 				{threadId: request.threadId},
 			),
@@ -1741,10 +1073,9 @@ export function createThreadService(
 					const abort = new AbortController();
 					const signal = AbortSignal.any([scope, abort.signal, lease.signal]);
 					let thread = getThread(request);
-					const replay = replays.get(thread.projectId);
-					if (replay?.threadId === thread.id && replay.phase !== 'complete')
+					if (resume.replaying(thread))
 						throw new IpcFailure('UNAVAILABLE', REPLAY_FAILURE_REASON);
-					assertMutable(thread);
+					metadata.assertMutable(thread);
 					options.validateBeforePrepare?.(
 						lease,
 						structuredClone(thread),
@@ -1849,12 +1180,12 @@ export function createThreadService(
 								'new',
 								requestedMode,
 							);
-							remember(getThread(request), connection);
+							resume.remember(getThread(request), connection);
 						} else if (
-							prepared.get(thread.id) !== connection ||
+							!resume.isPrepared(thread, connection) ||
 							!sessionReady(thread, connection)
 						) {
-							await resume(
+							await resume.resume(
 								thread,
 								connection,
 								project,
@@ -1867,10 +1198,10 @@ export function createThreadService(
 						checkpoint();
 						projectOperations.bindConnection(lease, connection);
 						if (
-							prompted.get(thread.id) !== connection &&
+							!resume.wasPrompted(thread.id, connection) &&
 							options.beforeFirstPrompt
 						) {
-							const preparedSession = preparedSessions.get(thread.id);
+							const preparedSession = resume.preparedSession(thread.id);
 							if (!preparedSession)
 								throw new IpcFailure(
 									'AGENT_UNAVAILABLE',
@@ -1906,31 +1237,12 @@ export function createThreadService(
 								'The session must be prepared again',
 							);
 						projectOperations.assertCurrent(lease);
-						const historyScope = {
-							projectId: thread.projectId,
-							threadId: thread.id,
+						recorder.startTurn(
+							thread,
 							sessionId,
-						};
-						const previous = options.store.threadHistory.read(historyScope);
-						const observer = historyObservers.get(thread.id);
-						liveTurns.set(thread.id, {
 							lease,
-							scope: historyScope,
-							turnId: randomUUID(),
-							history: previous,
-							complete:
-								previous?.complete ??
-								preparedSessions.get(thread.id)?.source === 'new',
-							accepted: false,
-							observer:
-								observer?.sessionId === sessionId
-									? observer.observer
-									: createThreadHistoryObserver({
-											scope: historyScope,
-											history: options.store.threadHistory,
-											runs: options.store.agentRuns,
-										}),
-						});
+							resume.preparedSession(thread.id)?.source === 'new',
+						);
 						thread = updateThread(thread, current => ({
 							title:
 								current.title === 'new thread' &&
@@ -1943,12 +1255,12 @@ export function createThreadService(
 							runState: 'running',
 							lastActivityAt: now(),
 						}));
-						remember(thread, connection);
+						resume.remember(thread, connection);
 						signal.throwIfAborted();
 						preparation.turnStarted = true;
 						started = true;
-						prompted.set(thread.id, connection);
-						append(thread, [
+						resume.markPrompted(thread.id, connection);
+						recorder.append(thread, [
 							{
 								type: 'user',
 								text: request.text,
@@ -1963,7 +1275,7 @@ export function createThreadService(
 							request.text,
 							attached?.blocks,
 						);
-						const liveFailure = liveTurns.get(thread.id)?.failure;
+						const liveFailure = recorder.turn(thread.id)?.failure;
 						if (liveFailure) throw liveFailure;
 						const current = getThread(request);
 						if (!owns(current))
@@ -1976,7 +1288,9 @@ export function createThreadService(
 							!signal.aborted &&
 							result.stopReason !== 'cancelled'
 						)
-							append(current, [{type: 'metadata', metadata: result.metadata}]);
+							recorder.append(current, [
+								{type: 'metadata', metadata: result.metadata},
+							]);
 						if (!signal.aborted) {
 							const terminal: IpcResult<TurnResult> = {
 								ok: true,
@@ -1984,21 +1298,21 @@ export function createThreadService(
 							};
 							if (result.stopReason === 'cancelled')
 								await projectOperations.runCancellationStep(lease, async () => {
-									append(current, [], terminal, true, lease);
+									recorder.append(current, [], terminal, true, lease);
 								});
-							else append(current, [], terminal);
+							else recorder.append(current, [], terminal);
 						}
 						updateThread(current, () => ({
 							runState:
-								liveTurns.get(thread.id)?.outcome === 'failed'
+								recorder.turn(thread.id)?.outcome === 'failed'
 									? 'failed'
 									: result.stopReason === 'cancelled' ||
-											liveTurns.get(thread.id)?.outcome === 'cancelled'
+											recorder.turn(thread.id)?.outcome === 'cancelled'
 										? 'interrupted'
 										: 'ready',
 							lastActivityAt: now(),
 						}));
-						if (liveTurns.get(thread.id)?.outcome !== 'failed')
+						if (recorder.turn(thread.id)?.outcome !== 'failed')
 							void keepSession(
 								current,
 								() => options.supervisor.getConnection(project.id),
@@ -2025,13 +1339,7 @@ export function createThreadService(
 										nanocoderSessionId: null,
 									}));
 									projectOperations.unbindSession(lease);
-									prepared.delete(thread.id);
-									preparedSessions.delete(thread.id);
-									if (
-										currentSessions.get(thread.projectId)?.thread.id ===
-										thread.id
-									)
-										currentSessions.delete(thread.projectId);
+									resume.discardSession(thread);
 								}
 							}
 							updateThread(thread, () => ({
@@ -2058,13 +1366,13 @@ export function createThreadService(
 										},
 									};
 									try {
-										append(current, [], terminal);
+										recorder.append(current, [], terminal);
 									} catch {
-										append(current, [], terminal, false);
+										recorder.append(current, [], terminal, false);
 									}
 								}
 								// Detach stops the child, which can reject a still-pending prompt.
-								const live = liveTurns.get(thread.id);
+								const live = recorder.turn(thread.id);
 								const interrupted =
 									scope.aborted && !live?.failure && live?.outcome !== 'failed';
 								updateThread(current, () => ({
@@ -2075,12 +1383,7 @@ export function createThreadService(
 						}
 						return failure(error);
 					} finally {
-						const live = liveTurns.get(thread.id);
-						if (live?.lease === lease) {
-							if (historyObservers.get(thread.id)?.observer !== live.observer)
-								live.observer.dispose();
-							liveTurns.delete(thread.id);
-						}
+						recorder.endTurn(thread.id, lease);
 						finishPreparation(thread, abort, scope);
 						preparation.settle();
 					}
@@ -2133,8 +1436,7 @@ export function createThreadService(
 		setThreadMode: unavailable,
 		answerThreadPermission: async request => {
 			const thread = getThread(request);
-			const replay = replays.get(thread.projectId);
-			if (replay?.threadId === thread.id && replay.phase !== 'complete')
+			if (resume.replaying(thread))
 				throw new IpcFailure('DENIED', REPLAY_FAILURE_REASON);
 			const active = activeLeases.get(thread.projectId);
 			const sessionId = thread.nanocoderSessionId;
