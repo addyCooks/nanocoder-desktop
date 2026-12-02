@@ -114,10 +114,6 @@ function dialogs(kind: WorkspaceDialog) {
 			onUpdateSettings() {},
 			browser: {
 				projectId: null,
-				snapshot: null,
-				profiles: null,
-				pending: false,
-				error: null,
 				setProfile() {},
 				createProfile() {},
 				deleteProfile() {},

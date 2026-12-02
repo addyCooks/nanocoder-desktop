@@ -288,6 +288,27 @@ test('BRW-01 disposing stops listening and ignores later answers', async t => {
 	t.false(await f.controller.open('localhost:3000'));
 });
 
+test('BRW-04 a subscriber hears each change until it unsubscribes or the controller is disposed', async t => {
+	const f = fixture();
+	let heard = 0;
+	const stop = f.controller.subscribe(() => heard++);
+	await f.controller.select('one');
+	const afterSelect = heard;
+	t.true(afterSelect > 0);
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 7, {status: 'ready'})});
+	t.is(heard, afterSelect + 1);
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 5, {status: 'failed'})});
+	t.is(heard, afterSelect + 1);
+	stop();
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 8, {status: 'ready'})});
+	t.is(heard, afterSelect + 1);
+	let late = 0;
+	f.controller.subscribe(() => late++);
+	f.controller.dispose();
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 9, {status: 'ready'})});
+	t.is(late, 0);
+});
+
 test('BRW-01 the last viewport is sent again for the next project, so its page is placed without a resize', async t => {
 	const f = fixture();
 	await f.controller.select('one');

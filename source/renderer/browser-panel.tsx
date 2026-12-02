@@ -9,6 +9,7 @@ import {profileLabel, profileOptions} from '@/renderer/browser-profile-options';
 import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
 import {Button} from '@/renderer/ui';
+import {type BrowserActions, useBrowserView} from '@/renderer/use-browser';
 import type {
 	BrowserBounds,
 	BrowserDownload,
@@ -157,7 +158,7 @@ function useViewportBounds(
 	}, [node, active, onBounds]);
 }
 
-export function BrowserPanel({
+function BrowserPanel({
 	projectName,
 	snapshot,
 	publicSites,
@@ -548,5 +549,49 @@ export function BrowserPanel({
 				)}
 			</div>
 		</div>
+	);
+}
+
+// Follows the browser itself, so the app does not re-render for its changes.
+export function ConnectedBrowserPanel({
+	projectId,
+	browser,
+	pageAttached,
+	onSendToChat,
+	...panel
+}: Pick<
+	BrowserPanelProps,
+	| 'projectName'
+	| 'suspended'
+	| 'onProfile'
+	| 'onDeleteProfile'
+	| 'onClearData'
+	| 'attachReason'
+> & {
+	projectId: string | null;
+	browser: BrowserActions;
+	pageAttached(snapshot: BrowserSnapshot | null): boolean;
+	onSendToChat(url: string, title: string): void;
+}): React.ReactElement {
+	const view = useBrowserView(browser.controller, projectId);
+	return (
+		<BrowserPanel
+			{...panel}
+			{...view}
+			sites={view.snapshot?.agent.sites ?? []}
+			onOpen={browser.open}
+			onNavigate={browser.navigate}
+			onBounds={browser.setBounds}
+			onPublicSites={browser.setPublicSites}
+			onNanocoderBrowser={browser.setNanocoderBrowser}
+			onAgentPaused={browser.setAgentPaused}
+			onInterruptAgent={browser.interruptAgent}
+			onForgetSite={browser.forgetSite}
+			onAllowAndOpen={browser.allowAndOpen}
+			onCreateProfile={browser.createProfile}
+			onOpenExternal={browser.openExternal}
+			pageAttached={pageAttached(view.snapshot)}
+			onSendToChat={url => onSendToChat(url, view.snapshot?.title ?? '')}
+		/>
 	);
 }

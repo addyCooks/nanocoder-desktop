@@ -67,6 +67,7 @@ export class BrowserController {
 	private sentBounds: BrowserBounds | null | undefined;
 	private wantedBounds: BrowserBounds | null | undefined;
 	private readonly unsubscribe: () => void;
+	private readonly listeners = new Set<() => void>();
 
 	constructor(
 		private readonly bridge: BrowserBridge,
@@ -97,9 +98,12 @@ export class BrowserController {
 		});
 	}
 
-	getState(): BrowserState {
-		return this.state;
-	}
+	getState = (): BrowserState => this.state;
+
+	subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
 
 	async select(projectId: string | null): Promise<void> {
 		const epoch = ++this.epoch;
@@ -296,6 +300,7 @@ export class BrowserController {
 	dispose(): void {
 		this.disposed = true;
 		++this.epoch;
+		this.listeners.clear();
 		this.unsubscribe();
 	}
 
@@ -373,5 +378,6 @@ export class BrowserController {
 	private update(patch: Partial<BrowserState>): void {
 		this.state = {...this.state, ...patch};
 		this.changed(this.state);
+		for (const listener of this.listeners) listener();
 	}
 }
