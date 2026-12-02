@@ -1,4 +1,4 @@
-import {existsSync} from 'node:fs';
+import {existsSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'ava';
 import {
@@ -6,7 +6,12 @@ import {
 	fakeRuntime,
 	removeFakeProjects,
 } from '@/main/nanocoder/fixtures/fake-project';
-import {trustDirectory, trustRefusal} from '@/main/nanocoder/trust';
+import {
+	grantTrust,
+	trustDirectory,
+	trustRefusal,
+	trustStatus,
+} from '@/main/nanocoder/trust';
 
 const tail =
 	' Pass --trust-directory to bypass the disclaimer for this run only, or set NANOCODER_TRUST_DIRECTORY=1 to trust this directory permanently.';
@@ -79,4 +84,41 @@ test('an already-cancelled start never launches or records trust', async t => {
 		{message: 'fake quit'},
 	);
 	t.false(existsSync(path.join(root, '.fake-trusted')));
+});
+
+test("reads Nanocoder's trust report without starting it in the folder", async t => {
+	const root = fakeProject('untrusted');
+	t.deepEqual(await trustStatus({runtime: fakeRuntime, root}), {
+		status: 'not-trusted',
+		summary: 'It will run 1 MCP server (fake-server).',
+		fingerprint: 'fingerprint-1',
+	});
+	t.false(existsSync(path.join(root, '.fake-trusted')));
+});
+
+test('an unreadable trust report is reported as no answer, so the trust launch can take over', async t => {
+	const root = fakeProject('untrusted');
+	writeFileSync(path.join(root, '.fake-trust-status-broken'), '');
+	t.is(await trustStatus({runtime: fakeRuntime, root}), undefined);
+});
+
+test('saves trust only for the fingerprint that was shown', async t => {
+	const root = fakeProject('untrusted');
+	writeFileSync(path.join(root, '.fake-fingerprint'), 'fingerprint-2');
+	t.false(await grantTrust({runtime: fakeRuntime, root}, 'fingerprint-1'));
+	t.false(existsSync(path.join(root, '.fake-trusted')));
+	t.true(await grantTrust({runtime: fakeRuntime, root}, 'fingerprint-2'));
+	t.true(existsSync(path.join(root, '.fake-trusted')));
+});
+
+test('an already-cancelled start never reads or saves trust', async t => {
+	const root = fakeProject('untrusted');
+	const abort = new AbortController();
+	abort.abort(new Error('fake quit'));
+	const options = {runtime: fakeRuntime, root, signal: abort.signal};
+	await t.throwsAsync(trustStatus(options), {message: 'fake quit'});
+	await t.throwsAsync(grantTrust(options, 'fingerprint-1'), {
+		message: 'fake quit',
+	});
+	t.false(existsSync(path.join(root, '.fake-trust-calls')));
 });

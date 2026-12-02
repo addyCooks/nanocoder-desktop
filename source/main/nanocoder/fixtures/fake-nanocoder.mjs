@@ -1084,40 +1084,73 @@ function serve() {
 		});
 }
 
-log({
-	started: true,
-	pid: process.pid,
-	cwd: process.cwd(),
-	trustEnv: process.env.NANOCODER_TRUST_DIRECTORY ?? null,
-});
-
-if (mode === 'ignore-shutdown') {
-	process.on('SIGTERM', () => {});
-	setInterval(() => {}, 1000);
+// Like `nanocoder trust` in 1.32.0: reports or saves trust without starting anything in the folder.
+function trustCommand() {
+	const args = process.argv.slice(3);
+	appendFileSync('.fake-trust-calls', `${args.join(' ')}\n`);
+	const fingerprint = existsSync('.fake-fingerprint')
+		? readFileSync('.fake-fingerprint', 'utf8').trim()
+		: 'fingerprint-1';
+	if (args[0] === '--status' && args[1] === '--json') {
+		if (existsSync('.fake-trust-status-broken'))
+			return process.stdout.write('not json');
+		const status = existsSync('.fake-trusted')
+			? 'trusted'
+			: mode === 'changed'
+				? 'changed'
+				: 'not-trusted';
+		return process.stdout.write(
+			JSON.stringify({
+				path: process.cwd(),
+				status,
+				summary: 'It will run 1 MCP server (fake-server).',
+				fingerprint,
+			}),
+		);
+	}
+	if (args[0] === '--grant' && args.length === 2 && args[1] === fingerprint)
+		return writeFileSync('.fake-trusted', '');
+	process.exitCode = 1;
 }
 
-if (mode === 'refuse') {
-	process.stderr.write('(node:1) Warning: an unrelated warning\n');
-	refuse(TRUST_REASONS.untrusted);
-} else if (mode in TRUST_REASONS && !existsSync('.fake-trusted')) {
-	if (process.env.NANOCODER_TRUST_DIRECTORY === '1') {
-		writeFileSync('.fake-trusted', '');
-		serve();
-	} else {
-		refuse(TRUST_REASONS[mode]);
-	}
-} else if (mode === 'leak') {
-	process.stderr.write(
-		'[nanocoder] ACP initialization failed: Authorization: Bearer sk-ant-api03-abcdefghijklmnopqrstuvwxyz\n',
-	);
-	process.exitCode = 1;
-} else if (mode === 'crash') {
-	process.stderr.write(
-		'TypeError: something broke\n    at main (cli.js:1:1)\n',
-	);
-	process.exitCode = 3;
-} else if (mode === 'hang') {
-	setInterval(() => {}, 1000);
+if (process.argv[2] === 'trust') {
+	trustCommand();
 } else {
-	serve();
+	log({
+		started: true,
+		pid: process.pid,
+		cwd: process.cwd(),
+		trustEnv: process.env.NANOCODER_TRUST_DIRECTORY ?? null,
+	});
+
+	if (mode === 'ignore-shutdown') {
+		process.on('SIGTERM', () => {});
+		setInterval(() => {}, 1000);
+	}
+
+	if (mode === 'refuse') {
+		process.stderr.write('(node:1) Warning: an unrelated warning\n');
+		refuse(TRUST_REASONS.untrusted);
+	} else if (mode in TRUST_REASONS && !existsSync('.fake-trusted')) {
+		if (process.env.NANOCODER_TRUST_DIRECTORY === '1') {
+			writeFileSync('.fake-trusted', '');
+			serve();
+		} else {
+			refuse(TRUST_REASONS[mode]);
+		}
+	} else if (mode === 'leak') {
+		process.stderr.write(
+			'[nanocoder] ACP initialization failed: Authorization: Bearer sk-ant-api03-abcdefghijklmnopqrstuvwxyz\n',
+		);
+		process.exitCode = 1;
+	} else if (mode === 'crash') {
+		process.stderr.write(
+			'TypeError: something broke\n    at main (cli.js:1:1)\n',
+		);
+		process.exitCode = 3;
+	} else if (mode === 'hang') {
+		setInterval(() => {}, 1000);
+	} else {
+		serve();
+	}
 }

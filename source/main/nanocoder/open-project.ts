@@ -5,10 +5,16 @@ import {
 	type NanocoderConnection,
 	NanocoderFailure,
 } from '@/main/nanocoder/acp-client';
-import {type TrustRefusal, trustDirectory} from '@/main/nanocoder/trust';
+import {
+	grantTrust,
+	type TrustRefusal,
+	trustDirectory,
+	trustStatus,
+} from '@/main/nanocoder/trust';
 import {createTrustPreflight} from '@/main/nanocoder/trust-preflight';
 import {
 	requiresTrustPreflight,
+	supportsTrustCommand,
 	versionPolicy,
 } from '@/main/nanocoder/version-policy';
 import type {
@@ -85,14 +91,29 @@ export async function connectProject(
 	} catch (error) {
 		if (!(error instanceof NanocoderFailure) || !error.trust) throw error;
 		options.signal?.throwIfAborted();
-		const confirmation = options.confirmTrust(error.trust);
+		// Nanocoder 1.32.0 and later report what the folder runs and save exactly what was shown,
+		// without starting in the folder. Older builds go through the trust launch (DEC-30).
+		const reviewed = supportsTrustCommand(version ?? null)
+			? await trustStatus({...options, runtime: await beforeLaunch()})
+			: undefined;
+		if (reviewed?.status === 'trusted') return connect();
+		const confirmation = options.confirmTrust(
+			reviewed ? {...error.trust, reviewed} : error.trust,
+		);
 		const confirmed = options.signal
 			? await untilAborted(confirmation, options.signal)
 			: await confirmation;
 		if (!confirmed) return {status: 'untrusted', message: error.message};
 		options.signal?.throwIfAborted();
 		const runtime = await beforeLaunch();
-		await trustDirectory({...options, runtime});
+		if (reviewed) {
+			if (!(await grantTrust({...options, runtime}, reviewed.fingerprint)))
+				return {
+					status: 'untrusted',
+					message:
+						'Nanocoder did not save trust for this folder; it may have changed while asking. Review it and try again',
+				};
+		} else await trustDirectory({...options, runtime});
 		// A second refusal is reported, not asked about again.
 		return connect();
 	}

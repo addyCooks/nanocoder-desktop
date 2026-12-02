@@ -85,3 +85,10 @@ export const DISABLED_TOOLS_MIN_VERSION = '1.32.0';
 export function supportsDisabledTools(version: string | null): boolean {
 	return atLeast(version, DISABLED_TOOLS_MIN_VERSION);
 }
+
+// The first release with `nanocoder trust --status --json` and `trust --grant` (nanocoder#1908).
+const TRUST_COMMAND_MIN_VERSION = '1.32.0';
+
+export function supportsTrustCommand(version: string | null): boolean {
+	return atLeast(version, TRUST_COMMAND_MIN_VERSION);
+}

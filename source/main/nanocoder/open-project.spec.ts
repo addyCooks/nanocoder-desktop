@@ -1,4 +1,4 @@
-import {copyFileSync, existsSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 import test from 'ava';
 import {NanocoderFailure} from '@/main/nanocoder/acp-client';
@@ -15,16 +15,19 @@ function open(
 	root: string,
 	answer: boolean,
 	env: NodeJS.ProcessEnv = process.env,
+	runtime: typeof fakeRuntime & {version?: string} = fakeRuntime,
+	onAsk: (refusal: TrustRefusal) => void = () => {},
 ) {
 	const asked: TrustRefusal[] = [];
 	const outcome = openProject({
-		runtime: fakeRuntime,
+		runtime,
 		root,
 		clientInfo: {name: 'nanocoder-desktop', version: '0.0.0-test'},
 		env,
 		mode: 'normal',
 		confirmTrust: async refusal => {
 			asked.push(refusal);
+			onAsk(refusal);
 			return answer;
 		},
 	});
@@ -199,6 +202,7 @@ test('asks once, trusts the folder through Nanocoder, then opens it', async t =>
 	t.is(asked.length, 1);
 	t.is(asked[0].reason, 'not-trusted');
 	t.true(existsSync(path.join(root, '.fake-trusted')));
+	t.false(existsSync(path.join(root, '.fake-trust-calls')));
 	t.is(opened.status, 'open');
 	if (opened.status === 'open') {
 		await opened.connection.close();
@@ -251,4 +255,73 @@ test('closes Nanocoder when the session cannot get its mode', async t => {
 	await t.throwsAsync(outcome, {
 		message: 'Nanocoder does not offer the normal mode',
 	});
+});
+
+const withTrustCommands = {...fakeRuntime, version: '1.32.0'};
+
+test('Nanocoder 1.32.0 reports what the folder runs and saves exactly what was shown, with no trust launch', async t => {
+	const root = fakeProject('untrusted');
+	const {asked, outcome} = open(
+		root,
+		true,
+		{...process.env, NANOCODER_TRUST_DIRECTORY: '1'},
+		withTrustCommands,
+	);
+	const opened = await outcome;
+	t.deepEqual(asked, [
+		{
+			reason: 'not-trusted',
+			summary: `Directory ${root} is not trusted.`,
+			reviewed: {
+				status: 'not-trusted',
+				summary: 'It will run 1 MCP server (fake-server).',
+				fingerprint: 'fingerprint-1',
+			},
+		},
+	]);
+	t.is(
+		readFileSync(path.join(root, '.fake-trust-calls'), 'utf8'),
+		'--status --json\n--grant fingerprint-1\n',
+	);
+	t.is(opened.status, 'open');
+	if (opened.status === 'open') {
+		await opened.connection.close();
+		const started = fakeEvents(opened.connection.stderr.lines()).find(
+			event => event.started,
+		);
+		t.is(started?.trustEnv, null);
+	}
+});
+
+test('a folder that changed while the prompt was open is not trusted', async t => {
+	const root = fakeProject('untrusted');
+	const {outcome} = open(root, true, process.env, withTrustCommands, () =>
+		writeFileSync(path.join(root, '.fake-fingerprint'), 'fingerprint-2'),
+	);
+	const result = await outcome;
+	t.is(result.status, 'untrusted');
+	if (result.status === 'untrusted')
+		t.regex(result.message, /did not save trust.*changed while asking/);
+	t.false(existsSync(path.join(root, '.fake-trusted')));
+});
+
+test('saying no never saves trust', async t => {
+	const root = fakeProject('untrusted');
+	const {outcome} = open(root, false, process.env, withTrustCommands);
+	t.is((await outcome).status, 'untrusted');
+	t.is(
+		readFileSync(path.join(root, '.fake-trust-calls'), 'utf8'),
+		'--status --json\n',
+	);
+});
+
+test('an unreadable trust report falls back to the trust launch', async t => {
+	const root = fakeProject('untrusted');
+	writeFileSync(path.join(root, '.fake-trust-status-broken'), '');
+	const {asked, outcome} = open(root, true, process.env, withTrustCommands);
+	const opened = await outcome;
+	t.is(asked[0].reviewed, undefined);
+	t.true(existsSync(path.join(root, '.fake-trusted')));
+	t.is(opened.status, 'open');
+	if (opened.status === 'open') await opened.connection.close();
 });

@@ -84,3 +84,47 @@ test('a late native acceptance after renderer detachment cannot grant consent (S
 	);
 	t.is((error as IpcFailure).code, 'AGENT_UNAVAILABLE');
 });
+
+test("with Nanocoder's own report the prompt shows its summary and the grant re-checks the folder, not the desktop (DEC-30)", async t => {
+	const options = fixture(t);
+	const reviewed = {
+		status: 'not-trusted' as const,
+		summary: 'It will run 1 MCP server (fake-server).',
+		fingerprint: 'fingerprint-1',
+	};
+	const result = await confirmProjectTrust({
+		...options,
+		refusal: {...options.refusal, reviewed},
+		ask: async dialog => {
+			t.true(dialog.detail?.includes(options.root));
+			t.true(dialog.detail?.includes(reviewed.summary));
+			t.false(dialog.detail?.includes('MCP servers: 0'));
+			// The desktop's own read of the folder would refuse this change; Nanocoder's grant is the check.
+			writeFileSync(
+				path.join(options.root, 'agents.config.json'),
+				JSON.stringify({nanocoder: {hooks: {start: [{command: 'other'}]}}}),
+			);
+			return 0;
+		},
+	});
+	t.true(result);
+});
+
+test('a folder that runs nothing says so instead of showing an empty summary', async t => {
+	const options = fixture(t);
+	await confirmProjectTrust({
+		...options,
+		refusal: {
+			...options.refusal,
+			reviewed: {status: 'not-trusted', summary: null, fingerprint: 'fp'},
+		},
+		ask: async dialog => {
+			t.true(
+				dialog.detail?.includes(
+					'this folder contains nothing that Nanocoder runs.',
+				),
+			);
+			return 1;
+		},
+	});
+});
