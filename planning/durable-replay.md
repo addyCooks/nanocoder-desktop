@@ -11,8 +11,10 @@ user boundaries plus exact ordered tool-call IDs. Complete matching requires
 the same turn count, contiguous structural ordinals, identical ordered tool
 sets, unique associations and a previously complete ledger. Changed,
 truncated, inserted, reordered, colliding or unsupported boundaries keep the
-readable prefix but withhold new durable joins. Repeated empty turn shapes
-are also ambiguous. Existing rows remain intact through delta updates.
+readable prefix but withhold new durable joins. Turns without tool calls are
+matched by position like any other turn: they carry no execution identity,
+so repeating them is not ambiguous. Existing rows remain intact through delta
+updates.
 
 An unambiguous new history gets main-owned UUIDs once. A subsequent exact
 mapping reuses those UUIDs. Prompt, task, title, answer, time, renderer row

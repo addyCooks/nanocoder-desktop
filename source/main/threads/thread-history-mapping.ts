@@ -120,10 +120,6 @@ export function mapThreadReplay(input: {
 			complete = false;
 		}
 	}
-	const keys = shapes.map(shape =>
-		JSON.stringify(shape.tools.map(({tool}) => tool.id)),
-	);
-	if (new Set(keys).size !== keys.length) complete = false;
 	if (input.history && !exactHistory(input.history, shapes)) complete = false;
 	if (
 		shapes.length > THREAD_HISTORY_LIMIT ||

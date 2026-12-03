@@ -195,7 +195,6 @@ test('SUB-05 a prior incomplete mapping never authorises UUID reuse or a replace
 for (const shape of [
 	'duplicate-in-turn',
 	'duplicate-across-turns',
-	'repeated-empty-turns',
 	'unsupported-boundary',
 ] as const) {
 	test(`SUB-05 ${shape} import stays readable but withholds durable C associations`, t => {
@@ -204,11 +203,6 @@ for (const shape of [
 		if (shape === 'duplicate-in-turn') events.push({...input.events[1]});
 		else if (shape === 'duplicate-across-turns')
 			events.push({type: 'user', text: 'later turn'}, {...input.events[1]});
-		else if (shape === 'repeated-empty-turns')
-			events.push(
-				{type: 'user', text: 'empty one'},
-				{type: 'user', text: 'empty two'},
-			);
 		else events.push({type: 'subagent', id: 'unproven root boundary'});
 		const mapped = mapThreadReplay({...input, events});
 		t.false(mapped.patch.complete);
@@ -218,6 +212,35 @@ for (const shape of [
 		t.is(mapped.events.length, events.length);
 	});
 }
+
+test('SUB-05 repeated turns without tools still retain previously known tool outcomes', t => {
+	const input = replay();
+	const events: TurnEvent[] = [
+		{type: 'user', text: 'first plain turn'},
+		{type: 'text', text: 'first answer'},
+		{type: 'user', text: 'second plain turn'},
+		{type: 'text', text: 'second answer'},
+		...input.events,
+	];
+	const first = mapThreadReplay({...input, events});
+	t.true(first.patch.complete);
+	t.is(first.patch.turns.length, 3);
+	const history = historyOf(first);
+	history.executions[0].outcome = 'failed';
+	const again = mapThreadReplay({
+		...input,
+		events,
+		history,
+		generation: 3,
+		firstSequence: 20,
+	});
+	t.true(again.patch.complete);
+	t.deepEqual(again.patch.executions, history.executions);
+	t.like(again.observations[0], {
+		context: {terminalEvidence: 'previously-known'},
+		tool: {history: {outcome: 'failed'}, status: 'failed'},
+	});
+});
 
 test('SUB-05 reordering an exact tool set is not an ordered identity proof', t => {
 	const input = replay();
