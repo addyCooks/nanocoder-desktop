@@ -250,6 +250,11 @@
 	font-size: 13px;
 }
 
+.composer-stash-menu .dropdown-option {
+	overflow-wrap: anywhere;
+	white-space: normal;
+}
+
 .composer .composer-mode .dropdown-trigger,
 .composer .composer-mode .dropdown-trigger:disabled {
 	color: var(--colors-primary);

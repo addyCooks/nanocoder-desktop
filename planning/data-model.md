@@ -10,7 +10,7 @@ What the desktop stores in SQLite, how it migrates, and what it never stores.
 
 The desktop keeps a relational index for navigation and UI state. Nanocoder's session files remain the source of truth for conversation history ([whitepaper, Durable chats][wp-durable], Decided). Losing the desktop database loses navigation, never history.
 
-A queued follow-up lives in bounded main-process memory scoped to its project and thread. Renderer reload or detach preserves the text for explicit send. A full quit discards it. After restart, recall reads the user messages that Nanocoder replays.
+A queued follow-up lives in bounded main-process memory scoped to its project and thread. Renderer reload or detach preserves the text for explicit send. A full quit discards it. Each thread can also hold up to ten text-only stashes of up to 100,000 UTF-16 code units each. A stash list shows up to 80 characters from the first non-empty line of each draft, or labels drafts that contain only whitespace. Draft text and previews share the follow-up service’s limits of 128 threads and 4 MiB of UTF-8 text. The user sees a refusal if a draft would exceed a limit. Stashes survive renderer reload and expire on full quit. After restart, recall reads the user messages that Nanocoder replays.
 
 ## Requirements
 

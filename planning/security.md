@@ -168,7 +168,7 @@ What that means in practice, Suggestion (not discussed):
 
 | Source | Risk | Rule |
 |---|---|---|
-| Composer follow-up | Unsent prompt text | Held in bounded process memory. Excluded from SQLite, UI persistence, logs, telemetry, crash reports and diagnostics exports (`SEC-07`). |
+| Composer follow-up and draft stashes | Unsent prompt text | Held in bounded process memory. Excluded from SQLite, UI persistence, logs, telemetry, crash reports and diagnostics exports (`SEC-07`). |
 | Nanocoder configuration and environment | Provider keys | Never read by the desktop. Nanocoder owns them (`SEC-07`). |
 | ACP stream | Keys and tokens echoed in model output or tool results | Rendered, never persisted (`DATA-04`). |
 | Nanocoder stderr | Stack traces, URLs with credentials, file paths | Redacted ring, in memory only (`ACP-16`). Redaction covers common key formats, `Authorization`, `Cookie` and bearer values, `key=` parameters and `-key` headers, private key blocks, credentials in URLs, and the user's home directory. |

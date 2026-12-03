@@ -95,3 +95,37 @@ test('the list opens where it fits and stays inside the window', t => {
 	);
 	t.is(edgeRight.left, 832);
 });
+
+test('a dropdown whose value matches no option shows its placeholder and selects nothing', t => {
+	const html = renderToStaticMarkup(
+		createElement(Dropdown, {
+			value: '',
+			options: [{value: 'draft-1', label: 'draft 1 · fix the bug'}],
+			placeholder: '1 stashed draft',
+			onChange() {},
+			'aria-label': 'stashed drafts',
+		}),
+	);
+	t.true(html.includes('<span class="dropdown-value">1 stashed draft</span>'));
+	t.regex(
+		html,
+		/role="option"[^>]*aria-selected="false"[^>]*data-value="draft-1"/,
+	);
+});
+
+test('a dropdown opened from outside shows its list expanded', t => {
+	const html = renderToStaticMarkup(
+		createElement(Dropdown, {
+			value: 'normal',
+			options,
+			open: true,
+			onChange() {},
+			onOpenChange() {},
+			'aria-label': 'mode for this thread',
+		}),
+	);
+	t.regex(html, /role="combobox"[^>]*aria-expanded="true"/);
+	const list = /<ul[^>]*>/.exec(html)?.[0] ?? '';
+	t.true(list.includes('role="listbox"'));
+	t.false(list.includes('hidden'));
+});

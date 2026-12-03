@@ -7,6 +7,7 @@ import {
 	type ComposerRequests,
 	type ComposerResults,
 	MAX_FOLLOW_UP_LENGTH,
+	MAX_STASH_LENGTH,
 } from '@/shared/composer';
 
 export function registerComposerHandlers(
@@ -29,6 +30,17 @@ export function registerComposerHandlers(
 		claimFollowUp: z.strictObject({
 			...thread,
 			mode: z.enum(['auto', 'manual']),
+		}),
+		// A stash keeps its exact characters, so the text is not trimmed here.
+		stashDraft: z.strictObject({
+			...thread,
+			text: z.string().min(1).max(MAX_STASH_LENGTH),
+		}),
+		claimStash: z.strictObject({...thread, stashId: z.uuid().optional()}),
+		consumeStash: z.strictObject({
+			...thread,
+			stashId: z.uuid(),
+			claimToken: z.uuid(),
 		}),
 	};
 	const handle = <K extends keyof ComposerRequests>(
@@ -62,4 +74,7 @@ export function registerComposerHandlers(
 	handle('clearFollowUp', (active, request) => active.clearFollowUp(request));
 	handle('holdFollowUp', (active, request) => active.holdFollowUp(request));
 	handle('claimFollowUp', (active, request) => active.claimFollowUp(request));
+	handle('stashDraft', (active, request) => active.stashDraft(request));
+	handle('claimStash', (active, request) => active.claimStash(request));
+	handle('consumeStash', (active, request) => active.consumeStash(request));
 }

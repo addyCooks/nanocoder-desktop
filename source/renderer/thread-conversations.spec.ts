@@ -821,6 +821,38 @@ test('a snapshot carrying the late echo keeps the latest user-authored draft and
 	);
 });
 
+test('a late prompt echo keeps a draft restored from the stash (#73)', t => {
+	const {conversations} = fixture();
+	const result: IpcResult<TurnResult> = {
+		ok: false,
+		error: {
+			code: 'AGENT_UNAVAILABLE',
+			message: 'provider failed',
+			retryable: true,
+		},
+	};
+	conversations.setDraft('sent');
+	const ticket = conversations.beginTurn('a');
+	if (!ticket) return t.fail('expected a turn ticket');
+	conversations.finishTurn(ticket, result);
+	const {revision} = conversations.readDraft('project-a', 'a');
+	t.true(conversations.clearDraftIfMatch('project-a', 'a', revision));
+	const empty = conversations.readDraft('project-a', 'a');
+	t.true(
+		conversations.setDraftIfMatch(
+			'project-a',
+			'a',
+			empty.revision,
+			'restored draft',
+		),
+	);
+	conversations.snapshot({
+		...snapshot('a', [{type: 'user', text: 'sent'}]),
+		result,
+	});
+	t.is(conversations.getState().draft, 'restored draft');
+});
+
 test('pre-dispatch results roll back direct and queued echoes without clobbering drafts', t => {
 	const failure = {
 		ok: false,
@@ -883,6 +915,75 @@ test('a queued draft acknowledgement clears only its original thread revision', 
 	conversations.setDraft('same text after an edit');
 	t.false(conversations.clearDraftIfMatch('project-a', 'a', stale.revision));
 	t.is(conversations.getState().draft, 'same text after an edit');
+});
+
+test('a restored stash writes only into the draft revision it read (#73)', t => {
+	const {conversations} = fixture();
+	const read = conversations.readDraft('project-a', 'a');
+	conversations.setDraft('typed while the stash was claimed');
+	t.false(
+		conversations.setDraftIfMatch(
+			'project-a',
+			'a',
+			read.revision,
+			'stashed text',
+		),
+	);
+	t.is(conversations.getState().draft, 'typed while the stash was claimed');
+
+	const current = conversations.readDraft('project-a', 'a');
+	t.true(
+		conversations.setDraftIfMatch(
+			'project-a',
+			'a',
+			current.revision,
+			'stashed text',
+		),
+	);
+	t.is(conversations.getState().draft, 'stashed text');
+});
+
+test('restoring the text a draft already holds keeps its revision (#73)', t => {
+	const {conversations} = fixture();
+	conversations.setDraft('same text');
+	const before = conversations.readDraft('project-a', 'a');
+	t.true(
+		conversations.setDraftIfMatch(
+			'project-a',
+			'a',
+			before.revision,
+			'same text',
+		),
+	);
+	t.is(conversations.readDraft('project-a', 'a').revision, before.revision);
+});
+
+test('a restore writes only to the thread it names (#73)', t => {
+	const {conversations} = fixture();
+	conversations.setDraft('draft for a');
+	conversations.selectThread('b');
+	conversations.setDraft('draft for b');
+	const {revision} = conversations.readDraft('project-a', 'a');
+	t.true(
+		conversations.setDraftIfMatch('project-a', 'a', revision, 'restored for a'),
+	);
+	t.is(conversations.getState().draft, 'draft for b');
+	conversations.selectThread('a');
+	t.is(conversations.getState().draft, 'restored for a');
+});
+
+test('a restore into a removed thread is refused (#73)', t => {
+	const {conversations} = fixture();
+	const read = conversations.readDraft('project-a', 'a');
+	conversations.remove('a');
+	t.false(
+		conversations.setDraftIfMatch(
+			'project-a',
+			'a',
+			read.revision,
+			'stashed text',
+		),
+	);
 });
 
 test('the view cache keeps the open thread, unsent drafts and live turns, and drops the least recently written idle thread (PERF-04)', t => {

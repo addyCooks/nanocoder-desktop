@@ -7,6 +7,9 @@ import {
 export const MAX_FOLLOW_UP_LENGTH = MAX_PROMPT_LENGTH;
 export const MAX_COMPOSER_THREADS = 128;
 export const MAX_COMPOSER_BYTES = 4 * 1024 * 1024;
+export const MAX_STASHES_PER_THREAD = 10;
+export const MAX_STASH_LENGTH = MAX_PROMPT_LENGTH;
+export const MAX_STASH_PREVIEW_LENGTH = 80;
 
 export const COMPOSER_CHANNELS = {
 	get: 'composer:get',
@@ -14,6 +17,9 @@ export const COMPOSER_CHANNELS = {
 	clearFollowUp: 'composer:clear-follow-up',
 	holdFollowUp: 'composer:hold-follow-up',
 	claimFollowUp: 'composer:claim-follow-up',
+	stashDraft: 'composer:stash-draft',
+	claimStash: 'composer:claim-stash',
+	consumeStash: 'composer:consume-stash',
 } as const;
 
 export type FollowUpClaimMode = 'auto' | 'manual';
@@ -29,8 +35,15 @@ export interface QueuedFollowUp {
 	status: 'armed' | 'held';
 }
 
+// Stash text stays in main until it is claimed; the renderer sees only id and preview.
+export interface DraftStash {
+	id: string;
+	preview: string;
+}
+
 export interface ComposerThreadState {
 	followUp: QueuedFollowUp | null;
+	stashes: DraftStash[];
 }
 
 export type ClaimFollowUpResult =
@@ -42,12 +55,25 @@ export type ClaimFollowUpResult =
 	  }
 	| {claimed: false; state: ComposerThreadState};
 
+export type ClaimStashResult =
+	| {
+			claimed: true;
+			stashId: string;
+			claimToken: string;
+			text: string;
+			state: ComposerThreadState;
+	  }
+	| {claimed: false; state: ComposerThreadState};
+
 export interface ComposerRequests {
 	get: ThreadRequest;
 	queueFollowUp: ThreadRequest & {text: string; turnId: string};
 	clearFollowUp: ThreadRequest;
 	holdFollowUp: ThreadRequest & {claimToken?: string};
 	claimFollowUp: ThreadRequest & {mode: FollowUpClaimMode};
+	stashDraft: ThreadRequest & {text: string};
+	claimStash: ThreadRequest & {stashId?: string};
+	consumeStash: ThreadRequest & {stashId: string; claimToken: string};
 }
 
 export interface ComposerResults {
@@ -56,6 +82,9 @@ export interface ComposerResults {
 	clearFollowUp: ComposerThreadState;
 	holdFollowUp: ComposerThreadState;
 	claimFollowUp: ClaimFollowUpResult;
+	stashDraft: ComposerThreadState;
+	claimStash: ClaimStashResult;
+	consumeStash: ComposerThreadState;
 }
 
 export type ComposerApi = {

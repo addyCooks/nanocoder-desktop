@@ -28,6 +28,12 @@ import {ConnectedBrowserPanel} from '@/renderer/browser-panel';
 import {Composer} from '@/renderer/composer';
 import {ConversationStream} from '@/renderer/conversation-stream';
 import {copyContent} from '@/renderer/copy-content';
+import {
+	createDraftActionGuard,
+	routeStashShortcut,
+	startDraftAction,
+	stashOverLimitMessage,
+} from '@/renderer/draft-stash';
 import {canTriggerFilePicker} from '@/renderer/file-picker-controller';
 import {FindBar} from '@/renderer/find-bar';
 import {
@@ -125,6 +131,7 @@ import {
 	WorkspaceDialogs,
 	type WorkspaceDialogsProps,
 } from '@/renderer/workspace-dialogs';
+import {MAX_STASH_LENGTH} from '@/shared/composer';
 import {CONFIG_UNCERTAINTY_REASON} from '@/shared/control-reasons';
 import type {
 	AppInfo,
@@ -345,6 +352,8 @@ export function App() {
 						? 'view-only'
 						: null;
 	const composerInput = useRef<HTMLTextAreaElement>(null);
+	// Send, queue, stash and restore all take the same per-thread draft guard, one at a time.
+	const [draftGuard] = useState(createDraftActionGuard);
 	const [pageAttachmentFocus, setPageAttachmentFocus] = useState(0);
 	useLayoutEffect(() => {
 		if (pageAttachmentFocus > 0) composerInput.current?.focus();
@@ -363,6 +372,16 @@ export function App() {
 	const overlays = useRef<OverlayHandle>(null);
 	// A find belongs to the thread it started in, and its query is kept for the next one.
 	const threadScope = `${projectId ?? ''}\n${thread?.id ?? ''}`;
+	// The stash menu and its error belong to the thread they were opened in.
+	const [stashMenu, setStashMenu] = useState<{
+		scope: string;
+		open: boolean;
+		error: string | null;
+	}>({scope: threadScope, open: false, error: null});
+	const stashMenuOpen = stashMenu.scope === threadScope && stashMenu.open;
+	const stashError = stashMenu.scope === threadScope ? stashMenu.error : null;
+	const latestScope = useRef(threadScope);
+	latestScope.current = threadScope;
 	const [findScope, setFindScope] = useState(threadScope);
 	const [transcriptFind, setTranscriptFind] = useState(() =>
 		initialFindState<TranscriptFindTarget>(),
@@ -744,6 +763,7 @@ export function App() {
 		}
 	};
 	const send = () => {
+		if (draftGuard.isBusy(threadScope)) return;
 		if (
 			accepting &&
 			editable &&
@@ -1005,6 +1025,8 @@ export function App() {
 			thread.archiveState === 'active' &&
 			!draft &&
 			!attached.length &&
+			followUp.loaded &&
+			followUp.stashes.length === 0 &&
 			!transcript.items.length;
 		const request = {};
 		paletteFocus.current = request;
@@ -1114,6 +1136,7 @@ export function App() {
 	const observedTurnId =
 		latestUser?.kind === 'user' ? latestUser.composerTurnToken : undefined;
 	const queueFollowUp = () => {
+		if (draftGuard.isBusy(threadScope)) return;
 		if (!sending || !editable || sendReason !== null || !observedTurnId) return;
 		const queuedScope = followUpScopeRef.current;
 		const queuedProjectId = queuedScope.projectId;
@@ -1127,14 +1150,112 @@ export function App() {
 			scope: threadScope,
 			userCount: userMessageCount,
 		};
-		void followUp.queue(queuedDraft, observedTurnId).then(saved => {
-			if (saved)
+		void draftGuard.run(threadScope, async () => {
+			if (await followUp.queue(queuedDraft, observedTurnId))
 				controls.clearDraftIfMatch(
 					queuedProjectId,
 					queuedThreadId,
 					draftSnapshot.revision,
 				);
 		});
+	};
+	// Stash and restore change the draft that send and queue read, so they share the draft guard.
+	const composerShown =
+		renderComposer && !chatCovered && (!approvalThread || showSavedDraft);
+	const reportStash = (scope: string, message: string) => {
+		if (latestScope.current === scope)
+			setStashMenu({scope, open: false, error: message});
+	};
+	const runDraftAction = (scope: string, work: () => Promise<void>) => {
+		setStashMenu(menu => startDraftAction(menu, scope));
+		void draftGuard
+			.run(scope, work)
+			?.catch(() => reportStash(scope, 'the draft action could not finish'));
+	};
+	const stashDraftNow = () => {
+		if (!projectId || !thread) return;
+		const scope = threadScope;
+		const target = {projectId, threadId: thread.id};
+		const snapshot = controls.readDraft(target.projectId, target.threadId);
+		runDraftAction(scope, async () => {
+			const stashed = await followUp.stashDraft(target, snapshot.text);
+			if (!stashed) return;
+			// Only the stashed text is cleared, so edits typed meanwhile stay in the composer.
+			const cleared = controls.clearDraftIfMatch(
+				target.projectId,
+				target.threadId,
+				snapshot.revision,
+			);
+			overlays.current?.notify(
+				cleared ? 'draft stashed' : 'draft stashed · newer edits kept',
+			);
+		});
+	};
+	const restoreStash = (stashId: string) => {
+		if (!projectId || !thread) return;
+		const scope = threadScope;
+		const target = {projectId, threadId: thread.id};
+		const snapshot = controls.readDraft(target.projectId, target.threadId);
+		if (snapshot.text !== '') {
+			reportStash(
+				scope,
+				'stash or clear your current draft before restoring a stashed draft',
+			);
+			return;
+		}
+		const focus = document.activeElement;
+		runDraftAction(scope, async () => {
+			const claim = await followUp.claimStash(target, stashId);
+			if (claim.status !== 'claimed' || latestScope.current !== scope) return;
+			// The restore lands only while the composer still holds the empty draft that was read.
+			if (
+				!controls.setDraftIfMatch(
+					target.projectId,
+					target.threadId,
+					snapshot.revision,
+					claim.text,
+				)
+			) {
+				reportStash(
+					scope,
+					'the draft changed while restoring · the stash is kept',
+				);
+				return;
+			}
+			setStashMenu({scope, open: false, error: null});
+			overlays.current?.notify('stashed draft restored');
+			if (focus === document.activeElement) composerInput.current?.focus();
+			await followUp.consumeStash(target, claim.stashId, claim.claimToken);
+		});
+	};
+	// Closing the list keeps a refusal that the same choice just reported.
+	const onStashMenuOpenChange = (open: boolean) =>
+		setStashMenu(menu => ({
+			scope: threadScope,
+			open,
+			error: open || menu.scope !== threadScope ? null : menu.error,
+		}));
+	const onStashDraft = (event: KeyboardEvent, dialogOpen: boolean) => {
+		const draftText =
+			projectId && thread ? controls.readDraft(projectId, thread.id).text : '';
+		const action = routeStashShortcut({
+			modalOpen: modalOpen || dialogOpen || overlayOpen,
+			editable: composerShown && editable,
+			inComposer: event.target === composerInput.current,
+			draft: draftText,
+			stashCount: followUp.stashes.length,
+			maxStashLength: MAX_STASH_LENGTH,
+		});
+		if (action === 'ignore') return false;
+		if (draftGuard.isBusy(threadScope)) return true;
+		if (action === 'stash') stashDraftNow();
+		if (action === 'refuse-limit')
+			reportStash(threadScope, stashOverLimitMessage(MAX_STASH_LENGTH));
+		if (action === 'open-menu')
+			setStashMenu({scope: threadScope, open: true, error: null});
+		const [only] = followUp.stashes;
+		if (action === 'restore-single' && only) restoreStash(only.id);
+		return true;
 	};
 	const sendFollowUp = () => {
 		if (sending || !editable || sendReason !== null || rootBusy) return;
@@ -1394,9 +1515,7 @@ export function App() {
 			ref={overlays}
 			undoProjectId={projectId}
 			attachmentScope={attachKey}
-			composerVisible={
-				renderComposer && !chatCovered && (!approvalThread || showSavedDraft)
-			}
+			composerVisible={composerShown}
 			pendingApprovalCount={transcript.permissions.length}
 			themeChoice={workspaceSettings.settings.theme}
 			effectiveTheme={effectiveTheme}
@@ -1412,6 +1531,7 @@ export function App() {
 			onOpenChange={setOverlayOpen}
 			onFind={onFind}
 			onQuickOpen={onQuickOpen}
+			onStashDraft={onStashDraft}
 			renderDialog={(request, api) =>
 				typeof request === 'string' ? (
 					<WorkspaceDialogs
@@ -1887,6 +2007,7 @@ export function App() {
 							waitingForDecision={waitingForDecision}
 							stopping={connecting || stopping}
 							error={
+								stashError ??
 								followUp.error ??
 								modelControls.error ??
 								(cancellation && !cancellation.ok
@@ -1905,6 +2026,10 @@ export function App() {
 							}}
 							followUp={followUp.followUp}
 							followUpPending={followUp.pending}
+							stashes={followUp.stashes}
+							stashMenuOpen={stashMenuOpen}
+							onStashMenuOpenChange={onStashMenuOpenChange}
+							onRestoreStash={restoreStash}
 							promptHistory={promptHistory}
 							historyScope={threadScope}
 							inputRef={composerInput}

@@ -156,6 +156,15 @@ export function createThreadConversations(options: {
 		trim(viewKey);
 		emit();
 	};
+	const editDraft = (viewKey: string, draft: string) => {
+		const pending = views.get(viewKey)?.unconfirmedFailure;
+		putKey(viewKey, {
+			draft,
+			...(pending?.restoredDraft && {
+				unconfirmedFailure: {...pending, restoredDraft: false},
+			}),
+		});
+	};
 	const put = (threadId: string, patch: Partial<View>) =>
 		putKey(key(threadId), patch);
 	const terminal = (
@@ -308,13 +317,7 @@ export function createThreadConversations(options: {
 		},
 		setDraft(draft: string) {
 			if (!activeThreadId || !allowed(activeThreadId)) return;
-			const pending = view(activeThreadId).unconfirmedFailure;
-			put(activeThreadId, {
-				draft,
-				...(pending?.restoredDraft && {
-					unconfirmedFailure: {...pending, restoredDraft: false},
-				}),
-			});
+			editDraft(key(activeThreadId), draft);
 		},
 		receive(event: Extract<ProjectEvent, {type: 'turn'}>) {
 			if (event.projectId !== projectId || !allowed(event.threadId)) return;
@@ -481,7 +484,21 @@ export function createThreadConversations(options: {
 			const held = views.get(targetKey) ?? emptyView();
 			if (held.draftRevision !== revision) return false;
 			if (held.draft === '') return true;
-			putKey(targetKey, {draft: ''});
+			editDraft(targetKey, '');
+			return true;
+		},
+		setDraftIfMatch(
+			targetProjectId: string,
+			threadId: string,
+			revision: number,
+			text: string,
+		): boolean {
+			const targetKey = scopedKey(targetProjectId, threadId);
+			if (disposed || removed.has(targetKey)) return false;
+			const held = views.get(targetKey) ?? emptyView();
+			if (held.draftRevision !== revision) return false;
+			if (held.draft === text) return true;
+			editDraft(targetKey, text);
 			return true;
 		},
 		finishTurn(ticket: TurnTicket, result: IpcResult<TurnResult> | null) {

@@ -1,6 +1,7 @@
 import {
 	type ComposerApi,
 	type ComposerThreadState,
+	type DraftStash,
 	type QueuedFollowUp,
 } from '@/shared/composer';
 import {
@@ -17,7 +18,14 @@ export type FollowUpScope = ThreadRequest;
 
 export type FollowUpBridge = Pick<
 	ComposerApi,
-	'get' | 'queueFollowUp' | 'clearFollowUp' | 'holdFollowUp' | 'claimFollowUp'
+	| 'get'
+	| 'queueFollowUp'
+	| 'clearFollowUp'
+	| 'holdFollowUp'
+	| 'claimFollowUp'
+	| 'stashDraft'
+	| 'claimStash'
+	| 'consumeStash'
 >;
 
 export interface ComposerStatusInput {
@@ -41,6 +49,9 @@ const OVER_LIMIT = `message is over ${MAX_PROMPT_LENGTH.toLocaleString('en-US')}
 const READ_FAILED = 'the follow-up could not be read';
 const WRITE_FAILED = 'the follow-up could not be saved';
 const CLAIM_FAILED = 'the follow-up could not be sent';
+const STASH_WRITE_FAILED = 'the draft could not be stashed';
+const STASH_CLAIM_FAILED = 'the stashed draft could not be restored';
+const STASH_REMOVE_FAILED = 'the stashed draft could not be removed';
 
 export function composerStatusCopy(
 	input: ComposerStatusInput,
@@ -73,11 +84,25 @@ export type FollowUpClaim =
 	| {status: 'busy'}
 	| {status: 'failed'; message: string};
 
+export type StashClaim =
+	| {
+			status: 'claimed';
+			projectId: string;
+			threadId: string;
+			stashId: string;
+			text: string;
+			claimToken: string;
+	  }
+	| {status: 'unavailable'}
+	| {status: 'busy'}
+	| {status: 'failed'; message: string};
+
 export interface FollowUpViewState {
 	projectId: string | null;
 	threadId: string | null;
 	loaded: boolean;
 	followUp: QueuedFollowUp | null;
+	stashes: DraftStash[];
 	pending: boolean;
 	claiming: FollowUpTrigger | null;
 	error: string | null;
@@ -88,6 +113,7 @@ const initialView = (): FollowUpViewState => ({
 	threadId: null,
 	loaded: false,
 	followUp: null,
+	stashes: [],
 	pending: false,
 	claiming: null,
 	error: null,
@@ -104,6 +130,7 @@ export function createFollowUpController(options: {
 	let pendingWrites = 0;
 	// Reads that started before a write settled are stale and dropped.
 	let settledWrites = 0;
+	// A follow-up claim and a stash claim share this guard, so one claim runs per thread at a time.
 	let claimGeneration: number | null = null;
 
 	const update = (patch: Partial<FollowUpViewState>) => {
@@ -116,8 +143,14 @@ export function createFollowUpController(options: {
 		state.projectId !== null && state.threadId !== null
 			? {projectId: state.projectId, threadId: state.threadId}
 			: null;
-	const applyState = (token: number, followUp: QueuedFollowUp | null) => {
-		if (current(token)) update({followUp, loaded: true, error: null});
+	const applyState = (token: number, value: ComposerThreadState) => {
+		if (current(token))
+			update({
+				followUp: value.followUp,
+				stashes: value.stashes,
+				loaded: true,
+				error: null,
+			});
 	};
 	const fail = (token: number, message: string) => {
 		if (current(token)) update({error: message});
@@ -141,7 +174,7 @@ export function createFollowUpController(options: {
 		try {
 			const result = await options.bridge.get(target);
 			if (settled !== settledWrites) return;
-			if (result.ok) applyState(token, result.value.followUp);
+			if (result.ok) applyState(token, result.value);
 			else fail(token, result.error.message);
 		} catch {
 			if (settled === settledWrites) fail(token, READ_FAILED);
@@ -162,6 +195,7 @@ export function createFollowUpController(options: {
 			threadId,
 			loaded: false,
 			followUp: null,
+			stashes: [],
 			pending: false,
 			claiming: null,
 			error: null,
@@ -171,18 +205,19 @@ export function createFollowUpController(options: {
 
 	const writeState = async (
 		write: () => Promise<IpcResult<ComposerThreadState>>,
+		failed = WRITE_FAILED,
 	): Promise<boolean> => {
 		const token = generation;
 		begin(token);
 		try {
 			const result = await write();
 			if (result.ok) {
-				applyState(token, result.value.followUp);
+				applyState(token, result.value);
 				return true;
 			}
 			fail(token, result.error.message);
 		} catch {
-			fail(token, WRITE_FAILED);
+			fail(token, failed);
 		} finally {
 			finish(token);
 		}
@@ -211,6 +246,65 @@ export function createFollowUpController(options: {
 		);
 	};
 
+	const matchesScope = ({projectId, threadId}: ThreadRequest): boolean =>
+		!disposed && state.projectId === projectId && state.threadId === threadId;
+
+	const stashDraft = async (target: ThreadRequest, text: string) => {
+		if (!matchesScope(target) || text === '') return false;
+		return writeState(
+			() => options.bridge.stashDraft({...target, text}),
+			STASH_WRITE_FAILED,
+		);
+	};
+
+	const consumeStash = async (
+		target: ThreadRequest,
+		stashId: string,
+		claimToken: string,
+	): Promise<boolean> => {
+		if (!matchesScope(target)) return false;
+		return writeState(
+			() => options.bridge.consumeStash({...target, stashId, claimToken}),
+			STASH_REMOVE_FAILED,
+		);
+	};
+
+	const claimStash = async (
+		target: ThreadRequest,
+		stashId?: string,
+	): Promise<StashClaim> => {
+		if (!matchesScope(target)) return {status: 'unavailable'};
+		if (claimGeneration === generation) return {status: 'busy'};
+		const token = generation;
+		claimGeneration = token;
+		begin(token);
+		try {
+			const result = await options.bridge.claimStash({...target, stashId});
+			if (!current(token)) return {status: 'unavailable'};
+			if (!result.ok) {
+				fail(token, result.error.message);
+				return {status: 'failed', message: result.error.message};
+			}
+			applyState(token, result.value.state);
+			return result.value.claimed
+				? {
+						status: 'claimed',
+						...target,
+						stashId: result.value.stashId,
+						text: result.value.text,
+						claimToken: result.value.claimToken,
+					}
+				: {status: 'unavailable'};
+		} catch {
+			if (!current(token)) return {status: 'unavailable'};
+			fail(token, STASH_CLAIM_FAILED);
+			return {status: 'failed', message: STASH_CLAIM_FAILED};
+		} finally {
+			if (claimGeneration === token) claimGeneration = null;
+			finish(token);
+		}
+	};
+
 	const claim = async (trigger: FollowUpTrigger): Promise<FollowUpClaim> => {
 		const target = scope();
 		if (disposed || !target) return {status: 'unavailable'};
@@ -228,7 +322,7 @@ export function createFollowUpController(options: {
 				fail(token, result.error.message);
 				return {status: 'failed', message: result.error.message};
 			}
-			applyState(token, result.value.state.followUp);
+			applyState(token, result.value.state);
 			return result.value.claimed
 				? {
 						status: 'claimed',
@@ -255,6 +349,9 @@ export function createFollowUpController(options: {
 		queue,
 		clear,
 		hold,
+		stashDraft,
+		claimStash,
+		consumeStash,
 		claimAuto: () => claim('auto'),
 		claimManual: () => claim('manual'),
 		dispose() {

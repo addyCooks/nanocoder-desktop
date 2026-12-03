@@ -10,6 +10,7 @@ import {
 	COMPOSER_CHANNELS,
 	type ComposerThreadState,
 	MAX_FOLLOW_UP_LENGTH,
+	MAX_STASH_LENGTH,
 } from '@/shared/composer';
 import type {IpcResult} from '@/shared/ipc';
 
@@ -54,7 +55,7 @@ function fixture(service?: ComposerStateService) {
 // Records each call and answers with a fixed, empty state.
 function recorder() {
 	const calls: Array<{channel: Channel; request: unknown}> = [];
-	const empty: ComposerThreadState = {followUp: null};
+	const empty: ComposerThreadState = {followUp: null, stashes: []};
 	const record = (channel: Channel, answer: unknown) => (request: unknown) => {
 		calls.push({channel, request});
 		return answer;
@@ -64,6 +65,9 @@ function recorder() {
 		queueFollowUp: record('queueFollowUp', empty),
 		clearFollowUp: record('clearFollowUp', empty),
 		claimFollowUp: record('claimFollowUp', {claimed: false, state: empty}),
+		stashDraft: record('stashDraft', empty),
+		claimStash: record('claimStash', {claimed: false, state: empty}),
+		consumeStash: record('consumeStash', empty),
 	} as unknown as ComposerStateService;
 	return {service, calls};
 }
@@ -199,6 +203,7 @@ test('queue, read, claim, hold and clear work through IPC with the real service'
 	const f = fixture(service);
 	const armed: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'armed'},
+		stashes: [],
 	};
 	running.add(threadId);
 	t.deepEqual(
@@ -240,10 +245,109 @@ test('queue, read, claim, hold and clear work through IPC with the real service'
 	}
 	t.deepEqual(await f.call('holdFollowUp', {projectId, threadId}), {
 		ok: true,
-		value: {followUp: {text: 'next step', status: 'held'}},
+		value: {followUp: {text: 'next step', status: 'held'}, stashes: []},
 	});
 	t.deepEqual(await f.call('clearFollowUp', {projectId, threadId}), {
 		ok: true,
-		value: {followUp: null},
+		value: {followUp: null, stashes: []},
 	});
+});
+
+test('stash schemas refuse extra fields and malformed IDs before the service runs', async t => {
+	const recorded = recorder();
+	const f = fixture(recorded.service);
+	const stashId = '55555555-5555-4555-8555-555555555555';
+	const claimToken = '66666666-6666-4666-8666-666666666666';
+	const refusals: Array<[Channel, unknown]> = [
+		['stashDraft', {projectId, threadId, text: 'draft', turnId}],
+		['stashDraft', {projectId, threadId, text: 'draft', mode: 'auto'}],
+		['stashDraft', {projectId: 'not-a-project', threadId, text: 'draft'}],
+		['stashDraft', {projectId, threadId}],
+		['claimStash', {projectId, threadId, stashId: 'not-a-stash'}],
+		['claimStash', {projectId, threadId, text: 'smuggled'}],
+		['consumeStash', {projectId, threadId, stashId, claimToken: 'no-token'}],
+		['consumeStash', {projectId, threadId, stashId}],
+		['consumeStash', {projectId, threadId, claimToken}],
+		['consumeStash', {projectId, threadId, stashId, claimToken, text: 'x'}],
+	];
+	for (const [channel, payload] of refusals) {
+		const result = await f.call(channel, payload);
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(recorded.calls.length, 0);
+});
+
+test('stashed text reaches the service exactly, and empty or too long text is refused', async t => {
+	const recorded = recorder();
+	const f = fixture(recorded.service);
+	const tooLong = 'x'.repeat(MAX_STASH_LENGTH + 1);
+	for (const text of ['', tooLong]) {
+		const result = await f.call('stashDraft', {projectId, threadId, text});
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(recorded.calls.length, 0);
+	const exact = '  \r\n\t  \n';
+	t.true((await f.call('stashDraft', {projectId, threadId, text: exact})).ok);
+	t.deepEqual(recorded.calls[0]?.request, {projectId, threadId, text: exact});
+	const longest = 'x'.repeat(MAX_STASH_LENGTH);
+	t.true((await f.call('stashDraft', {projectId, threadId, text: longest})).ok);
+	t.is((recorded.calls[1]?.request as {text: string}).text, longest);
+});
+
+test('claim and consume reach the service with their IDs', async t => {
+	const recorded = recorder();
+	const f = fixture(recorded.service);
+	const stashId = '55555555-5555-4555-8555-555555555555';
+	const claimToken = '66666666-6666-4666-8666-666666666666';
+	t.true((await f.call('claimStash', {projectId, threadId})).ok);
+	t.true((await f.call('claimStash', {projectId, threadId, stashId})).ok);
+	t.true(
+		(await f.call('consumeStash', {projectId, threadId, stashId, claimToken}))
+			.ok,
+	);
+	t.deepEqual(
+		recorded.calls.map(call => call.channel),
+		['claimStash', 'claimStash', 'consumeStash'],
+	);
+	t.deepEqual(recorded.calls[1]?.request, {projectId, threadId, stashId});
+});
+
+test('stash, claim and consume work through IPC with the real service', async t => {
+	const service = createComposerStateService({
+		hasThread: (project, thread) =>
+			project === projectId && thread === threadId,
+		isThreadMutable: () => true,
+		activeTurnId: () => null,
+		isProjectBusy: () => false,
+	});
+	const f = fixture(service);
+	const text = '  exact draft \r\n';
+	const stashed = await f.call('stashDraft', {projectId, threadId, text});
+	t.true(stashed.ok);
+	if (!stashed.ok) return;
+	const [stash] = (stashed.value as ComposerThreadState).stashes;
+	t.is(stash?.preview, 'exact draft');
+	const claimed = await f.call('claimStash', {projectId, threadId});
+	t.true(claimed.ok);
+	if (!claimed.ok) return;
+	const claim = claimed.value as {
+		claimed: boolean;
+		stashId?: string;
+		claimToken?: string;
+		text?: string;
+	};
+	t.true(claim.claimed);
+	t.is(claim.stashId, stash?.id);
+	t.is(claim.text, text);
+	t.deepEqual(
+		await f.call('consumeStash', {
+			projectId,
+			threadId,
+			stashId: claim.stashId,
+			claimToken: claim.claimToken,
+		}),
+		{ok: true, value: {followUp: null, stashes: []}},
+	);
 });

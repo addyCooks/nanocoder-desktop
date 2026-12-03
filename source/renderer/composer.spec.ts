@@ -312,3 +312,46 @@ test('the options disclosure is a button that controls its body (C-05)', t => {
 	t.true(html.includes(`<div id="${id}" class="gate-actions" hidden="">`));
 	t.false(html.includes('<details'));
 });
+
+test('stashed drafts show one labelled list with a count and first-line options (#73)', t => {
+	const html = render({
+		stashes: [
+			{id: 's1', preview: 'fix the login bug'},
+			{id: 's2', preview: 'second draft'},
+		],
+	});
+	t.regex(
+		html,
+		/<button type="button" role="combobox"[^>]*aria-label="stashed drafts"[^>]*data-value=""/,
+	);
+	t.true(html.includes('<span class="dropdown-value">2 stashed drafts</span>'));
+	t.true(html.includes('fix the login bug'));
+	t.true(html.includes('second draft'));
+});
+
+test('a composer without stashed drafts shows no stash list (#73)', t => {
+	t.false(render({stashes: []}).includes('stashed draft'));
+});
+
+test('one stashed draft is named in the singular (#73)', t => {
+	const html = render({stashes: [{id: 's1', preview: 'only'}]});
+	t.true(html.includes('<span class="dropdown-value">1 stashed draft</span>'));
+});
+
+test('an open stash list is expanded and its listbox is not hidden (#73)', t => {
+	const html = render({
+		stashes: [
+			{id: 's1', preview: 'one'},
+			{id: 's2', preview: 'two'},
+		],
+		stashMenuOpen: true,
+	});
+	t.regex(
+		html,
+		/role="combobox"[^>]*aria-label="stashed drafts"[^>]*aria-expanded="true"/,
+	);
+	const list =
+		/<ul[^>]*aria-label="stashed drafts"[^>]*>/.exec(html)?.[0] ?? '';
+	t.true(list.includes('role="listbox"'));
+	t.false(list.includes('hidden'));
+});

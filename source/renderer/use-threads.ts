@@ -83,6 +83,18 @@ export function useThreads(projectId: string | null, ready: boolean) {
 		) =>
 			model.current?.clearDraftIfMatch(targetProjectId, threadId, revision) ??
 			false,
+		setDraftIfMatch: (
+			targetProjectId: string,
+			threadId: string,
+			revision: number,
+			text: string,
+		) =>
+			model.current?.setDraftIfMatch(
+				targetProjectId,
+				threadId,
+				revision,
+				text,
+			) ?? false,
 		create: async (reuseDraftId?: string) => {
 			const current = model.current;
 			if (!current || !(await current.create(reuseDraftId))) return null;

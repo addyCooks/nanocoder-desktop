@@ -12,6 +12,7 @@ import {
 	useState,
 } from 'react';
 import {DialogShell} from '@/renderer/dialog-shell';
+import {isStashShortcut} from '@/renderer/draft-stash';
 import {Icon} from '@/renderer/icons';
 import {
 	type DialogApi,
@@ -192,6 +193,7 @@ export function OverlayProvider({
 	onOpenChange,
 	onFind,
 	onQuickOpen,
+	onStashDraft,
 	renderDialog,
 	children,
 }: {
@@ -213,6 +215,8 @@ export function OverlayProvider({
 	onFind?(event: KeyboardEvent, dialogOpen: boolean): boolean;
 	// Returns true when it took the quick-open shortcut, leaving terminal input untouched otherwise.
 	onQuickOpen?(event: KeyboardEvent, dialogOpen: boolean): boolean;
+	// Returns true when the composer handled the stash shortcut.
+	onStashDraft?(event: KeyboardEvent, dialogOpen: boolean): boolean;
 	renderDialog(request: DialogRequest, api: DialogApi): React.ReactNode;
 	children: React.ReactNode;
 }) {
@@ -230,6 +234,7 @@ export function OverlayProvider({
 		onOpenChange,
 		onFind,
 		onQuickOpen,
+		onStashDraft,
 		onSelectTheme,
 	});
 	const returnFocus = useRef<(() => void) | null>(null);
@@ -382,6 +387,7 @@ export function OverlayProvider({
 			onOpenChange,
 			onFind,
 			onQuickOpen,
+			onStashDraft,
 			onSelectTheme,
 		};
 	});
@@ -476,6 +482,14 @@ export function OverlayProvider({
 			} else if (modifier && !event.altKey && !event.shiftKey && key === 'p') {
 				if (
 					latestHooks.current.onQuickOpen?.(
+						event,
+						dialog.current?.open === true,
+					)
+				)
+					event.preventDefault();
+			} else if (isStashShortcut(event)) {
+				if (
+					latestHooks.current.onStashDraft?.(
 						event,
 						dialog.current?.open === true,
 					)

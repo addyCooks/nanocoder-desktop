@@ -9,9 +9,15 @@ export interface DropdownProps {
 	value: string;
 	options: readonly DropdownOption[];
 	onChange(value: string): void;
+	placeholder?: string;
+	// Passing open hands the list to the parent, which hears each change through onOpenChange.
+	open?: boolean;
+	onOpenChange?(open: boolean): void;
+	onEscape?(): void;
 	disabled?: boolean;
 	className?: string;
 	placement?: 'up' | 'down';
+	align?: 'end';
 	'aria-label': string;
 	'aria-describedby'?: string;
 }
@@ -59,7 +65,9 @@ export function typeAheadIndex(
 const typeAheadMs = 800;
 
 export interface ListPlacement {
-	left: number;
+	left?: number;
+	right?: number;
+	maxWidth?: number;
 	minWidth: number;
 	maxHeight: number;
 	top?: number;
@@ -74,6 +82,7 @@ export function placeList(
 	trigger: {left: number; top: number; bottom: number; width: number},
 	viewport: {width: number; height: number},
 	preferred: 'up' | 'down',
+	align?: 'end',
 ): ListPlacement {
 	const above = trigger.top - gap - edge;
 	const below = viewport.height - trigger.bottom - gap - edge;
@@ -81,20 +90,23 @@ export function placeList(
 		preferred === 'up'
 			? above >= Math.min(preferredHeight, below)
 			: below < Math.min(preferredHeight, above);
-	const left = Math.max(
-		edge,
-		Math.min(trigger.left, viewport.width - trigger.width - edge),
-	);
+	const limit = Math.max(edge, viewport.width - trigger.width - edge);
+	const anchor = Math.max(edge, Math.min(trigger.left, limit));
+	const right = limit - anchor + edge;
+	const horizontal =
+		align === 'end'
+			? {right, maxWidth: viewport.width - right - edge}
+			: {left: anchor};
 	const room = Math.max(80, Math.min(preferredHeight, up ? above : below));
 	return up
 		? {
-				left,
+				...horizontal,
 				minWidth: trigger.width,
 				maxHeight: room,
 				bottom: viewport.height - trigger.top + gap,
 			}
 		: {
-				left,
+				...horizontal,
 				minWidth: trigger.width,
 				maxHeight: room,
 				top: trigger.bottom + gap,
@@ -102,8 +114,18 @@ export function placeList(
 }
 
 export function Dropdown(props: DropdownProps) {
-	const [open, setOpen] = React.useState(false);
+	const [ownOpen, setOwnOpen] = React.useState(false);
 	const [placement, setPlacement] = React.useState<ListPlacement | null>(null);
+	const controlled = props.open !== undefined;
+	const open = props.open ?? ownOpen;
+	const setOpen = React.useCallback(
+		(next: boolean) => {
+			if (next === open) return;
+			if (!controlled) setOwnOpen(next);
+			props.onOpenChange?.(next);
+		},
+		[controlled, open, props.onOpenChange],
+	);
 	const trigger = React.useRef<HTMLButtonElement>(null);
 	const typed = React.useRef({text: '', at: 0});
 	const selected = Math.max(
@@ -135,11 +157,11 @@ export function Dropdown(props: DropdownProps) {
 			document.removeEventListener('scroll', dismiss, true);
 			globalThis.removeEventListener('resize', hide);
 		};
-	}, [open]);
+	}, [open, setOpen]);
 
 	React.useEffect(() => {
 		if (props.disabled) setOpen(false);
-	}, [props.disabled]);
+	}, [props.disabled, setOpen]);
 
 	// A list taller than its window scrolls the active option into view.
 	React.useEffect(() => {
@@ -147,7 +169,11 @@ export function Dropdown(props: DropdownProps) {
 			list.current?.children[active]?.scrollIntoView({block: 'nearest'});
 	}, [open, active]);
 
-	const show = () => {
+	const show = () => setOpen(true);
+
+	// However the list opened, it is placed against its trigger.
+	React.useLayoutEffect(() => {
+		if (!open) return;
 		const rect = trigger.current?.getBoundingClientRect();
 		if (rect)
 			setPlacement(
@@ -155,11 +181,15 @@ export function Dropdown(props: DropdownProps) {
 					rect,
 					{width: globalThis.innerWidth, height: globalThis.innerHeight},
 					props.placement ?? 'down',
+					props.align,
 				),
 			);
-		setActive(selected);
-		setOpen(true);
-	};
+	}, [open, props.placement, props.align]);
+
+	// A closed list follows the value, so a list opened from outside starts on the current option.
+	React.useEffect(() => {
+		if (!open) setActive(selected);
+	}, [open, selected]);
 	const choose = (index: number) => {
 		const option = props.options[index];
 		setOpen(false);
@@ -226,6 +256,7 @@ export function Dropdown(props: DropdownProps) {
 						event.preventDefault();
 						event.stopPropagation();
 						setOpen(false);
+						props.onEscape?.();
 						return;
 					}
 					if (event.key === 'Enter' || event.key === ' ') {
@@ -240,7 +271,9 @@ export function Dropdown(props: DropdownProps) {
 					}
 				}}
 			>
-				<span className="dropdown-value">{current?.label ?? props.value}</span>
+				<span className="dropdown-value">
+					{current?.label ?? props.placeholder ?? props.value}
+				</span>
 			</button>
 			<ul
 				ref={list}

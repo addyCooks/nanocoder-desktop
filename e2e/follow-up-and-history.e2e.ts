@@ -8,6 +8,7 @@ import {
 import path from 'node:path';
 import {expect, type Page, test} from '@playwright/test';
 import type {DesktopApi} from '@/shared/desktop-api';
+import {MAX_PROMPT_LENGTH, type ThreadRequest} from '@/shared/ipc';
 import {openSeededProject} from './qa/seeded-project';
 import {turnCancelled, turnEnded} from './qa/turn-state';
 import {
@@ -19,8 +20,9 @@ import {
 } from './qa/ui-capture/harness';
 import {MODEL_EDITS} from './qa/ui-capture/state-conversation';
 import {visibleTextContrast} from './qa/ui-contrast';
-import {openWorkbenchTab} from './qa/workbench';
+import {openWorkbenchTab, workbenchToggle} from './qa/workbench';
 
+const stashChord = process.platform === 'darwin' ? 'Meta+s' : 'Control+s';
 const message = (page: Page) =>
 	page.getByRole('textbox', {name: 'message', exact: true});
 const cancel = (page: Page) =>
@@ -33,6 +35,8 @@ const chip = (page: Page) =>
 		.getByRole('region', {name: 'queued follow-up', exact: true});
 const sendQueued = (page: Page) =>
 	chip(page).getByRole('button', {name: 'send follow-up', exact: true});
+const stashControl = (page: Page) =>
+	page.getByRole('combobox', {name: 'stashed drafts', exact: true});
 const userMessages = (page: Page, text: string) =>
 	page
 		.getByRole('list', {name: 'conversation', exact: true})
@@ -145,6 +149,16 @@ test('CHAT-17 a replaceable follow-up waits for approval and sends once after na
 	await withProject('ok', async ({page}) => {
 		await enter(page, 'First fixture turn');
 		await showDraft(page);
+		await message(page).fill('Unsent fixture draft during approval');
+		await message(page).press(stashChord);
+		await expect(message(page)).toHaveValue('');
+		await expect(chip(page)).toHaveCount(0);
+		await message(page).press(stashChord);
+		await expect(message(page)).toHaveValue(
+			'Unsent fixture draft during approval',
+		);
+		await expect(stashControl(page)).toHaveCount(0);
+		await message(page).fill('');
 		await message(page).press('Enter');
 		await expect(chip(page)).toHaveCount(0);
 
@@ -298,6 +312,176 @@ test('CHAT-17 SEC-07 renderer reload holds the follow-up and full quit discards 
 			await expect(message(capture.page)).toBeEnabled();
 			await expect(chip(capture.page)).toHaveCount(0);
 			await expect(userMessages(capture.page, discarded)).toHaveCount(0);
+		},
+		{privateText: sentinel},
+	);
+});
+
+async function stashPreviews(page: Page, scope: ThreadRequest) {
+	return page.evaluate(async request => {
+		const {desktop} = window as unknown as {desktop: DesktopApi};
+		const result = await desktop.composer.get(request);
+		if (!result.ok) throw new Error(result.error.code);
+		return result.value.stashes.map(stash => stash.preview);
+	}, scope);
+}
+
+test('#73 choose a stashed draft by keyboard without sending or changing attachments', async () => {
+	await withProject('files', async ({page}, folder) => {
+		const draft = message(page);
+		const older = '  Earlier fixture draft\nSecond line  ';
+		const newer =
+			'Later fixture draft with a wide first line to exercise the restore list';
+		const file = 'notes.txt';
+		writeFileSync(path.join(folder, file), 'Synthetic notes');
+		await openWorkbenchTab(page, 'files');
+		await page.getByRole('treeitem', {name: file}).click();
+		await page
+			.getByRole('button', {name: 'attach to chat', exact: true})
+			.click();
+		const removeFile = page.getByRole('button', {
+			name: 'remove notes.txt',
+			exact: true,
+		});
+		for (const text of [older, newer]) {
+			await draft.fill(text);
+			await draft.press(stashChord);
+			await expect(draft).toHaveValue('');
+		}
+		await expect(removeFile).toBeVisible();
+		await removeFile.click();
+		await workbenchToggle(page).click();
+
+		const selected = page.locator('.thread-row[data-selected="true"]');
+		const originalId = await selected.getAttribute('data-thread-id');
+		expect(originalId).toBeTruthy();
+		await page.getByRole('button', {name: 'new thread', exact: true}).click();
+		await expect(selected).not.toHaveAttribute(
+			'data-thread-id',
+			originalId ?? '',
+		);
+		await draft.press(stashChord);
+		await expect(draft).toHaveValue('');
+		await page.locator(`[data-thread-id="${originalId}"] .thread-open`).click();
+
+		await page.setViewportSize({width: 860, height: 560});
+		const menu = page
+			.getByRole('listbox')
+			.filter({has: page.getByRole('option', {name: newer})});
+		await page
+			.getByRole('button', {name: 'command palette', exact: true})
+			.click();
+		await page.keyboard.press(stashChord);
+		await expect(page.getByRole('dialog')).toBeVisible();
+		await expect(menu).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await draft.press(stashChord);
+		await expect(menu.getByRole('option')).toHaveText([
+			newer,
+			/Earlier fixture draft/,
+		]);
+		await expect(menu).toBeInViewport({ratio: 1});
+		await page.keyboard.press('Escape');
+		await expect(menu).toHaveCount(0);
+		await expect(draft).toBeFocused();
+		await draft.press(stashChord);
+		await expect(menu).toBeVisible();
+		await page.keyboard.press('End');
+		await page.keyboard.press('Enter');
+		await expect(draft).toHaveValue(older);
+		await expect(stashControl(page)).toHaveText('1 stashed draft');
+		await expect(stashControl(page)).toBeEnabled();
+		await expect(draft).toBeFocused();
+		await expect(removeFile).toHaveCount(0);
+		await draft.fill('');
+		await draft.press(stashChord);
+		await expect(draft).toHaveValue(newer);
+		await expect(stashControl(page)).toHaveCount(0);
+		await expect(chip(page)).toHaveCount(0);
+		await expect(page.locator('.gate-message-user')).toHaveCount(0);
+
+		await draft.press(stashChord);
+		await expect(draft).toHaveValue('');
+		const whitespace = '  \n ';
+		await draft.fill(whitespace);
+		await draft.press(stashChord);
+		await expect(draft).toHaveValue('');
+		await draft.press(stashChord);
+		await expect(
+			page.getByRole('option', {name: 'whitespace-only draft'}),
+		).toBeVisible();
+		await page.keyboard.press('Home');
+		await page.keyboard.press('Enter');
+		await expect(draft).toHaveValue(whitespace);
+		await expect(stashControl(page)).toHaveText('1 stashed draft');
+		await expect(stashControl(page)).toBeEnabled();
+
+		const oversized = 'x'.repeat(MAX_PROMPT_LENGTH + 1);
+		await draft.fill(oversized);
+		await draft.press(stashChord);
+		await expect(draft).toHaveValue(oversized);
+		await expect(page.getByRole('alert')).toContainText(
+			/limit|characters|too long/i,
+		);
+	});
+});
+
+test('#73 SEC-07 draft stashes survive reload and are discarded on quit', async () => {
+	const sentinel = 'STASH_73_FIXTURE_NEVER_PERSIST';
+	await withProject(
+		'ok',
+		async (capture, folder) => {
+			const {page} = capture;
+			const connected = await page.evaluate(() =>
+				(window as unknown as {desktop: DesktopApi}).desktop.connectNanocoder(),
+			);
+			expect(connected.ok && connected.value.status).toBe('connected');
+			await message(page).fill(sentinel);
+			await message(page).press(stashChord);
+			await expect(message(page)).toHaveValue('');
+			await expect(chip(page)).toHaveCount(0);
+			const scope = await page.evaluate(async () => {
+				const {desktop} = window as unknown as {desktop: DesktopApi};
+				const ui = await desktop.getUiState({});
+				if (!ui.ok || !ui.value.activeProjectId || !ui.value.activeThreadId)
+					throw new Error('Missing active fixture thread');
+				return {
+					projectId: ui.value.activeProjectId,
+					threadId: ui.value.activeThreadId,
+				};
+			});
+			const openThread = (targetPage: Page) =>
+				targetPage
+					.locator(`[data-thread-id="${scope.threadId}"] .thread-open`)
+					.click();
+			await checkDiagnostics(capture, sentinel);
+			await openSeededProject(page, folder);
+			expect(await stashPreviews(page, scope)).toEqual([sentinel]);
+			await openThread(page);
+			await expect(message(page)).toBeEnabled();
+			await expect(stashControl(page)).toBeEnabled();
+			await message(page).press(stashChord);
+			await expect(message(page)).toHaveValue(sentinel);
+			await expect(stashControl(page)).toHaveCount(0);
+			await message(page).press(stashChord);
+			await expect(message(page)).toHaveValue('');
+			expect(await stashPreviews(page, scope)).toEqual([sentinel]);
+			const profile = path.join(capture.work, 'profile');
+			for (const name of readdirSync(profile).filter(name =>
+				name.startsWith('desktop.sqlite'),
+			)) {
+				assertPrivateBytes(path.join(profile, name), sentinel);
+			}
+
+			await capture.restart();
+			await openSeededProject(capture.page, folder, async () => {});
+			const {page: restarted} = capture;
+			expect(await stashPreviews(restarted, scope)).toEqual([]);
+			await openThread(restarted);
+			await expect(message(restarted)).toBeEnabled();
+			await message(restarted).press(stashChord);
+			await expect(message(restarted)).toHaveValue('');
+			await expect(userMessages(restarted, sentinel)).toHaveCount(0);
 		},
 		{privateText: sentinel},
 	);

@@ -10,7 +10,11 @@ import {
 	MAX_COMPOSER_BYTES,
 	MAX_COMPOSER_THREADS,
 	MAX_FOLLOW_UP_LENGTH,
+	MAX_STASH_LENGTH,
+	MAX_STASH_PREVIEW_LENGTH,
+	MAX_STASHES_PER_THREAD,
 } from '@/shared/composer';
+import {MAX_PROMPT_LENGTH} from '@/shared/ipc';
 
 const projectA = '11111111-1111-4111-8111-111111111111';
 const projectB = '22222222-2222-4222-8222-222222222222';
@@ -134,6 +138,7 @@ test('queueFollowUp stores a held follow-up when no turn is running', t => {
 	const {service} = fixture();
 	t.deepEqual(service.queueFollowUp({...ref, text: 'next step'}), {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	});
 });
 
@@ -143,6 +148,7 @@ test('a new follow-up replaces the previous one for the same thread', t => {
 	f.service.queueFollowUp({...ref, text: 'first'});
 	t.deepEqual(f.service.queueFollowUp({...ref, text: 'second'}), {
 		followUp: {text: 'second', status: 'armed'},
+		stashes: [],
 	});
 });
 
@@ -151,6 +157,7 @@ test('a view-only thread cannot release its follow-up, but the user can discard 
 	f.makeViewOnly(projectA, threadA);
 	const kept: ComposerThreadState = {
 		followUp: {text: 'kept', status: 'armed'},
+		stashes: [],
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
 		claimed: false,
@@ -160,7 +167,7 @@ test('a view-only thread cannot release its follow-up, but the user can discard 
 		claimed: false,
 		state: kept,
 	});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null});
+	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
 });
 
 test('a thread cannot queue while another thread in its project runs (CHAT-17)', t => {
@@ -169,7 +176,7 @@ test('a thread cannot queue while another thread in its project runs (CHAT-17)',
 	refused(t, 'BUSY', () =>
 		f.service.queueFollowUp({...ref, text: 'next step'}),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('a running turn in another project does not block a follow-up', t => {
@@ -178,6 +185,7 @@ test('a running turn in another project does not block a follow-up', t => {
 	f.start(projectA, threadA, 'turn-1');
 	t.deepEqual(f.service.queueFollowUp({...ref, text: 'next step'}), {
 		followUp: {text: 'next step', status: 'armed'},
+		stashes: [],
 	});
 });
 
@@ -190,6 +198,7 @@ test('follow-ups are keyed by project as well as thread', t => {
 	f.service.queueFollowUp({...ref, text: 'mine'});
 	t.deepEqual(f.service.get({projectId: projectB, threadId: threadA}), {
 		followUp: null,
+		stashes: [],
 	});
 });
 
@@ -211,7 +220,7 @@ test('no more than 128 threads hold a follow-up at once', t => {
 	refused(t, 'LIMIT', () =>
 		f.service.queueFollowUp({...extra, text: 'next step'}),
 	);
-	t.deepEqual(f.service.get(extra), {followUp: null});
+	t.deepEqual(f.service.get(extra), {followUp: null, stashes: []});
 	// A thread that already holds a follow-up can still replace it at the limit.
 	t.is(
 		f.service.queueFollowUp({
@@ -245,7 +254,7 @@ test('the byte cap is inclusive, and a replacement counts only its size change',
 	refused(t, 'LIMIT', () => queue(fits + 2, 'w'));
 	t.deepEqual(
 		f.service.get({projectId: projectA, threadId: `thread-${fits + 2}`}),
-		{followUp: null},
+		{followUp: null, stashes: []},
 	);
 });
 
@@ -256,7 +265,7 @@ test('an auto claim waits for a natural end even when the project looks idle', t
 	f.end(projectA, threadA);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}},
+		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
 	});
 });
 
@@ -266,7 +275,7 @@ test('a turn waiting for approval keeps its follow-up in both modes', t => {
 	f.service.queueFollowUp({...ref, text: 'next step'});
 	const kept: ClaimFollowUpResult = {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}},
+		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), kept);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'manual'}), kept);
@@ -278,7 +287,7 @@ test('claims wait while any thread in the project runs', t => {
 	f.start(projectA, threadB, 'turn-b');
 	const kept: ClaimFollowUpResult = {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}},
+		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), kept);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'manual'}), kept);
@@ -295,7 +304,7 @@ test('claims wait while any thread in the project runs', t => {
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('an interrupted turn holds its follow-up, so only a manual claim releases it', t => {
@@ -306,6 +315,7 @@ test('an interrupted turn holds its follow-up, so only a manual claim releases i
 	f.end(projectA, threadA);
 	const held: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	};
 	t.deepEqual(f.service.get(ref), held);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
@@ -324,7 +334,7 @@ test('an interrupted turn holds its follow-up, so only a manual claim releases i
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('a replacement follow-up is bound to the turn running when it was queued', t => {
@@ -349,7 +359,7 @@ test('a replacement follow-up is bound to the turn running when it was queued', 
 			'second',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('duplicate auto claim tokens can only be consumed once', t => {
@@ -384,6 +394,7 @@ test('holdFollowUp and onTurnStarted hold a stale armed follow-up so it cannot a
 	if (!claim.claimed) return;
 	t.deepEqual(f.service.holdFollowUp(ref), {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	});
 	t.false(
 		f.consumeClaim(
@@ -397,6 +408,7 @@ test('holdFollowUp and onTurnStarted hold a stale armed follow-up so it cannot a
 	g.service.onTurnStarted(projectA, threadA, 'turn-2');
 	t.deepEqual(g.service.get(ref), {
 		followUp: {text: 'from turn 1', status: 'held'},
+		stashes: [],
 	});
 	t.false(g.service.claimFollowUp({...ref, mode: 'auto'}).claimed);
 });
@@ -406,6 +418,7 @@ test('a reload after a natural end holds the follow-up for a manual claim only',
 	f.service.holdProject(projectA);
 	const held: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	};
 	t.deepEqual(f.service.get(ref), held);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
@@ -424,7 +437,7 @@ test('a reload after a natural end holds the follow-up for a manual claim only',
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('a natural end reported after a reload does not arm a held follow-up', t => {
@@ -437,6 +450,7 @@ test('a natural end reported after a reload does not arm a held follow-up', t =>
 	t.false(f.service.claimFollowUp({...ref, mode: 'auto'}).claimed);
 	t.deepEqual(f.service.get(ref), {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	});
 });
 
@@ -444,9 +458,9 @@ test('clearFollowUp removes the follow-up and can be repeated', t => {
 	const f = fixture();
 	f.start(projectA, threadA, 'turn-1');
 	f.service.queueFollowUp({...ref, text: 'next step'});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null});
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 });
 
 test('clearThread and clearProject remove only their own follow-ups', t => {
@@ -457,14 +471,16 @@ test('clearThread and clearProject remove only their own follow-ups', t => {
 		f.service.queueFollowUp({...target, text: 'next step'});
 	}
 	f.service.clearThread(projectA, threadA);
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 	t.deepEqual(f.service.get(sibling), {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	});
 	f.service.clearProject(projectA);
-	t.deepEqual(f.service.get(sibling), {followUp: null});
+	t.deepEqual(f.service.get(sibling), {followUp: null, stashes: []});
 	t.deepEqual(f.service.get(other), {
 		followUp: {text: 'next step', status: 'held'},
+		stashes: [],
 	});
 });
 
@@ -477,9 +493,10 @@ test('dispose clears every follow-up', t => {
 		text: 'second',
 	});
 	f.service.dispose();
-	t.deepEqual(f.service.get(ref), {followUp: null});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
 	t.deepEqual(f.service.get({projectId: projectB, threadId: threadC}), {
 		followUp: null,
+		stashes: [],
 	});
 });
 
@@ -498,4 +515,346 @@ test('a queue arriving for the previous turn cannot replace one for the active t
 		text: 'active turn follow-up',
 		status: 'armed',
 	});
+});
+
+// #73 stashes: text-only drafts that share the composer's bounded memory.
+const unknownId = '99999999-9999-4999-8999-999999999999';
+const fakeToken = '88888888-8888-4888-8888-888888888888';
+const emojiDraft = '😀'.repeat(MAX_STASH_LENGTH / 2);
+const emptyView = {followUp: null, stashes: []};
+
+function idAt(ids: readonly string[], index: number): string {
+	const id = ids[index];
+	if (id === undefined) throw new Error(`No stash at ${index}`);
+	return id;
+}
+
+// The newest stash comes first in every view.
+function newestStashId(state: ComposerThreadState): string {
+	return idAt(
+		state.stashes.map(stash => stash.id),
+		0,
+	);
+}
+
+test('stash limits are the ones set for issue #73', t => {
+	t.is(MAX_STASHES_PER_THREAD, 10);
+	t.is(MAX_STASH_PREVIEW_LENGTH, 80);
+	t.is(MAX_STASH_LENGTH, MAX_PROMPT_LENGTH);
+});
+
+test('stashes keep exact characters, newest first, and a claim returns the same text', t => {
+	const {service} = fixture();
+	const text = '  first line  \r\n\tsecond line with padding   ';
+	service.stashDraft({...ref, text: 'older draft'});
+	const state = service.stashDraft({...ref, text});
+	t.is(state.followUp, null);
+	t.deepEqual(
+		state.stashes.map(stash => stash.preview),
+		['first line', 'older draft'],
+	);
+	const stashId = newestStashId(state);
+	const claim = service.claimStash({...ref, stashId});
+	if (!claim.claimed) return t.fail('Expected the newest stash to be claimed');
+	t.is(claim.stashId, stashId);
+	t.is(claim.text, text);
+	t.truthy(claim.claimToken);
+	t.deepEqual(claim.state, state);
+});
+
+test('a preview is the first non-empty line, collapsed and cut to 80 characters', t => {
+	const {service} = fixture();
+	const words = 'word '.repeat(40).trim();
+	const state = service.stashDraft({
+		...ref,
+		text: `\n \n  ${words}   \nsecond line`,
+	});
+	t.is(
+		state.stashes[0]?.preview,
+		`${words.slice(0, MAX_STASH_PREVIEW_LENGTH - 1).trimEnd()}…`,
+	);
+	const emojiState = service.stashDraft({...ref, text: '😀'.repeat(100)});
+	t.is(
+		emojiState.stashes[0]?.preview,
+		`${'😀'.repeat(MAX_STASH_PREVIEW_LENGTH - 1)}…`,
+	);
+});
+
+test('whitespace-only drafts keep their exact text and have a readable preview', t => {
+	const {service} = fixture();
+	const text = '  \n\t ';
+	const state = service.stashDraft({...ref, text});
+	t.is(state.stashes[0]?.preview, 'whitespace-only draft');
+	const claim = service.claimStash(ref);
+	if (!claim.claimed) return t.fail('Expected the whitespace-only draft');
+	t.is(claim.text, text);
+});
+
+test('an empty stash is refused with VALIDATION and an over-long one with LIMIT, never truncated', t => {
+	const {service} = fixture();
+	refused(t, 'VALIDATION', () => service.stashDraft({...ref, text: ''}));
+	refused(t, 'LIMIT', () =>
+		service.stashDraft({...ref, text: 'x'.repeat(MAX_STASH_LENGTH + 1)}),
+	);
+	t.deepEqual(service.get(ref), emptyView);
+	const longest = 'x'.repeat(MAX_STASH_LENGTH);
+	const state = service.stashDraft({...ref, text: longest});
+	const claim = service.claimStash({...ref, stashId: newestStashId(state)});
+	if (!claim.claimed) return t.fail('Expected the longest stash to be claimed');
+	t.is(claim.text, longest);
+});
+
+test('a thread holds at most 10 stashes, and the 11th is refused until one is consumed', t => {
+	const {service} = fixture();
+	const ids: string[] = [];
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		ids.push(
+			newestStashId(service.stashDraft({...ref, text: `draft ${index}`})),
+		);
+	refused(t, 'LIMIT', () => service.stashDraft({...ref, text: 'one too many'}));
+	t.is(service.get(ref).stashes.length, MAX_STASHES_PER_THREAD);
+	const oldest = idAt(ids, 0);
+	const claim = service.claimStash({...ref, stashId: oldest});
+	if (!claim.claimed) return t.fail('Expected the oldest stash to be claimed');
+	service.consumeStash({...ref, stashId: oldest, claimToken: claim.claimToken});
+	t.is(
+		service.stashDraft({...ref, text: 'fits now'}).stashes.length,
+		MAX_STASHES_PER_THREAD,
+	);
+});
+
+test('stashes are kept per project and thread, and a claim or consume cannot cross threads', t => {
+	const {service} = fixture();
+	const stashId = newestStashId(
+		service.stashDraft({...ref, text: 'only for thread A'}),
+	);
+	const sibling = {projectId: projectA, threadId: threadB};
+	t.deepEqual(service.get(sibling), emptyView);
+	t.deepEqual(service.claimStash({...sibling, stashId}), {
+		claimed: false,
+		state: emptyView,
+	});
+	t.deepEqual(
+		service.consumeStash({...sibling, stashId, claimToken: fakeToken}),
+		emptyView,
+	);
+	refused(t, 'NOT_FOUND', () =>
+		service.claimStash({projectId: projectB, threadId: threadA, stashId}),
+	);
+	t.is(service.get(ref).stashes.length, 1);
+});
+
+test('claimStash without an id claims only when exactly one stash is stored', t => {
+	const {service} = fixture();
+	t.deepEqual(service.claimStash(ref), {claimed: false, state: emptyView});
+	service.stashDraft({...ref, text: 'first'});
+	t.true(service.claimStash(ref).claimed);
+	const state = service.stashDraft({...ref, text: 'second'});
+	t.deepEqual(service.claimStash(ref), {claimed: false, state});
+});
+
+test('claimStash with an unknown id claims nothing, and a consumed stash is gone', t => {
+	const {service} = fixture();
+	const state = service.stashDraft({...ref, text: 'keep me'});
+	const stashId = newestStashId(state);
+	t.deepEqual(service.claimStash({...ref, stashId: unknownId}), {
+		claimed: false,
+		state,
+	});
+	const claim = service.claimStash({...ref, stashId});
+	if (!claim.claimed) return t.fail('Expected a claim');
+	t.deepEqual(
+		service.consumeStash({...ref, stashId, claimToken: claim.claimToken}),
+		emptyView,
+	);
+	t.deepEqual(service.claimStash({...ref, stashId}), {
+		claimed: false,
+		state: emptyView,
+	});
+});
+
+test('consumeStash removes a stash only with the token of its latest claim', t => {
+	const {service} = fixture();
+	const stashId = newestStashId(
+		service.stashDraft({...ref, text: 'restore once'}),
+	);
+	const before = service.get(ref);
+	t.deepEqual(
+		service.consumeStash({...ref, stashId, claimToken: fakeToken}),
+		before,
+	);
+	const first = service.claimStash({...ref, stashId});
+	const second = service.claimStash({...ref, stashId});
+	if (!first.claimed || !second.claimed) return t.fail('Expected two claims');
+	t.not(first.claimToken, second.claimToken);
+	t.deepEqual(
+		service.consumeStash({...ref, stashId, claimToken: first.claimToken}),
+		before,
+	);
+	t.deepEqual(
+		service.consumeStash({...ref, stashId, claimToken: second.claimToken}),
+		emptyView,
+	);
+});
+
+test('stash bytes count toward the shared cap as UTF-8 and free it on consume', t => {
+	const {service} = fixture();
+	// Each stash is 200,000 UTF-8 bytes plus a 319-byte preview, so twenty fit under the 4 MiB cap.
+	const ids: string[] = [];
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		ids.push(newestStashId(service.stashDraft({...ref, text: emojiDraft})));
+	const sibling = {projectId: projectA, threadId: threadB};
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		service.stashDraft({...sibling, text: emojiDraft});
+	const third = {projectId: projectB, threadId: threadC};
+	refused(t, 'LIMIT', () => service.stashDraft({...third, text: emojiDraft}));
+	const stashId = idAt(ids, 0);
+	const claim = service.claimStash({...ref, stashId});
+	if (!claim.claimed) return t.fail('Expected a claim');
+	service.consumeStash({...ref, stashId, claimToken: claim.claimToken});
+	t.is(service.stashDraft({...third, text: emojiDraft}).stashes.length, 1);
+});
+
+test('stashes count toward the shared thread cap', t => {
+	const threads = Array.from(
+		{length: MAX_COMPOSER_THREADS + 1},
+		(_, index): [string, string] => [projectA, `thread-${index}`],
+	);
+	const {service} = fixture(threads);
+	for (const [projectId, threadId] of threads.slice(0, MAX_COMPOSER_THREADS))
+		service.stashDraft({projectId, threadId, text: 'one'});
+	refused(t, 'LIMIT', () =>
+		service.stashDraft({
+			projectId: projectA,
+			threadId: `thread-${MAX_COMPOSER_THREADS}`,
+			text: 'one',
+		}),
+	);
+	t.is(
+		service.get({projectId: projectA, threadId: 'thread-0'}).stashes.length,
+		1,
+	);
+});
+
+test('holds, turn events and a reload never drop stashes', t => {
+	const f = fixture();
+	f.start(projectA, threadA, 'turn-1');
+	const stashId = newestStashId(
+		f.service.stashDraft({...ref, text: 'keep through turns'}),
+	);
+	f.service.queueFollowUp({...ref, text: 'queued next'});
+	f.service.onTurnInterrupted(projectA, threadA, 'turn-1');
+	f.service.holdAll();
+	f.service.holdOtherThreads(projectA, threadB);
+	f.service.holdProject(projectA);
+	f.end(projectA, threadA);
+	f.service.onTurnEndedNatural(projectA, threadA, 'turn-1');
+	t.deepEqual(
+		f.service.get(ref).stashes.map(stash => stash.id),
+		[stashId],
+	);
+	t.is(f.service.get(ref).followUp?.status, 'held');
+});
+
+test('clearThread, clearProject and dispose remove their stashes', t => {
+	const f = fixture();
+	f.service.stashDraft({...ref, text: 'thread a'});
+	f.service.stashDraft({
+		projectId: projectA,
+		threadId: threadB,
+		text: 'thread b',
+	});
+	f.service.stashDraft({
+		projectId: projectB,
+		threadId: threadC,
+		text: 'project b',
+	});
+	f.service.clearThread(projectA, threadA);
+	t.deepEqual(f.service.get(ref), emptyView);
+	t.is(
+		f.service.get({projectId: projectA, threadId: threadB}).stashes.length,
+		1,
+	);
+	f.service.clearProject(projectA);
+	t.deepEqual(
+		f.service.get({projectId: projectA, threadId: threadB}),
+		emptyView,
+	);
+	t.is(
+		f.service.get({projectId: projectB, threadId: threadC}).stashes.length,
+		1,
+	);
+	f.service.dispose();
+	t.deepEqual(
+		f.service.get({projectId: projectB, threadId: threadC}),
+		emptyView,
+	);
+	const after = {projectId: projectB, threadId: threadC};
+	t.is(
+		f.service.stashDraft({...after, text: 'after dispose'}).stashes.length,
+		1,
+	);
+});
+
+test('clearing a thread frees its stash bytes for the shared cap', t => {
+	const f = fixture();
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		f.service.stashDraft({...ref, text: emojiDraft});
+	const sibling = {projectId: projectA, threadId: threadB};
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		f.service.stashDraft({...sibling, text: emojiDraft});
+	const third = {projectId: projectB, threadId: threadC};
+	refused(t, 'LIMIT', () => f.service.stashDraft({...third, text: emojiDraft}));
+	f.service.clearThread(projectA, threadA);
+	for (let index = 0; index < MAX_STASHES_PER_THREAD; index++)
+		f.service.stashDraft({...third, text: emojiDraft});
+	t.is(f.service.get(third).stashes.length, MAX_STASHES_PER_THREAD);
+});
+
+test('stash changes are refused for unknown or view-only threads', t => {
+	const f = fixture();
+	const stashId = newestStashId(
+		f.service.stashDraft({...ref, text: 'before view only'}),
+	);
+	const unknown = {projectId: projectA, threadId: 'not-a-thread'};
+	refused(t, 'NOT_FOUND', () =>
+		f.service.stashDraft({...unknown, text: 'draft'}),
+	);
+	refused(t, 'NOT_FOUND', () => f.service.claimStash({...unknown, stashId}));
+	refused(t, 'NOT_FOUND', () =>
+		f.service.consumeStash({...unknown, stashId, claimToken: fakeToken}),
+	);
+	f.makeViewOnly(projectA, threadA);
+	refused(t, 'DENIED', () => f.service.stashDraft({...ref, text: 'draft'}));
+	refused(t, 'DENIED', () => f.service.claimStash({...ref, stashId}));
+	refused(t, 'DENIED', () =>
+		f.service.consumeStash({...ref, stashId, claimToken: fakeToken}),
+	);
+	t.deepEqual(
+		f.service.get(ref).stashes.map(stash => stash.id),
+		[stashId],
+	);
+});
+
+test('stashing and restoring never queue or send a follow-up', t => {
+	const f = endedFollowUp('armed text');
+	const stashId = newestStashId(
+		f.service.stashDraft({...ref, text: 'a different draft'}),
+	);
+	const claim = f.service.claimStash({...ref, stashId});
+	if (!claim.claimed) return t.fail('Expected a claim');
+	f.service.consumeStash({...ref, stashId, claimToken: claim.claimToken});
+	t.deepEqual(f.service.get(ref), {
+		followUp: {text: 'armed text', status: 'armed'},
+		stashes: [],
+	});
+});
+
+test('stash IDs are random, so identical drafts stay separate', t => {
+	const {service} = fixture();
+	const first = service.stashDraft({...ref, text: 'same text'});
+	const second = service.stashDraft({...ref, text: 'same text'});
+	t.is(second.stashes.length, 2);
+	t.not(second.stashes[0]?.id, second.stashes[1]?.id);
+	t.is(second.stashes[1]?.id, newestStashId(first));
 });

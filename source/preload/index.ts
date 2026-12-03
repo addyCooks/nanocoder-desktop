@@ -19,6 +19,12 @@ const api: DesktopApi = {
 			ipcRenderer.invoke(COMPOSER_CHANNELS.holdFollowUp, request),
 		claimFollowUp: request =>
 			ipcRenderer.invoke(COMPOSER_CHANNELS.claimFollowUp, request),
+		stashDraft: request =>
+			ipcRenderer.invoke(COMPOSER_CHANNELS.stashDraft, request),
+		claimStash: request =>
+			ipcRenderer.invoke(COMPOSER_CHANNELS.claimStash, request),
+		consumeStash: request =>
+			ipcRenderer.invoke(COMPOSER_CHANNELS.consumeStash, request),
 	},
 	files: {
 		list: request => ipcRenderer.invoke(FILES_CHANNELS.list, request),

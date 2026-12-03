@@ -3,17 +3,22 @@ import {
 	createFollowUpController,
 	type FollowUpClaim,
 	type FollowUpViewState,
+	type StashClaim,
 } from '@/renderer/composer-queue';
+import type {DraftStash} from '@/shared/composer';
+import type {ThreadRequest} from '@/shared/ipc';
 
 const emptyFollowUp: FollowUpViewState = {
 	projectId: null,
 	threadId: null,
 	loaded: false,
 	followUp: null,
+	stashes: [],
 	pending: false,
 	claiming: null,
 	error: null,
 };
+const noStashes: DraftStash[] = [];
 
 export function useFollowUp(projectId: string | null, threadId: string | null) {
 	const [state, setState] = useState<FollowUpViewState>(emptyFollowUp);
@@ -64,8 +69,27 @@ export function useFollowUp(projectId: string | null, threadId: string | null) {
 			model.current?.claimManual() ?? Promise.resolve({status: 'unavailable'}),
 		[],
 	);
+	const stashDraft = useCallback(
+		(target: ThreadRequest, text: string) =>
+			model.current?.stashDraft(target, text) ?? Promise.resolve(false),
+		[],
+	);
+	const claimStash = useCallback(
+		(target: ThreadRequest, stashId: string): Promise<StashClaim> =>
+			model.current?.claimStash(target, stashId) ??
+			Promise.resolve({status: 'unavailable'}),
+		[],
+	);
+	const consumeStash = useCallback(
+		(target: ThreadRequest, stashId: string, claimToken: string) =>
+			model.current?.consumeStash(target, stashId, claimToken) ??
+			Promise.resolve(false),
+		[],
+	);
 	return {
 		followUp: matches ? state.followUp : null,
+		stashes: matches ? state.stashes : noStashes,
+		loaded: matches && state.loaded,
 		pending: matches && state.pending,
 		error: matches ? state.error : null,
 		refresh,
@@ -74,5 +98,8 @@ export function useFollowUp(projectId: string | null, threadId: string | null) {
 		hold,
 		claimAuto,
 		claimManual,
+		stashDraft,
+		claimStash,
+		consumeStash,
 	};
 }

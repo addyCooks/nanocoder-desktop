@@ -546,7 +546,7 @@ test('terminal auto-start is off by default and checked when enabled', t => {
 test('shortcuts starts with the shared bindings', t => {
 	const mac = render('shortcuts');
 	t.true(mac.includes('<h3>shortcuts</h3><dl class="shortcut-list">'));
-	t.is(count(mac, 'class="shortcut-row"'), 9);
+	t.is(count(mac, 'class="shortcut-row"'), 10);
 	for (const [label, keys] of [
 		['command palette', '⌘K'],
 		['new thread', '⌘N'],
@@ -554,13 +554,14 @@ test('shortcuts starts with the shared bindings', t => {
 		['go to file', '⌘P'],
 		['send message', 'Enter'],
 		['insert a newline', 'Shift+Enter'],
+		['stash or restore draft', '⌘S'],
 		['close a menu or dialog', 'Esc'],
 		['keyboard shortcuts', '?'],
 		['choose an option in the focused approval request', '1–9'],
 	])
 		t.true(mac.includes(`<dt>${label}</dt><dd><kbd>${keys}</kbd></dd>`), label);
 	const other = render('shortcuts', {mac: false});
-	for (const keys of ['Ctrl+K', 'Ctrl+N', 'Ctrl+F', 'Ctrl+P'])
+	for (const keys of ['Ctrl+K', 'Ctrl+N', 'Ctrl+F', 'Ctrl+P', 'Ctrl+S'])
 		t.true(other.includes(`<kbd>${keys}</kbd>`));
 	t.false(other.includes('⌘'));
 });

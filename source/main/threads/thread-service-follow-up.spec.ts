@@ -204,9 +204,7 @@ test('natural end_turn allows one atomic auto-claim of an armed follow-up (#70)'
 		...scope,
 		text: correction,
 	});
-	t.deepEqual(queued, {
-		followUp: {text: correction, status: 'armed'},
-	});
+	t.deepEqual(queued.followUp, {text: correction, status: 'armed'});
 
 	for (const file of readdirSync(root).filter(name =>
 		name.startsWith('desktop.sqlite'),
@@ -222,7 +220,7 @@ test('natural end_turn allows one atomic auto-claim of an armed follow-up (#70)'
 	// While running, auto-claim must not release.
 	t.deepEqual(composer.claimFollowUp({...scope, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: correction, status: 'armed'}},
+		state: {followUp: {text: correction, status: 'armed'}, stashes: []},
 	});
 
 	await service.answerThreadPermission({
@@ -237,8 +235,9 @@ test('natural end_turn allows one atomic auto-claim of an armed follow-up (#70)'
 	if (!claim.claimed) return;
 	t.is(claim.text, correction);
 	// Claim does not delete until promptThread admits the follow-up turn.
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: correction, status: 'armed'},
+	t.deepEqual(composer.get(scope).followUp, {
+		text: correction,
+		status: 'armed',
 	});
 	const nextTurn = service.promptThread({
 		...scope,
@@ -268,7 +267,7 @@ test('natural end_turn allows one atomic auto-claim of an armed follow-up (#70)'
 	}
 	await nextTurn;
 	t.deepEqual(await seenPrompts(), [original, correction]);
-	t.deepEqual(composer.get(scope), {followUp: null});
+	t.is(composer.get(scope).followUp, null);
 	// Reusing the old claim token is refused.
 	await t.throwsAsync(
 		() =>
@@ -312,9 +311,7 @@ test('a failed user-event commit leaves the queued follow-up held and unsent', a
 		}),
 	);
 	t.false(dispatched);
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: claim.text, status: 'held'},
-	});
+	t.deepEqual(composer.get(scope).followUp, {text: claim.text, status: 'held'});
 });
 
 test('switching away and back during prompt preparation invalidates an automatic claim', async t => {
@@ -369,9 +366,7 @@ test('switching away and back during prompt preparation invalidates an automatic
 	}
 	await sending;
 	t.false(dispatched);
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: claim.text, status: 'held'},
-	});
+	t.deepEqual(composer.get(scope).followUp, {text: claim.text, status: 'held'});
 });
 
 test('cancelling a running turn holds the follow-up so only manual claim releases it (#70)', async t => {
@@ -395,12 +390,13 @@ test('cancelling a running turn holds the follow-up so only manual claim release
 	await service.cancelThread(scope);
 	t.deepEqual(await turn, {stopReason: 'cancelled'});
 
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: 'held after cancel', status: 'held'},
+	t.deepEqual(composer.get(scope).followUp, {
+		text: 'held after cancel',
+		status: 'held',
 	});
 	t.deepEqual(composer.claimFollowUp({...scope, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: 'held after cancel', status: 'held'}},
+		state: {followUp: {text: 'held after cancel', status: 'held'}, stashes: []},
 	});
 	const claim = composer.claimFollowUp({...scope, mode: 'manual'});
 	t.true(claim.claimed);
@@ -424,7 +420,7 @@ test('cancelling a running turn holds the follow-up so only manual claim release
 		});
 	}
 	await manualTurn;
-	t.deepEqual(composer.get(scope), {followUp: null});
+	t.is(composer.get(scope).followUp, null);
 });
 
 test('follow-ups queued after Cancel stay held when ACP races to end_turn (#70)', async t => {
@@ -483,8 +479,9 @@ test('starting a regular turn holds an unclaimed armed follow-up from an earlier
 		await service.promptThread({...scope, text: 'fresh prompt turn two'}),
 		{stopReason: 'end_turn'},
 	);
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: 'stale follow-up from turn one', status: 'held'},
+	t.deepEqual(composer.get(scope).followUp, {
+		text: 'stale follow-up from turn one',
+		status: 'held',
 	});
 	t.false(composer.claimFollowUp({...scope, mode: 'auto'}).claimed);
 });
@@ -516,12 +513,14 @@ test('a non-end_turn stop reason holds the follow-up instead of auto-claiming it
 	release.resolve();
 	t.deepEqual(await turn, {stopReason: 'max_tokens'});
 
-	t.deepEqual(composer.get(scope), {
-		followUp: {text: 'must stay held on max_tokens', status: 'held'},
+	t.deepEqual(composer.get(scope).followUp, {
+		text: 'must stay held on max_tokens',
+		status: 'held',
 	});
 	t.deepEqual(composer.claimFollowUp({...scope, mode: 'auto'}), {
 		claimed: false,
 		state: {
+			stashes: [],
 			followUp: {text: 'must stay held on max_tokens', status: 'held'},
 		},
 	});

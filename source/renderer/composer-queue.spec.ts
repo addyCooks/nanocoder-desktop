@@ -11,7 +11,9 @@ import {
 } from '@/renderer/composer-queue';
 import {
 	type ClaimFollowUpResult,
+	type ClaimStashResult,
 	type ComposerThreadState,
+	type DraftStash,
 	type QueuedFollowUp,
 } from '@/shared/composer';
 import {type IpcResult} from '@/shared/ipc';
@@ -94,6 +96,18 @@ function fakeBridge() {
 		claimFollowUp: [] as Array<
 			Waiting<FollowUpScope & {mode: FollowUpTrigger}, ClaimFollowUpResult>
 		>,
+		stashDraft: [] as Array<
+			Waiting<FollowUpScope & {text: string}, ComposerThreadState>
+		>,
+		claimStash: [] as Array<
+			Waiting<FollowUpScope & {stashId?: string}, ClaimStashResult>
+		>,
+		consumeStash: [] as Array<
+			Waiting<
+				FollowUpScope & {stashId: string; claimToken: string},
+				ComposerThreadState
+			>
+		>,
 	};
 	const hold = <Input, Result>(
 		queue: Array<Waiting<Input, Result>>,
@@ -108,6 +122,9 @@ function fakeBridge() {
 		clearFollowUp: input => hold(waiting.clearFollowUp, input),
 		holdFollowUp: input => hold(waiting.holdFollowUp, input),
 		claimFollowUp: input => hold(waiting.claimFollowUp, input),
+		stashDraft: input => hold(waiting.stashDraft, input),
+		claimStash: input => hold(waiting.claimStash, input),
+		consumeStash: input => hold(waiting.consumeStash, input),
 	};
 	return {bridge, waiting};
 }
@@ -127,10 +144,15 @@ const followUp = (
 	text: string,
 	status: QueuedFollowUpStatus = 'held',
 ): QueuedFollowUp => ({text, status});
-const composerState = (value: QueuedFollowUp | null): ComposerThreadState => ({
-	followUp: value,
-});
-const threadState = (value: QueuedFollowUp | null) => ok(composerState(value));
+const composerState = (
+	value: QueuedFollowUp | null,
+	stashes: DraftStash[] = [],
+): ComposerThreadState => ({followUp: value, stashes});
+const threadState = (
+	value: QueuedFollowUp | null,
+	stashes: DraftStash[] = [],
+) => ok(composerState(value, stashes));
+const stash = (id: string, preview: string): DraftStash => ({id, preview});
 const claimed = (
 	text: string,
 	value: QueuedFollowUp | null = null,
@@ -162,9 +184,10 @@ async function openThread(
 	waiting: ReturnType<typeof fakeBridge>['waiting'],
 	threadId: string,
 	value: QueuedFollowUp | null,
+	stashes: DraftStash[] = [],
 ) {
 	const opening = controller.select('project', threadId);
-	next(waiting.get).answer(threadState(value));
+	next(waiting.get).answer(threadState(value, stashes));
 	await opening;
 }
 
@@ -180,6 +203,7 @@ test('selecting a thread loads its queued follow-up', async t => {
 		threadId: 'thread',
 		loaded: true,
 		followUp: followUp('check the logs', 'armed'),
+		stashes: [],
 		pending: false,
 		claiming: null,
 		error: null,
@@ -326,4 +350,204 @@ test('a read started before a claim settled cannot overwrite the claimed state',
 	next(waiting.get).answer(threadState(followUp('for a', 'armed')));
 	await reading;
 	t.is(controller.getState().followUp, null);
+});
+
+const stashScope = {projectId: 'project', threadId: 'thread'};
+
+test('stash requests wait until the controller selection matches the rendered thread (#73)', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null);
+	const nextScope = {...stashScope, threadId: 'other'};
+	t.false(await controller.stashDraft(nextScope, 'draft for the next thread'));
+	t.deepEqual(await controller.claimStash(nextScope, 's1'), {
+		status: 'unavailable',
+	});
+	t.false(await controller.consumeStash(nextScope, 's1', 'stash-token'));
+	t.is(waiting.stashDraft.length, 0);
+	t.is(waiting.claimStash.length, 0);
+	t.is(waiting.consumeStash.length, 0);
+});
+
+test('stashing a draft stores it for the selected thread and lists it first', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null);
+	const stashing = controller.stashDraft(stashScope, 'fix the login bug');
+	t.deepEqual(waiting.stashDraft[0].input, {
+		projectId: 'project',
+		threadId: 'thread',
+		text: 'fix the login bug',
+	});
+	next(waiting.stashDraft).answer(
+		threadState(null, [stash('s1', 'fix the login bug')]),
+	);
+	t.true(await stashing);
+	t.deepEqual(controller.getState().stashes, [
+		stash('s1', 'fix the login bug'),
+	]);
+	t.is(controller.getState().error, null);
+});
+
+test('a refused stash keeps the existing stashes and shows why', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [stash('s1', 'older')]);
+	const stashing = controller.stashDraft(stashScope, 'new draft');
+	next(waiting.stashDraft).answer(refused('the stash is full'));
+	t.false(await stashing);
+	t.deepEqual(controller.getState().stashes, [stash('s1', 'older')]);
+	t.is(controller.getState().error, 'the stash is full');
+});
+
+test('an empty draft and an unselected thread send no stash', async t => {
+	const {controller, waiting} = fixture();
+	t.false(await controller.stashDraft(stashScope, 'x'));
+	await openThread(controller, waiting, 'thread', null);
+	t.false(await controller.stashDraft(stashScope, ''));
+	t.is(waiting.stashDraft.length, 0);
+});
+
+test('claiming a stash returns its text and token, and keeps it listed until consumed', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [
+		stash('s1', 'fix the bug'),
+	]);
+	const claiming = controller.claimStash(stashScope, 's1');
+	t.deepEqual(waiting.claimStash[0].input, {
+		projectId: 'project',
+		threadId: 'thread',
+		stashId: 's1',
+	});
+	next(waiting.claimStash).answer(
+		ok<ClaimStashResult>({
+			claimed: true,
+			stashId: 's1',
+			claimToken: 'stash-token-1',
+			text: 'fix the bug',
+			state: composerState(null, [stash('s1', 'fix the bug')]),
+		}),
+	);
+	t.deepEqual(await claiming, {
+		status: 'claimed',
+		projectId: 'project',
+		threadId: 'thread',
+		stashId: 's1',
+		text: 'fix the bug',
+		claimToken: 'stash-token-1',
+	});
+	t.deepEqual(controller.getState().stashes, [stash('s1', 'fix the bug')]);
+});
+
+test('claiming without an id asks main for the only stash, and an unclaimed answer is unavailable', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [stash('s1', 'only')]);
+	const claiming = controller.claimStash(stashScope);
+	t.is(waiting.claimStash[0].input.stashId, undefined);
+	next(waiting.claimStash).answer(
+		ok<ClaimStashResult>({
+			claimed: false,
+			state: composerState(null, [stash('s1', 'only')]),
+		}),
+	);
+	t.deepEqual(await claiming, {status: 'unavailable'});
+});
+
+test('a second stash claim is refused while one is in flight', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [
+		stash('s1', 'a'),
+		stash('s2', 'b'),
+	]);
+	const first = controller.claimStash(stashScope, 's1');
+	t.deepEqual(await controller.claimStash(stashScope, 's2'), {status: 'busy'});
+	t.is(waiting.claimStash.length, 1);
+	next(waiting.claimStash).answer(
+		ok<ClaimStashResult>({
+			claimed: false,
+			state: composerState(null, [stash('s1', 'a'), stash('s2', 'b')]),
+		}),
+	);
+	t.deepEqual(await first, {status: 'unavailable'});
+});
+
+test('a refused stash claim keeps the stash and reports why', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [stash('s1', 'a')]);
+	const claiming = controller.claimStash(stashScope, 's1');
+	next(waiting.claimStash).answer(refused('the stash is busy'));
+	t.deepEqual(await claiming, {status: 'failed', message: 'the stash is busy'});
+	t.deepEqual(controller.getState().stashes, [stash('s1', 'a')]);
+	t.is(controller.getState().error, 'the stash is busy');
+});
+
+test('a claim that throws reports a plain reason and releases the claim', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [stash('s1', 'a')]);
+	const claiming = controller.claimStash(stashScope, 's1');
+	next(waiting.claimStash).fail(new Error('ipc closed'));
+	t.deepEqual(await claiming, {
+		status: 'failed',
+		message: 'the stashed draft could not be restored',
+	});
+	const again = controller.claimStash(stashScope, 's1');
+	t.is(waiting.claimStash.length, 1);
+	next(waiting.claimStash).answer(
+		ok<ClaimStashResult>({
+			claimed: false,
+			state: composerState(null, [stash('s1', 'a')]),
+		}),
+	);
+	t.deepEqual(await again, {status: 'unavailable'});
+});
+
+test('consuming a claimed stash removes only that stash, using its claim token', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [
+		stash('s1', 'a'),
+		stash('s2', 'b'),
+	]);
+	const consuming = controller.consumeStash(stashScope, 's1', 'stash-token-1');
+	t.deepEqual(waiting.consumeStash[0].input, {
+		projectId: 'project',
+		threadId: 'thread',
+		stashId: 's1',
+		claimToken: 'stash-token-1',
+	});
+	next(waiting.consumeStash).answer(threadState(null, [stash('s2', 'b')]));
+	t.true(await consuming);
+	t.deepEqual(controller.getState().stashes, [stash('s2', 'b')]);
+});
+
+test('a stash write that settles after a thread switch never changes the new thread', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null);
+	const stashing = controller.stashDraft(stashScope, 'for the first thread');
+	const switching = controller.select('project', 'other');
+	next(waiting.get).answer(threadState(null, [stash('o1', 'for other')]));
+	await switching;
+	next(waiting.stashDraft).answer(
+		threadState(null, [stash('t1', 'for the first thread')]),
+	);
+	await stashing;
+	t.is(controller.getState().threadId, 'other');
+	t.deepEqual(controller.getState().stashes, [stash('o1', 'for other')]);
+});
+
+test('switching threads clears the previous thread stashes at once', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', null, [stash('s1', 'a')]);
+	const switching = controller.select('project', 'other');
+	t.deepEqual(controller.getState().stashes, []);
+	next(waiting.get).answer(threadState(null, []));
+	await switching;
+});
+
+test('a stash write keeps the queued follow-up that its answer carries', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'thread', followUp('for a', 'armed'));
+	const stashing = controller.stashDraft(stashScope, 'new draft');
+	next(waiting.stashDraft).answer(
+		threadState(followUp('for a', 'armed'), [stash('s1', 'new draft')]),
+	);
+	t.true(await stashing);
+	t.deepEqual(controller.getState().followUp, followUp('for a', 'armed'));
+	t.deepEqual(controller.getState().stashes, [stash('s1', 'new draft')]);
 });

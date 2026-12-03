@@ -100,10 +100,13 @@ test('the preload bridge exposes typed methods only', async () => {
 	});
 	expect(nested.composer).toEqual([
 		'claimFollowUp',
+		'claimStash',
 		'clearFollowUp',
+		'consumeStash',
 		'get',
 		'holdFollowUp',
 		'queueFollowUp',
+		'stashDraft',
 	]);
 	expect(nested.files).toEqual(
 		['list', 'onEvent', 'openInEditor', 'preview', 'reveal', 'search'].sort(),

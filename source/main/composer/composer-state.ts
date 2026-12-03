@@ -2,12 +2,17 @@ import {randomUUID} from 'node:crypto';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {
 	type ClaimFollowUpResult,
+	type ClaimStashResult,
 	type ComposerRequests,
 	type ComposerThreadState,
+	type DraftStash,
 	type FollowUpClaimToken,
 	MAX_COMPOSER_BYTES,
 	MAX_COMPOSER_THREADS,
 	MAX_FOLLOW_UP_LENGTH,
+	MAX_STASH_LENGTH,
+	MAX_STASH_PREVIEW_LENGTH,
+	MAX_STASHES_PER_THREAD,
 } from '@/shared/composer';
 
 export interface ComposerStateOptions {
@@ -35,6 +40,9 @@ export interface ComposerStateService {
 	claimFollowUp(
 		request: ComposerRequests['claimFollowUp'],
 	): ClaimFollowUpResult;
+	stashDraft(request: ComposerRequests['stashDraft']): ComposerThreadState;
+	claimStash(request: ComposerRequests['claimStash']): ClaimStashResult;
+	consumeStash(request: ComposerRequests['consumeStash']): ComposerThreadState;
 	canConsumeClaim(
 		projectId: string,
 		threadId: string,
@@ -79,11 +87,18 @@ interface FollowUpEntry {
 	claimMode: FollowUpClaimToken['mode'] | null;
 }
 
+interface StashEntry extends DraftStash {
+	text: string;
+	bytes: number;
+	claimToken: string | null;
+}
+
 // Memory only: the text is never written to disk or to a log.
 interface ThreadEntry {
 	projectId: string;
 	followUp: FollowUpEntry | null;
 	reservedFollowUp: {token: string; entry: FollowUpEntry} | null;
+	stashes: StashEntry[];
 	bytes: number;
 }
 
@@ -95,7 +110,23 @@ function viewOf(entry: ThreadEntry | undefined): ComposerThreadState {
 	const followUp = entry?.followUp;
 	return {
 		followUp: followUp ? {text: followUp.text, status: followUp.status} : null,
+		stashes: (entry?.stashes ?? []).map(({id, preview}) => ({id, preview})),
 	};
+}
+
+// The first non-empty line, collapsed and cut to the preview limit.
+function firstLinePreview(text: string): string {
+	const line =
+		text
+			.split(/\r?\n/u)
+			.map(part => part.replace(/\s+/gu, ' ').trim())
+			.find(part => part.length > 0) ?? 'whitespace-only draft';
+	const chars = Array.from(line);
+	if (chars.length <= MAX_STASH_PREVIEW_LENGTH) return line;
+	return `${chars
+		.slice(0, MAX_STASH_PREVIEW_LENGTH - 1)
+		.join('')
+		.trimEnd()}…`;
 }
 
 export function createComposerStateService(
@@ -107,7 +138,12 @@ export function createComposerStateService(
 
 	const pruneIfEmpty = (key: string) => {
 		const entry = entries.get(key);
-		if (entry && entry.followUp === null && entry.reservedFollowUp === null) {
+		if (
+			entry &&
+			entry.followUp === null &&
+			entry.reservedFollowUp === null &&
+			entry.stashes.length === 0
+		) {
 			storedBytes -= entry.bytes;
 			entries.delete(key);
 		}
@@ -136,6 +172,7 @@ export function createComposerStateService(
 				projectId,
 				followUp: null,
 				reservedFollowUp: null,
+				stashes: [],
 				bytes: 0,
 			};
 			entries.set(key, entry);
@@ -304,6 +341,77 @@ export function createComposerStateService(
 				claimToken: followUp.token,
 				state: viewOf(entry),
 			};
+		},
+		stashDraft({projectId, threadId, text}) {
+			requireMutableThread(projectId, threadId);
+			if (text.length === 0)
+				throw new IpcFailure('VALIDATION', 'There is no draft text to stash');
+			// A longer draft is refused, never cut down.
+			if (text.length > MAX_STASH_LENGTH)
+				throw new IpcFailure('LIMIT', 'The draft is too long to stash');
+			const key = keyOf(projectId, threadId);
+			const existing = entries.get(key);
+			if ((existing?.stashes.length ?? 0) >= MAX_STASHES_PER_THREAD)
+				throw new IpcFailure('LIMIT', 'Too many stashed drafts in this thread');
+			const preview = firstLinePreview(text);
+			const bytes = Buffer.byteLength(text) + Buffer.byteLength(preview);
+			ensureCapacity(
+				key,
+				bytes,
+				'Too many threads hold composer text',
+				'Too much composer text is held in memory',
+			);
+			const entry = getOrCreate(key, projectId);
+			entry.stashes.unshift({
+				id: randomUUID(),
+				text,
+				preview,
+				bytes,
+				claimToken: null,
+			});
+			entry.bytes += bytes;
+			storedBytes += bytes;
+			return viewOf(entry);
+		},
+		claimStash({projectId, threadId, stashId}) {
+			requireMutableThread(projectId, threadId);
+			const entry = entries.get(keyOf(projectId, threadId));
+			if (!entry || entry.stashes.length === 0)
+				return {claimed: false, state: viewOf(entry)};
+			let index = -1;
+			if (stashId !== undefined) {
+				index = entry.stashes.findIndex(item => item.id === stashId);
+			} else if (entry.stashes.length === 1) {
+				index = 0;
+			}
+			if (index < 0) return {claimed: false, state: viewOf(entry)};
+			const target = entry.stashes[index];
+			// Each claim issues a new token, so only the latest claim can consume.
+			target.claimToken = randomUUID();
+			return {
+				claimed: true,
+				stashId: target.id,
+				claimToken: target.claimToken,
+				text: target.text,
+				state: viewOf(entry),
+			};
+		},
+		consumeStash({projectId, threadId, stashId, claimToken}) {
+			requireMutableThread(projectId, threadId);
+			const key = keyOf(projectId, threadId);
+			const entry = entries.get(key);
+			if (entry) {
+				const index = entry.stashes.findIndex(
+					item => item.id === stashId && item.claimToken === claimToken,
+				);
+				if (index >= 0) {
+					const [removed] = entry.stashes.splice(index, 1);
+					entry.bytes -= removed.bytes;
+					storedBytes -= removed.bytes;
+					pruneIfEmpty(key);
+				}
+			}
+			return viewOf(entries.get(key));
 		},
 		canConsumeClaim(projectId, threadId, claim, text, admittingTurnId) {
 			return (

@@ -2,6 +2,7 @@ import * as React from 'react';
 import type {AttachmentChip} from '@/renderer/attachments';
 import {composerEnter} from '@/renderer/composer-key';
 import {composerStatusCopy} from '@/renderer/composer-queue';
+import {stashCountLabel} from '@/renderer/draft-stash';
 import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
 import {keyHint} from '@/renderer/overlay-model';
@@ -14,7 +15,7 @@ import {
 import {SlashSuggestions} from '@/renderer/stream-commands';
 import type {Transcript} from '@/renderer/transcript';
 import {Button} from '@/renderer/ui';
-import type {QueuedFollowUp} from '@/shared/composer';
+import type {DraftStash, QueuedFollowUp} from '@/shared/composer';
 import {
 	type DefaultMode,
 	MAX_PROMPT_LENGTH,
@@ -47,6 +48,10 @@ export interface ComposerProps {
 	onRemoveAttachment?(id: string): void;
 	followUp?: QueuedFollowUp | null;
 	followUpPending?: boolean;
+	stashes?: readonly DraftStash[];
+	stashMenuOpen?: boolean;
+	onStashMenuOpenChange?(open: boolean): void;
+	onRestoreStash?(stashId: string): void;
 	promptHistory?: readonly string[];
 	historyScope?: string;
 	inputRef?: React.RefObject<HTMLTextAreaElement | null>;
@@ -116,6 +121,18 @@ export function Composer(props: ComposerProps) {
 	const noteId = `${id}-note`;
 	const optionsId = `${id}-options`;
 	const [optionsOpen, setOptionsOpen] = React.useState(false);
+	const stashes = props.stashes ?? [];
+	const stashSlot = React.useRef<HTMLDivElement>(null);
+	const stashMenuOpen = props.stashMenuOpen === true;
+	const stashOpenedFromInput = React.useRef(false);
+	React.useEffect(() => {
+		// A list opened by the shortcut moves focus to its trigger, where the arrow keys work.
+		if (!stashMenuOpen) return;
+		stashOpenedFromInput.current = document.activeElement === input.current;
+		stashSlot.current
+			?.querySelector<HTMLButtonElement>('[role="combobox"]')
+			?.focus();
+	}, [input, stashMenuOpen]);
 	const [historyState, setHistoryState] = React.useState<{
 		scope: string | undefined;
 		walk: PromptHistoryWalk;
@@ -437,6 +454,29 @@ export function Composer(props: ComposerProps) {
 						</button>
 					</div>
 					<div className="composer-control-group composer-send-actions">
+						{stashes.length > 0 && (
+							<div className="composer-stash" ref={stashSlot}>
+								<Dropdown
+									className="composer-pill composer-stash-menu"
+									placement="up"
+									align="end"
+									aria-label="stashed drafts"
+									value=""
+									placeholder={stashCountLabel(stashes.length)}
+									options={stashes.map(stash => ({
+										value: stash.id,
+										label: stash.preview,
+									}))}
+									open={stashMenuOpen}
+									onOpenChange={props.onStashMenuOpenChange}
+									onEscape={() => {
+										if (stashOpenedFromInput.current) input.current?.focus();
+									}}
+									disabled={props.followUpPending === true}
+									onChange={id => props.onRestoreStash?.(id)}
+								/>
+							</div>
+						)}
 						{options.length ? (
 							options.map(option => (
 								<Dropdown

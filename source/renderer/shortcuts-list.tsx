@@ -22,6 +22,10 @@ export function ShortcutsList({mac}: {mac: boolean}) {
 			<ShortcutRow label="go to file" keys={<kbd>{`${modifier}P`}</kbd>} />
 			<ShortcutRow label="send message" keys={<kbd>Enter</kbd>} />
 			<ShortcutRow label="insert a newline" keys={<kbd>Shift+Enter</kbd>} />
+			<ShortcutRow
+				label="stash or restore draft"
+				keys={<kbd>{`${modifier}S`}</kbd>}
+			/>
 			<ShortcutRow label="close a menu or dialog" keys={<kbd>Esc</kbd>} />
 			<ShortcutRow label="keyboard shortcuts" keys={<kbd>?</kbd>} />
 			<ShortcutRow
