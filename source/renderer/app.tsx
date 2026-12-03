@@ -24,7 +24,7 @@ import {
 	removeAttachment,
 } from '@/renderer/attachments';
 import {BackgroundProjects} from '@/renderer/background-projects';
-import {BrowserPanel} from '@/renderer/browser-panel';
+import {ConnectedBrowserPanel} from '@/renderer/browser-panel';
 import {Composer} from '@/renderer/composer';
 import {ConversationStream} from '@/renderer/conversation-stream';
 import {copyContent} from '@/renderer/copy-content';
@@ -785,22 +785,20 @@ export function App() {
 			: null;
 	const browserOpen = useOncePerOpen({
 		open: browserTabOpen,
-		ready:
-			workspaceSettings.loaded &&
-			!browser.loading &&
-			browser.snapshot !== null &&
-			browser.snapshot.projectId === projectId,
+		ready: workspaceSettings.loaded && browser.ready,
 		run: () => {
 			const targetUrl = workspaceSettings.settings.browserDefaultUrl;
+			const state = browser.controller?.getState();
 			if (
 				targetUrl &&
+				state?.projectId === projectId &&
 				shouldOpenBrowserDefault({
 					browserTabOpen,
 					projectId,
 					defaultUrl: targetUrl,
-					snapshot: browser.snapshot,
-					pending: browser.pending,
-					loading: browser.loading,
+					snapshot: state.snapshot,
+					pending: state.pending,
+					loading: state.loading,
 				})
 			)
 				void browser.open(targetUrl);
@@ -1199,10 +1197,6 @@ export function App() {
 				(await workspaceSettings.update(patch)).ok,
 			browser: {
 				projectId,
-				snapshot: browser.snapshot,
-				profiles: browser.profiles,
-				pending: browser.pending,
-				error: browser.error,
 				setProfile: onBrowserSetProfile,
 				createProfile: browser.createProfile,
 				deleteProfile: onBrowserDeleteProfile,
@@ -1215,6 +1209,7 @@ export function App() {
 			retention,
 			mac: navigator.platform.startsWith('Mac'),
 		},
+		browserController: browser.controller,
 	};
 
 	return (
@@ -1510,49 +1505,32 @@ export function App() {
 										onOpenEditor={openInEditor}
 										onReveal={reveal}
 										browser={
-											<BrowserPanel
+											<ConnectedBrowserPanel
+												projectId={projectId}
+												browser={browser}
 												projectName={
 													currentProject?.displayName ?? 'selected project'
 												}
-												snapshot={browser.snapshot}
-												publicSites={browser.publicSites}
-												nanocoderBrowser={browser.nanocoderBrowser}
-												sites={browser.snapshot?.agent.sites ?? []}
-												profiles={browser.profiles}
-												loading={browser.loading}
-												pending={browser.pending}
-												error={browser.error}
 												suspended={modalOpen || inspector !== 'browser'}
-												onOpen={browser.open}
-												onNavigate={browser.navigate}
-												onBounds={browser.setBounds}
-												onPublicSites={browser.setPublicSites}
-												onNanocoderBrowser={browser.setNanocoderBrowser}
-												onAgentPaused={browser.setAgentPaused}
-												onInterruptAgent={browser.interruptAgent}
-												onForgetSite={browser.forgetSite}
-												onAllowAndOpen={browser.allowAndOpen}
 												onProfile={onBrowserSetProfile}
-												onCreateProfile={browser.createProfile}
 												onDeleteProfile={onBrowserDeleteProfile}
 												onClearData={onBrowserClearData}
-												onOpenExternal={browser.openExternal}
 												attachReason={attachReason}
-												pageAttached={attached.some(
-													item =>
-														item.kind === 'browser-page' &&
-														item.url === browser.snapshot?.url &&
-														'displayTitle' in item &&
-														item.displayTitle ===
-															reviewedPageTitle(browser.snapshot.title ?? ''),
-												)}
-												onSendToChat={url => {
+												pageAttached={snapshot =>
+													attached.some(
+														item =>
+															item.kind === 'browser-page' &&
+															item.url === snapshot?.url &&
+															'displayTitle' in item &&
+															item.displayTitle ===
+																reviewedPageTitle(snapshot.title ?? ''),
+													)
+												}
+												onSendToChat={(url, title) => {
 													attach({
 														kind: 'browser-page',
 														url,
-														displayTitle: reviewedPageTitle(
-															browser.snapshot?.title ?? '',
-														),
+														displayTitle: reviewedPageTitle(title),
 													});
 													setArchiveFor(null);
 													setImportFor(null);

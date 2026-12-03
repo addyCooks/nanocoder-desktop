@@ -1,4 +1,5 @@
 import * as React from 'react';
+import type {BrowserController} from '@/renderer/browser-controller';
 import {
 	CapabilitiesDialogBody,
 	CapabilitiesDialogFooter,
@@ -21,11 +22,12 @@ import {
 } from '@/renderer/projects-dialog';
 import type {RuntimeDialogProps} from '@/renderer/runtime-dialog';
 import {
+	type SettingsBrowserProps,
 	SettingsDialog,
 	type SettingsDialogProps,
 } from '@/renderer/settings-dialog';
-
 import {type ThreadUsage, UsageBody} from '@/renderer/usage-body';
+import {useBrowserView} from '@/renderer/use-browser';
 
 export interface WorkspaceDialogsProps {
 	usage: ThreadUsage | null;
@@ -35,7 +37,34 @@ export interface WorkspaceDialogsProps {
 	runtime: RuntimeDialogProps;
 	capabilities: CapabilitiesDialogProps;
 	diagnostics: DiagnosticsDialogProps | null;
-	settings: Omit<SettingsDialogProps, 'onClose'>;
+	settings: Omit<SettingsDialogProps, 'onClose' | 'browser'> & {
+		browser: Omit<
+			SettingsBrowserProps,
+			'snapshot' | 'profiles' | 'pending' | 'error'
+		>;
+	};
+	browserController: BrowserController | null;
+}
+
+// Follows the browser itself, so the app does not re-render for its changes.
+function BrowserSettingsDialog({
+	browser,
+	controller,
+	...props
+}: Omit<SettingsDialogProps, 'browser'> & {
+	browser: WorkspaceDialogsProps['settings']['browser'];
+	controller: BrowserController | null;
+}): React.ReactElement {
+	const {snapshot, profiles, pending, error} = useBrowserView(
+		controller,
+		browser.projectId,
+	);
+	return (
+		<SettingsDialog
+			{...props}
+			browser={{...browser, snapshot, profiles, pending, error}}
+		/>
+	);
 }
 
 // Renders inside the shared overlay dialog, which owns focus return and Escape.
@@ -48,6 +77,7 @@ export function WorkspaceDialogs({
 	capabilities,
 	diagnostics,
 	settings,
+	browserController,
 }: WorkspaceDialogsProps): React.ReactElement | null {
 	const closeLabel = 'dismiss dialog';
 	switch (kind) {
@@ -114,8 +144,9 @@ export function WorkspaceDialogs({
 		case 'runtime':
 		case 'settings':
 			return (
-				<SettingsDialog
+				<BrowserSettingsDialog
 					{...settings}
+					controller={browserController}
 					runtime={runtime}
 					initialSection={
 						kind === 'runtime' ? 'runtime' : settings.initialSection

@@ -1,4 +1,10 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react';
 import {
 	BrowserController,
 	type BrowserSettingsWriter,
@@ -15,19 +21,28 @@ interface UseBrowserOptions {
 	updateSettings?: BrowserSettingsWriter;
 }
 
+const noSubscription = () => () => {};
+const nothing = () => null;
+
+const ready = (state: BrowserState | null, projectId: string | null) =>
+	state?.projectId === projectId &&
+	!state.loading &&
+	state.snapshot?.projectId === projectId;
+
+// The app follows only whether the browser is ready, so page and profile
+// changes re-render the browser panel and settings dialog alone.
 export function useBrowser(
 	projectId: string | null,
 	options?: UseBrowserOptions,
 ) {
-	const [state, setState] = useState<BrowserState | null>(null);
-	const controller = useRef<BrowserController | null>(null);
+	const [controller, setController] = useState<BrowserController | null>(null);
 	const updateSettings = useRef(options?.updateSettings);
 	updateSettings.current = options?.updateSettings;
 	const managedSettings = Boolean(options?.updateSettings);
 	useEffect(() => {
 		const model = new BrowserController(
 			window.desktop,
-			setState,
+			() => {},
 			managedSettings
 				? patch =>
 						updateSettings.current
@@ -35,15 +50,15 @@ export function useBrowser(
 							: window.desktop.updateSettings({patch})
 				: undefined,
 		);
-		controller.current = model;
+		setController(model);
 		return () => {
 			model.dispose();
-			if (controller.current === model) controller.current = null;
+			setController(current => (current === model ? null : current));
 		};
 	}, [managedSettings]);
 	useEffect(() => {
-		void controller.current?.select(projectId);
-	}, [projectId]);
+		void controller?.select(projectId);
+	}, [controller, projectId]);
 	const publicBrowsingEnabled = options?.settings?.publicBrowsingEnabled;
 	const nanocoderBrowserEnabled = options?.settings?.nanocoderBrowserEnabled;
 	useEffect(() => {
@@ -52,11 +67,74 @@ export function useBrowser(
 			nanocoderBrowserEnabled === undefined
 		)
 			return;
-		controller.current?.syncSettings({
+		controller?.syncSettings({
 			publicBrowsingEnabled,
 			nanocoderBrowserEnabled,
 		});
-	}, [publicBrowsingEnabled, nanocoderBrowserEnabled]);
+	}, [controller, publicBrowsingEnabled, nanocoderBrowserEnabled]);
+	return {
+		controller,
+		ready: useSyncExternalStore(
+			controller?.subscribe ?? noSubscription,
+			controller ? () => ready(controller.getState(), projectId) : () => false,
+		),
+		open: useCallback(
+			(input: string) => controller?.open(input) ?? Promise.resolve(false),
+			[controller],
+		),
+		navigate: (action: BrowserNavigation) => {
+			void controller?.navigate(action);
+		},
+		setPublicSites: (enabled: boolean) => {
+			void controller?.setPublicSites(enabled);
+		},
+		setNanocoderBrowser: (enabled: boolean) => {
+			void controller?.setNanocoderBrowser(enabled);
+		},
+		setAgentPaused: (paused: boolean) => {
+			void controller?.setAgentPaused(paused);
+		},
+		interruptAgent: () => {
+			void controller?.interruptAgent();
+		},
+		forgetSite: (origin: string) => {
+			void controller?.forgetSite(origin);
+		},
+		setProfile: (profile: string) => {
+			void controller?.setProfile(profile);
+		},
+		createProfile: (name: string) =>
+			controller?.createProfile(name) ?? Promise.resolve(false),
+		deleteProfile: (id: string) =>
+			controller?.deleteProfile(id) ?? Promise.resolve(false),
+		clearData: (profile: string) =>
+			controller?.clearData(profile) ?? Promise.resolve(false),
+		openExternal: () => {
+			void controller?.openExternal();
+		},
+		allowAndOpen: (url: string) => {
+			void controller?.allowAndOpen(url);
+		},
+		setBounds: useCallback(
+			(bounds: BrowserBounds | null) => {
+				controller?.setBounds(bounds);
+			},
+			[controller],
+		),
+	};
+}
+
+export type BrowserActions = ReturnType<typeof useBrowser>;
+
+export function useBrowserView(
+	controller: BrowserController | null,
+	projectId: string | null,
+) {
+	const state = useSyncExternalStore(
+		controller?.subscribe ?? noSubscription,
+		controller?.getState ?? nothing,
+		nothing,
+	);
 	const current = state?.projectId === projectId ? state : null;
 	return {
 		snapshot: current?.snapshot ?? null,
@@ -66,46 +144,5 @@ export function useBrowser(
 		loading: current?.loading ?? true,
 		pending: current?.pending ?? false,
 		error: current?.error ?? null,
-		open: useCallback(
-			(input: string) =>
-				controller.current?.open(input) ?? Promise.resolve(false),
-			[],
-		),
-		navigate: (action: BrowserNavigation) => {
-			void controller.current?.navigate(action);
-		},
-		setPublicSites: (enabled: boolean) => {
-			void controller.current?.setPublicSites(enabled);
-		},
-		setNanocoderBrowser: (enabled: boolean) => {
-			void controller.current?.setNanocoderBrowser(enabled);
-		},
-		setAgentPaused: (paused: boolean) => {
-			void controller.current?.setAgentPaused(paused);
-		},
-		interruptAgent: () => {
-			void controller.current?.interruptAgent();
-		},
-		forgetSite: (origin: string) => {
-			void controller.current?.forgetSite(origin);
-		},
-		setProfile: (profile: string) => {
-			void controller.current?.setProfile(profile);
-		},
-		createProfile: (name: string) =>
-			controller.current?.createProfile(name) ?? Promise.resolve(false),
-		deleteProfile: (id: string) =>
-			controller.current?.deleteProfile(id) ?? Promise.resolve(false),
-		clearData: (profile: string) =>
-			controller.current?.clearData(profile) ?? Promise.resolve(false),
-		openExternal: () => {
-			void controller.current?.openExternal();
-		},
-		allowAndOpen: (url: string) => {
-			void controller.current?.allowAndOpen(url);
-		},
-		setBounds: useCallback((bounds: BrowserBounds | null) => {
-			controller.current?.setBounds(bounds);
-		}, []),
 	};
 }
