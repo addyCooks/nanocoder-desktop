@@ -29,6 +29,28 @@ export function Button({
 	);
 }
 
+export function LoadingMark() {
+	return <span className="ui-loading-mark" aria-hidden="true" />;
+}
+
+export function Loading({
+	className,
+	children,
+}: {
+	className?: string;
+	children: React.ReactNode;
+}) {
+	return (
+		<p
+			role="status"
+			className={className ? `ui-loading ${className}` : 'ui-loading'}
+		>
+			<LoadingMark />
+			{children}
+		</p>
+	);
+}
+
 // Header turn states are plain: a coloured glyph and an ink word. ACP states keep their pill.
 const badges = {
 	running: {glyph: '●', label: 'running', tone: 'running', plain: true},

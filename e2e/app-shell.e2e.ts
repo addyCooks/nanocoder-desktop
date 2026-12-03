@@ -653,6 +653,25 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 					expect(panelBox.y).toBe(5);
 					expect(panelBox.height).toBe(890);
 					expect(headerBox.x + headerBox.width + 5).toBe(panelBox.x);
+					const edge = page.getByRole('separator', {
+						name: 'resize side panel',
+					});
+					const grip = await edge.boundingBox();
+					if (!grip) throw new Error('Missing side panel handle');
+					const x = grip.x + grip.width / 2;
+					const y = grip.y + grip.height / 2;
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					await expect(edge).toHaveAttribute('data-dragging');
+					await expect(edge).not.toBeFocused();
+					// The native browser view takes the release, so the drag only sees a buttonless move.
+					await edge.dispatchEvent('pointermove', {
+						buttons: 0,
+						clientX: x,
+						clientY: y,
+					});
+					await expect(edge).not.toHaveAttribute('data-dragging');
+					await page.mouse.up();
 				}
 				const close = panel.getByRole('button', {
 					name: width < 947 ? 'back to chat' : 'close panel',

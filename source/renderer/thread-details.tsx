@@ -4,7 +4,7 @@ import {Icon} from '@/renderer/icons';
 import {shortRoot} from '@/renderer/recency';
 import type {Transcript} from '@/renderer/transcript';
 import {transcriptRowKeys} from '@/renderer/transcript-find';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import type {ProjectInfo, ThreadInfo} from '@/shared/ipc';
 import type {ReviewStatus} from '@/shared/review';
 import {subagentLabel} from '@/shared/subagents';
@@ -70,10 +70,14 @@ function GitDetails({
 			current = false;
 		};
 	}, [projectId]);
-	if (!review?.available) {
+	if (!review)
+		return (
+			<Loading className="thread-details-muted">reading Git status…</Loading>
+		);
+	if (!review.available) {
 		return (
 			<p role="status" className="thread-details-muted">
-				{review?.reason ?? 'Loading Git status…'}
+				{review.reason}
 			</p>
 		);
 	}

@@ -26,6 +26,7 @@ import {
 	clearTranscriptFind,
 	paintTranscriptFind,
 } from '@/renderer/transcript-highlights';
+import {Loading} from '@/renderer/ui';
 import {displayName} from '@/shared/files';
 import type {
 	ProjectFileLocation,
@@ -576,6 +577,7 @@ interface StreamFind {
 export function ConversationStream({
 	transcript,
 	running,
+	restoring = false,
 	children,
 	onStopTurn,
 	stopping = false,
@@ -590,6 +592,7 @@ export function ConversationStream({
 }: {
 	transcript: Transcript;
 	running: boolean;
+	restoring?: boolean;
 	children?: React.ReactNode;
 	onStopTurn?: () => Promise<void>;
 	stopping?: boolean;
@@ -774,6 +777,11 @@ export function ConversationStream({
 						data-stop-reason={stopReason}
 						data-empty={transcript.items.length === 0 || undefined}
 					>
+						{restoring && transcript.items.length === 0 && (
+							<Loading className="stream-restoring">
+								restoring saved history…
+							</Loading>
+						)}
 						{transcript.items.length > 0 &&
 							(stream.dayTime === undefined ? (
 								<p className="stream-day-label" title={untimedHistoryTitle}>

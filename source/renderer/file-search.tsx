@@ -9,6 +9,7 @@ import {
 } from '@/renderer/file-picker-controller';
 import {parentPath} from '@/renderer/files-controller';
 import {Icon} from '@/renderer/icons';
+import {Loading} from '@/renderer/ui';
 import {displayName} from '@/shared/files';
 
 export function FileSearch({
@@ -178,11 +179,13 @@ export function FileSearch({
 					})}
 				</div>
 			) : state.open ? (
-				<p className="palette-empty" role="status">
-					{state.status === 'loading'
-						? 'searching project files…'
-						: 'no matching files in this project.'}
-				</p>
+				state.status === 'loading' ? (
+					<Loading className="palette-empty">searching project files…</Loading>
+				) : (
+					<p className="palette-empty" role="status">
+						no matching files in this project.
+					</p>
+				)
 			) : null}
 		</div>
 	);

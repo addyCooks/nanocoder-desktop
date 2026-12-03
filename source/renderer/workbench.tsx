@@ -6,7 +6,7 @@ import {FileTree} from '@/renderer/file-tree';
 import {Icon} from '@/renderer/icons';
 import {keyHint} from '@/renderer/overlay-model';
 import {ReviewPanel, type ReviewPanelHandle} from '@/renderer/review-panel';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import type {useFiles} from '@/renderer/use-files';
 import type {useReview} from '@/renderer/use-review';
 import type {PromptAttachment} from '@/shared/ipc';
@@ -195,7 +195,7 @@ export function Workbench({
 							</details>
 							{files.state.directories['']?.status === 'loading' &&
 								!files.state.directories[''].listing && (
-									<p role="status">reading the project…</p>
+									<Loading>reading the project…</Loading>
 								)}
 							{files.state.directories['']?.status === 'error' &&
 								!files.state.directories[''].listing && (

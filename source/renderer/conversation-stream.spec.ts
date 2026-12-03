@@ -525,3 +525,18 @@ test('FILE-03 only main-annotated project locations and plan file URIs render as
 		),
 	);
 });
+
+test('an empty thread restoring its history shows a loading row', t => {
+	const html = renderToStaticMarkup(
+		createElement(ConversationStream, {
+			transcript: emptyTranscript,
+			running: false,
+			restoring: true,
+		}),
+	);
+	t.regex(
+		html,
+		/<p role="status" class="ui-loading[^"]*">.*restoring saved history…<\/p>/,
+	);
+	t.notRegex(render([]), /restoring saved history/);
+});

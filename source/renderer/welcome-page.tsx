@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
 import {dayAge, shortRoot} from '@/renderer/recency';
-import {Button, Card, Divider} from '@/renderer/ui';
+import {Button, Card, Divider, LoadingMark} from '@/renderer/ui';
 import type {IpcResult, NanocoderRuntime, ProjectInfo} from '@/shared/ipc';
 
 export interface WelcomePageProps {
@@ -57,7 +57,7 @@ export function WelcomePage({
 			)}
 			{runtime?.ok && (
 				<Button className="welcome-open" onClick={onConnect} disabled={busy}>
-					<Icon name="folder" />
+					{connecting ? <LoadingMark /> : <Icon name="folder" />}
 					{connecting ? 'starting Nanocoder' : 'open a project folder'}
 				</Button>
 			)}

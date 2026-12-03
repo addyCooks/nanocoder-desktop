@@ -6,6 +6,7 @@ import {
 	treeKey,
 } from '@/renderer/files-controller';
 import {Icon} from '@/renderer/icons';
+import {LoadingMark} from '@/renderer/ui';
 import {displayName} from '@/shared/files';
 import type {ReviewMark} from '@/shared/review';
 
@@ -27,6 +28,7 @@ export function formatSize(bytes: number | null): string {
 }
 
 function glyph(row: EntryRow) {
+	if (row.busy) return <LoadingMark />;
 	if (row.expandable)
 		return <Icon name={row.expanded ? 'collapse' : 'expand'} size={14} />;
 	return row.kind === 'file' ? <Icon name="file" size={14} /> : null;

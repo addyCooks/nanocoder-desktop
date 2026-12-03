@@ -22,6 +22,7 @@ import {
 	mountedDiffRows,
 	scrollTopForRow,
 } from '@/renderer/diff-virtual';
+import {Dropdown} from '@/renderer/dropdown';
 import {FindBar} from '@/renderer/find-bar';
 import {
 	closeFind,
@@ -48,7 +49,7 @@ import {
 	type ReviewInteractions,
 	reviewSelectionReason,
 } from '@/renderer/review-interaction';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import type {ReviewScrollPositions} from '@/renderer/use-review';
 import {displayName} from '@/shared/files';
 import type {PromptAttachment} from '@/shared/ipc';
@@ -840,7 +841,7 @@ export function ReviewPanel({
 		return state.status === 'error' ? (
 			<p role="alert">{state.error}</p>
 		) : (
-			<p role="status">reading the repository…</p>
+			<Loading>reading the repository…</Loading>
 		);
 	if (!value.available)
 		return (
@@ -925,7 +926,7 @@ export function ReviewPanel({
 				</div>
 			)}
 			{state.diff?.status === 'loading' && !state.diff.value && (
-				<p role="status">reading the diff…</p>
+				<Loading>reading the diff…</Loading>
 			)}
 			{state.diff?.status === 'error' && <p role="alert">{state.diff.error}</p>}
 			{state.diff?.value?.kind === 'text' && interactionIdentity && (
@@ -978,19 +979,16 @@ export function ReviewPanel({
 		<div className="review-panel">
 			{state.status === 'error' && <p role="alert">{state.error}</p>}
 			<div className="review-filters" role="group" aria-label="filter changes">
-				<select
+				<Dropdown
 					aria-label="filter changes"
 					value={state.filter}
-					onChange={event =>
-						onFilter(event.currentTarget.value as ReviewFilter)
-					}
-				>
-					{FILTERS.map(filter => (
-						<option key={filter.id} value={filter.id}>
-							{filter.label}
-						</option>
-					))}
-				</select>
+					options={FILTERS.map(filter => ({
+						value: filter.id,
+						label: filter.label,
+					}))}
+					placement="down"
+					onChange={value => onFilter(value as ReviewFilter)}
+				/>
 				<Button
 					className="review-tool"
 					onClick={onRefresh}

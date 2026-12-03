@@ -294,8 +294,7 @@ test('approval parts have named actions and no new contrast gaps in either theme
 	await expect(card).toBeVisible();
 	const dialog = card.getByRole('alertdialog');
 	await expect(dialog).toBeFocused();
-	await expect(card).toHaveCSS('outline-width', '2px');
-	await expect(card).toHaveCSS('outline-style', 'solid');
+	await expect(card).toHaveCSS('outline-style', 'none');
 	const switcher = page.getByRole('button', {
 		name: 'switch project',
 		exact: true,

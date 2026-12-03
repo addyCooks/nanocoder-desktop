@@ -20,6 +20,7 @@ import {
 	test,
 } from '@playwright/test';
 import type {DesktopApi} from '@/shared/desktop-api';
+import {choose} from './qa/dropdown';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {visibleTextContrast} from './qa/ui-contrast';
@@ -540,11 +541,11 @@ test('SP-08 GIT-02 GIT-03 the review lists the real work tree, including changes
 	await expect(list.getByRole('button', {name: /b\.ts/})).toContainText(
 		'staged modified',
 	);
-	await changeFilter().selectOption('staged');
+	await choose(changeFilter(), 'staged');
 	await expect(list.getByRole('listitem')).toHaveCount(1);
-	await changeFilter().selectOption('unstaged');
+	await choose(changeFilter(), 'unstaged');
 	await expect(list.getByRole('listitem')).toHaveCount(2);
-	await changeFilter().selectOption('all');
+	await choose(changeFilter(), 'all');
 	await list.getByRole('button', {name: /README\.md/}).click();
 	await expect(page.getByText('edited by the user')).toBeVisible();
 	const shortcuts = page.getByRole('button', {name: 'diff shortcuts'});
@@ -641,7 +642,7 @@ test('SP-08 GIT-05 GIT-04 after a turn the files its tools edited are labelled, 
 	await expect(
 		list.getByRole('button', {name: /README\.md/}),
 	).not.toContainText('touched');
-	await changeFilter().selectOption('touched');
+	await choose(changeFilter(), 'touched');
 	await expect(list.getByRole('listitem')).toHaveCount(1);
 	await list.getByRole('button', {name: /src\/a\.ts/}).click();
 	const lines = page.getByRole('listbox', {
@@ -1097,9 +1098,10 @@ test('GIT-03 mixed staged and unstaged files honour the active filter for click 
 	}
 	await openWorkbenchTab(page, 'review');
 	const filters = page.getByRole('group', {name: 'filter changes'});
-	await filters
-		.getByRole('combobox', {name: 'filter changes'})
-		.selectOption('staged');
+	await choose(
+		filters.getByRole('combobox', {name: 'filter changes'}),
+		'staged',
+	);
 	const list = page.getByRole('list', {name: 'changed files'});
 	const rows = list.locator('button.review-entry');
 	const first = rows.first();

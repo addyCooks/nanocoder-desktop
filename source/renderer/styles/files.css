@@ -719,16 +719,6 @@
 	color: var(--colors-on-surface-muted);
 }
 
-.review-filters select {
-	min-height: 28px;
-	padding: 2px 8px;
-	border: 1px solid var(--colors-stroke);
-	border-radius: var(--rounded-md);
-	background: var(--colors-surface);
-	color: var(--colors-on-surface);
-	font: inherit;
-}
-
 .ui-button.review-tool {
 	flex: none;
 	width: 28px;

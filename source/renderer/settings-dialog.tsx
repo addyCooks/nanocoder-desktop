@@ -10,7 +10,7 @@ import {
 import {validateBrowserDefaultInput} from '@/renderer/settings-controller';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import type {EffectiveTheme, ThemeChoice} from '@/renderer/theme';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import type {BrowserProfileList, BrowserSnapshot} from '@/shared/browser';
 import {bodyFonts, codeFonts} from '@/shared/fonts';
 import type {
@@ -107,8 +107,6 @@ function Appearance({
 >) {
 	const {theme} = settings;
 	const themeLabel = React.useId();
-	const bodyFontId = React.useId();
-	const codeFontId = React.useId();
 	return (
 		<>
 			<section className="settings-preference">
@@ -149,40 +147,36 @@ function Appearance({
 				<h4>Typography</h4>
 				<div className="font-choices">
 					<div className="font-choice">
-						<label htmlFor={bodyFontId}>Body font</label>
+						<span>Body font</span>
 						<span className="font-sample">
 							Review the changes before sending.
 						</span>
-						<select
-							id={bodyFontId}
+						<Dropdown
+							aria-label="Body font"
 							value={settings.bodyFont}
-							onChange={event =>
+							options={bodyFonts.map(font => ({value: font, label: font}))}
+							placement="down"
+							onChange={value =>
 								void onUpdateSettings({
-									bodyFont: bodyFonts[event.currentTarget.selectedIndex],
+									bodyFont: value as (typeof bodyFonts)[number],
 								})
 							}
-						>
-							{bodyFonts.map(font => (
-								<option key={font}>{font}</option>
-							))}
-						</select>
+						/>
 					</div>
 					<div className="font-choice">
-						<label htmlFor={codeFontId}>Code font</label>
+						<span>Code font</span>
 						<code className="font-sample">const changedFiles = 3;</code>
-						<select
-							id={codeFontId}
+						<Dropdown
+							aria-label="Code font"
 							value={settings.codeFont}
-							onChange={event =>
+							options={codeFonts.map(font => ({value: font, label: font}))}
+							placement="down"
+							onChange={value =>
 								void onUpdateSettings({
-									codeFont: codeFonts[event.currentTarget.selectedIndex],
+									codeFont: value as (typeof codeFonts)[number],
 								})
 							}
-						>
-							{codeFonts.map(font => (
-								<option key={font}>{font}</option>
-							))}
-						</select>
+						/>
 					</div>
 				</div>
 			</section>
@@ -366,9 +360,9 @@ function AgentControl({
 					</Button>
 				</div>
 			) : (
-				<p className="settings-note" role="status">
-					reading the browser state for this project.
-				</p>
+				<Loading className="settings-note">
+					reading the browser state for this project…
+				</Loading>
 			)}
 			{sites.length > 0 ? (
 				<ul className="settings-list" aria-label="always allowed sites">
@@ -453,9 +447,9 @@ function Profiles({
 		return (
 			<section className="settings-group" aria-label="browser profiles">
 				<h4>browser profiles</h4>
-				<p className="settings-note" role="status">
-					reading the profiles for this project.
-				</p>
+				<Loading className="settings-note">
+					reading the profiles for this project…
+				</Loading>
 			</section>
 		);
 	const current = profiles.current;
@@ -709,11 +703,7 @@ export function SettingsDialog(props: SettingsDialogProps) {
 				tabIndex={0}
 			>
 				<h3>{section}</h3>
-				{props.saving && (
-					<p className="settings-note" role="status">
-						saving…
-					</p>
-				)}
+				{props.saving && <Loading className="settings-note">saving…</Loading>}
 				{props.error && (
 					<p className="settings-alert" role="alert">
 						{props.error}

@@ -7,7 +7,7 @@ import type {
 } from '@/renderer/terminal-controller';
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {type TerminalHandle, TerminalView} from '@/renderer/terminal-view';
-import {Button} from '@/renderer/ui';
+import {Button, LoadingMark} from '@/renderer/ui';
 import {useTerminalOutput} from '@/renderer/use-terminal';
 import {latestLocalUrl} from '@/shared/local-url';
 import type {TerminalSnapshot} from '@/shared/terminal';
@@ -102,7 +102,16 @@ export function TerminalPanel({
 					{snapshot?.shell && ` · ${snapshot.shell.split(/[\\/]/u).at(-1)}`}
 				</span>
 				<span className="terminal-state" role="status">
-					{running ? '●' : status === 'failed' ? '✕' : '○'} {status}
+					{status === 'starting' || status === 'loading' ? (
+						<LoadingMark />
+					) : running ? (
+						'●'
+					) : status === 'failed' ? (
+						'✕'
+					) : (
+						'○'
+					)}{' '}
+					{status}
 					{snapshot?.exitCode !== null && snapshot?.exitCode !== undefined
 						? ` (${snapshot.exitCode})`
 						: ''}

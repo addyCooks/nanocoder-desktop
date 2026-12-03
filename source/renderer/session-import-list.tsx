@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
 import {recencyLabel} from '@/renderer/recency';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import type {DiscoveredSession} from '@/shared/ipc';
 
 export interface SessionImportListProps {
@@ -68,6 +68,11 @@ export function SessionImportList(
 				<p role="alert" className="session-import-note">
 					{props.error}
 				</p>
+			)}
+			{props.loading && (
+				<Loading className="session-import-note">
+					loading saved session metadata…
+				</Loading>
 			)}
 			{!props.loading && props.sessions.length === 0 && (
 				<p className="session-import-note">

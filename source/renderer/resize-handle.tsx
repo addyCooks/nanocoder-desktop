@@ -30,6 +30,10 @@ export function ResizeHandle(props: ResizeHandleProps) {
 	const [dragging, setDragging] = React.useState(false);
 	const resize = (size: number) =>
 		props.onResize(clampSize(size, props.min, props.max));
+	const stop = () => {
+		start.current = null;
+		setDragging(false);
+	};
 	return (
 		<div
 			role="separator"
@@ -53,20 +57,19 @@ export function ResizeHandle(props: ResizeHandleProps) {
 			}}
 			onPointerMove={event => {
 				if (!start.current) return;
+				if (event.buttons === 0) {
+					stop();
+					return;
+				}
 				const pointer = props.axis === 'x' ? event.clientX : event.clientY;
 				resize(
 					start.current.size +
 						(pointer - start.current.pointer) * props.direction,
 				);
 			}}
-			onPointerUp={() => {
-				start.current = null;
-				setDragging(false);
-			}}
-			onPointerCancel={() => {
-				start.current = null;
-				setDragging(false);
-			}}
+			onPointerUp={stop}
+			onPointerCancel={stop}
+			onLostPointerCapture={stop}
 			onDoubleClick={props.onReset}
 			onKeyDown={event => {
 				if (event.key === 'Home' || event.key === 'End') {

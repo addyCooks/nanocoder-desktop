@@ -16,10 +16,8 @@
 	scroll-margin-block: var(--spacing-xs);
 }
 
-.approval-requests .ui-card--approval:focus-within {
+.approval-requests .ui-card--approval:has(:focus-visible) {
 	border-color: var(--colors-primary);
-	outline: 2px solid var(--colors-primary);
-	outline-offset: -1px;
 }
 
 .approval-dialog {

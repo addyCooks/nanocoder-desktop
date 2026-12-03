@@ -1789,6 +1789,7 @@ export function App() {
 					<ConversationStream
 						key={`${projectId}:${thread.id}`}
 						transcript={transcript}
+						restoring={activeReplay === 'replaying'}
 						failureNotice={
 							recoveryInFailure ? (
 								recoveryTools

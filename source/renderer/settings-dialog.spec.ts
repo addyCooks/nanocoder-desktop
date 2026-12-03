@@ -175,7 +175,12 @@ for (const section of [
 	test(`the ${section} section shows alone, in a panel named by its selected tab`, t => {
 		const html = render(section);
 		t.is(count(html, 'role="tabpanel"'), 1);
-		t.is(count(html, 'aria-selected="true"'), 1);
+		t.is(
+			(html.match(/<[^>]*role="tab"[^>]*>/g) ?? []).filter(tag =>
+				tag.includes('aria-selected="true"'),
+			).length,
+			1,
+		);
 		const attrs = findTab(html, section);
 		const tabId = attrs?.match(/id="([^"]+)"/)?.[1];
 		t.truthy(tabId);
@@ -226,7 +231,10 @@ for (const effectiveTheme of ['light', 'dark'] as const)
 
 test('a saving state and a save error are shown in the open section', t => {
 	const html = render('terminal', {saving: true, error: 'store unavailable'});
-	t.true(html.includes('role="status">saving…'));
+	t.regex(
+		html,
+		/<p role="status" class="ui-loading settings-note"><span class="ui-loading-mark" aria-hidden="true"><\/span>saving…<\/p>/,
+	);
 	t.true(html.includes('role="alert">store unavailable'));
 });
 

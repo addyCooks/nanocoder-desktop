@@ -10,7 +10,7 @@ import type * as React from 'react';
 import {CodeView} from '@/renderer/code-view';
 import {formatSize} from '@/renderer/file-tree';
 import type {PreviewState} from '@/renderer/files-controller';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 import {displayName, type FilePreview as Preview} from '@/shared/files';
 
 const ENCODINGS = {
@@ -158,7 +158,7 @@ export function FilePreview({
 			{attachReason && value?.kind === 'text' && (
 				<p className="files-hint">cannot attach this file: {attachReason}</p>
 			)}
-			{preview.status === 'loading' && <p role="status">reading the file…</p>}
+			{preview.status === 'loading' && <Loading>reading the file…</Loading>}
 			{preview.status === 'error' && <p role="alert">{preview.error}</p>}
 			{value?.kind === 'text' && (
 				<CodeView

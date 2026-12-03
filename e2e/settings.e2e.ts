@@ -17,6 +17,7 @@ import {
 	test,
 } from '@playwright/test';
 import type {DesktopApi} from '@/shared/desktop-api';
+import {choose, expectValue} from './qa/dropdown';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {visibleTextContrast} from './qa/ui-contrast';
@@ -163,23 +164,29 @@ test('settings opens from the sidebar footer and palette, traps focus and return
 
 test('appearance persists body and code choices independently', async () => {
 	const {dialog} = await openSettingsFromFooter();
-	await dialog.getByLabel('Body font').selectOption('Geist');
+	await choose(dialog.getByRole('combobox', {name: 'Body font'}), 'Geist');
 	await expect(page.locator('html')).toHaveAttribute('data-body-font', 'Geist');
-	await dialog.getByLabel('Code font').selectOption('IBM Plex Mono');
+	await choose(
+		dialog.getByRole('combobox', {name: 'Code font'}),
+		'IBM Plex Mono',
+	);
 	await expect(page.locator('html')).toHaveAttribute(
 		'data-code-font',
 		'IBM Plex Mono',
 	);
 	await page.keyboard.press('Escape');
 	await openSettingsFromFooter();
-	await expect(dialog.getByLabel('Body font')).toHaveValue('Geist');
-	await expect(dialog.getByLabel('Code font')).toHaveValue('IBM Plex Mono');
-	await dialog.getByLabel('Body font').selectOption('SF Pro');
+	await expectValue(dialog.getByRole('combobox', {name: 'Body font'}), 'Geist');
+	await expectValue(
+		dialog.getByRole('combobox', {name: 'Code font'}),
+		'IBM Plex Mono',
+	);
+	await choose(dialog.getByRole('combobox', {name: 'Body font'}), 'SF Pro');
 	await expect(page.locator('html')).toHaveAttribute(
 		'data-body-font',
 		'SF Pro',
 	);
-	await dialog.getByLabel('Code font').selectOption('Fira Code');
+	await choose(dialog.getByRole('combobox', {name: 'Code font'}), 'Fira Code');
 	await expect(page.locator('html')).toHaveAttribute(
 		'data-code-font',
 		'Fira Code',

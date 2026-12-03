@@ -40,7 +40,7 @@ import {
 	nextToggleTheme,
 	type ThemeChoice,
 } from '@/renderer/theme';
-import {Button} from '@/renderer/ui';
+import {Button, LoadingMark} from '@/renderer/ui';
 
 export interface OverlayHandle {
 	// The opener is the element focus returns to after the last dialog closes.
@@ -152,7 +152,13 @@ export function UndoNotice({
 				onMouseDown={event => event.preventDefault()}
 				onClick={() => onUndo(item)}
 			>
-				{item.undoing ? 'undoing…' : 'undo'}
+				{item.undoing ? (
+					<>
+						<LoadingMark /> undoing…
+					</>
+				) : (
+					'undo'
+				)}
 			</Button>
 		</div>
 	);
