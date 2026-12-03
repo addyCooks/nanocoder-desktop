@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {
 	readRecentProjects,
+	restoredProject,
 	subscribeProjectRefresh,
 } from '@/renderer/project-refresh';
 import type {ProjectFeedback} from '@/renderer/trust-feedback';
@@ -14,6 +15,8 @@ export function useProjects(onOpened?: () => void) {
 	const waiting = useRef(false);
 	const mounted = useRef(true);
 	const refreshSequence = useRef(0);
+	const restorePending = useRef(true);
+	const restore = useRef<(projectId: string) => void>(() => undefined);
 	const report = useCallback((value: ProjectFeedback) => {
 		if (mounted.current) setFeedback(value);
 	}, []);
@@ -24,6 +27,12 @@ export function useProjects(onOpened?: () => void) {
 			projects: setProjects,
 			activeProject: setActiveProjectId,
 			failed: message => report({status: 'failed', message}),
+			loaded: (list, activeId) => {
+				if (!restorePending.current) return;
+				restorePending.current = false;
+				const id = restoredProject(list, activeId);
+				if (id) restore.current(id);
+			},
 		});
 	}, [report]);
 	useEffect(() => {
@@ -36,8 +45,9 @@ export function useProjects(onOpened?: () => void) {
 		};
 	}, [refresh]);
 
-	const open = async (projectId: string) => {
+	const open = async (projectId: string, quiet = false) => {
 		const result = await window.desktop.openProject({projectId});
+		if (quiet && !(result.ok && result.value.status === 'opened')) return;
 		if (!result.ok) report({status: 'failed', message: result.error.message});
 		else if (result.value.status === 'opened') {
 			if (mounted.current) {
@@ -79,6 +89,9 @@ export function useProjects(onOpened?: () => void) {
 			if (mounted.current) setPending(false);
 		}
 	};
+	restore.current = id => {
+		void run(() => open(id, true));
+	};
 	return {
 		projects,
 		activeProjectId,
@@ -92,7 +105,7 @@ export function useProjects(onOpened?: () => void) {
 			void run(async () => selected(await window.desktop.addProject({})));
 		},
 		onOpen: (id: string) => {
-			void run(() => open(id));
+			void run(() => open(id, true));
 		},
 		onLocate: (id: string) => {
 			void run(async () =>

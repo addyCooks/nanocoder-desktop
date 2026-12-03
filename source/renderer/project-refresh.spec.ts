@@ -1,6 +1,7 @@
 import test from 'ava';
 import {
 	readRecentProjects,
+	restoredProject,
 	subscribeProjectRefresh,
 } from '@/renderer/project-refresh';
 import type {DesktopApi} from '@/shared/desktop-api';
@@ -208,4 +209,19 @@ test('current read refusals and failures remain visible without replacing projec
 		'fixture refusal',
 		'recent projects are unavailable',
 	]);
+});
+
+test('the saved active project is reopened at start-up only while it is trusted and available', t => {
+	const trusted = {...project, trusted: true};
+	t.is(restoredProject([trusted], trusted.id), trusted.id);
+	t.is(restoredProject([trusted], null), null);
+	t.is(restoredProject([project], project.id), null);
+	t.is(
+		restoredProject([{...trusted, availability: 'missing'}], trusted.id),
+		null,
+	);
+	t.is(
+		restoredProject([trusted], '22222222-2222-4222-8222-222222222222'),
+		null,
+	);
 });

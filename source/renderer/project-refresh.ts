@@ -6,6 +6,18 @@ interface RefreshTarget {
 	projects(value: ProjectInfo[]): void;
 	activeProject(value: string | null): void;
 	failed(message: string): void;
+	loaded?(projects: ProjectInfo[], activeProjectId: string | null): void;
+}
+
+// Main activates the terminal and browser only through openProject.
+export function restoredProject(
+	projects: readonly ProjectInfo[],
+	activeProjectId: string | null,
+): string | null {
+	const project = projects.find(item => item.id === activeProjectId);
+	return project?.trusted && project.availability === 'available'
+		? project.id
+		: null;
 }
 
 export async function readRecentProjects(
@@ -21,6 +33,8 @@ export async function readRecentProjects(
 		if (ui.ok) target.activeProject(ui.value.activeProjectId);
 		if (result.ok) target.projects(result.value);
 		else target.failed(result.error.message);
+		if (result.ok && ui.ok)
+			target.loaded?.(result.value, ui.value.activeProjectId);
 	} catch {
 		if (target.current()) target.failed('recent projects are unavailable');
 	}

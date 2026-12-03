@@ -324,6 +324,32 @@ test('a canonical non-Git project selected in main remains in recents after rest
 	});
 });
 
+test('the saved active project gets the terminal and browser after a relaunch', async () => {
+	const root = path.join(work, 'project');
+	mkdirSync(root);
+	const project = await add(root);
+	await picker(root, 0);
+	expect(await call('openProject', {projectId: project.id})).toMatchObject({
+		ok: true,
+		value: {status: 'opened'},
+	});
+	await app.close();
+	await launch();
+	const panel = (name: 'terminal' | 'browser') =>
+		page.evaluate(
+			({name, projectId}) =>
+				(window as unknown as {desktop: DesktopApi}).desktop[name]
+					.get({projectId})
+					.then(result => result.ok),
+			{name, projectId: project.id},
+		);
+	await expect.poll(() => panel('terminal')).toBe(true);
+	await expect.poll(() => panel('browser')).toBe(true);
+	await expect(page.locator('button.project-switch')).toHaveText(
+		project.displayName,
+	);
+});
+
 test('workspace opening uses the native execution summary before granting trust (DEC-30)', async () => {
 	const root = path.join(work, 'project');
 	mkdirSync(path.join(root, '.nanocoder/plugins'), {recursive: true});

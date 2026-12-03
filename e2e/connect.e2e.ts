@@ -708,15 +708,8 @@ test('a missing cached session stays view-only until the user explicitly starts 
 	await expect(turnEnded(page)).toBeVisible();
 });
 
-test('reloading during approval cancels hidden requests and leaves a usable session on reopen', async () => {
-	await recordRecoveryProjects();
-	const root = project('reload-pending', 'two-tools');
-	await openFolder(root);
-	const projectId = await recoveryProjectId(root);
-	await sendMessage();
-	await expect(page.getByText('1 more request', {exact: true})).toBeVisible();
-	const stale = (await permissionIds()).at(-1) ?? '';
-	await page.reload();
+// A reload frees the old session, then the saved project is reopened.
+async function expectRestored(projectId: string): Promise<void> {
 	await expect
 		.poll(async () => {
 			const state = await page.evaluate(
@@ -728,7 +721,20 @@ test('reloading during approval cancels hidden requests and leaves a usable sess
 			);
 			return state.ok && state.value.status;
 		})
-		.toBe('stopped');
+		.toBe('ready');
+	await expect(page.getByLabel('Message')).toBeEnabled();
+}
+
+test('reloading during approval cancels hidden requests and leaves a usable session on reopen', async () => {
+	await recordRecoveryProjects();
+	const root = project('reload-pending', 'two-tools');
+	await openFolder(root);
+	const projectId = await recoveryProjectId(root);
+	await sendMessage();
+	await expect(page.getByText('1 more request', {exact: true})).toBeVisible();
+	const stale = (await permissionIds()).at(-1) ?? '';
+	await page.reload();
+	await expectRestored(projectId);
 	expect((await bridge('answer', stale, 'allow')).error?.code).toBe('DENIED');
 	await openFolder(root);
 	await expect(cards()).toHaveCount(0);
@@ -856,17 +862,21 @@ test('reload during new or resumed mode preparation frees the latch before anoth
 		);
 		expect((await bridge('prompt', 'not ready')).error?.code).toBe('BUSY');
 		await page.reload();
+		await expectRestored(projectId);
 		const other = project(`reload-mode-other-${resume}`);
 		await openFolder(other);
 		await expectConnectedAgent(other);
-		const state = await page.evaluate(
-			projectId =>
-				(window as unknown as {desktop: DesktopApi}).desktop.getSupervisorState(
-					{projectId},
-				),
-			projectId,
-		);
-		expect(state.ok && state.value.status).toBe('stopped');
+		expect(
+			(
+				await page.evaluate(
+					projectId =>
+						(window as unknown as {desktop: DesktopApi}).desktop.stopProject({
+							projectId,
+						}),
+					projectId,
+				)
+			).ok,
+		).toBe(true);
 		writeFileSync(path.join(root, '.fake-nanocoder'), 'ok');
 		await openFolder(root);
 		await expectConnectedAgent(root);
