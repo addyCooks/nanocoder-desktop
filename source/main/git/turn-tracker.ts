@@ -86,12 +86,16 @@ export class TurnTracker {
 		projectId: string,
 		threadId: string,
 		succeeded: boolean,
+		preDispatch = false,
 	): Promise<void> {
 		const turn = this.turns.get(projectId);
 		if (!turn?.running || turn.threadId !== threadId) return;
 		const begun = this.started.get(projectId);
 		this.started.delete(projectId);
-		if (!succeeded && !begun?.events && !turn.touched.length) {
+		if (
+			!succeeded &&
+			(preDispatch || (!begun?.events && !turn.touched.length))
+		) {
 			if (begun?.previous) this.turns.set(projectId, begun.previous);
 			else this.turns.delete(projectId);
 			this.options.changed(projectId);

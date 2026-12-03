@@ -1,11 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {IpcFailure} from '@/main/ipc/handle-request';
+import {promptTagMatches} from '@/main/store/prompt-authenticator';
 import {
 	THREAD_HISTORY_LIMIT,
 	type ThreadHistory,
 	type ThreadHistoryPatch,
 	type ThreadHistoryScope,
+	type TurnIdentity,
 	threadHistoryPatchSchema,
 	threadHistoryScopeSchema,
 } from '@/main/store/thread-execution-identities';
@@ -19,34 +21,119 @@ import {
 import type {TurnEvent} from '@/shared/ipc';
 
 interface ReplayShape {
+	user: Extract<TurnEvent, {type: 'user'}>;
 	tools: Array<{index: number; tool: Extract<TurnEvent, {type: 'tool'}>}>;
 }
 
-function exactHistory(history: ThreadHistory, shapes: ReplayShape[]) {
-	if (!history.complete || history.turns.length !== shapes.length) return false;
+function groupExecutions(history: ThreadHistory) {
 	const byTurn = new Map<string, ThreadHistory['executions']>();
 	for (const execution of history.executions) {
 		const rows = byTurn.get(execution.turnId) ?? [];
 		rows.push(execution);
 		byTurn.set(execution.turnId, rows);
 	}
+	return byTurn;
+}
+
+function matchesTools(rows: ThreadHistory['executions'], shape: ReplayShape) {
+	return (
+		rows.length === shape.tools.length &&
+		rows.every(
+			(row, ordinal) =>
+				row.ordinal === ordinal &&
+				row.toolCallId === shape.tools[ordinal].tool.id,
+		)
+	);
+}
+
+function exactTurnLayout(
+	history: ThreadHistory,
+	shapes: ReplayShape[],
+	byTurn: ReturnType<typeof groupExecutions>,
+) {
+	if (history.turns.length !== shapes.length) return false;
 	if (
 		history.executions.length !==
 		shapes.reduce((total, shape) => total + shape.tools.length, 0)
 	)
 		return false;
-	return history.turns.every((turn, index) => {
-		const rows = byTurn.get(turn.id) ?? [];
-		const tools = shapes[index].tools;
-		return (
+	return history.turns.every(
+		(turn, index) =>
 			turn.ordinal === index &&
-			rows.length === tools.length &&
-			rows.every(
-				(row, ordinal) =>
-					row.ordinal === ordinal && row.toolCallId === tools[ordinal].tool.id,
-			)
+			matchesTools(byTurn.get(turn.id) ?? [], shapes[index]),
+	);
+}
+
+function matchShortenedTurns(
+	history: ThreadHistory,
+	shapes: ReplayShape[],
+	byTurn: ReturnType<typeof groupExecutions>,
+) {
+	const turns = new Map(history.turns.map(turn => [turn.id, turn]));
+	const byTool = new Map<string, string | undefined>();
+	for (const execution of history.executions) {
+		byTool.set(
+			execution.toolCallId,
+			byTool.has(execution.toolCallId) ? undefined : execution.turnId,
 		);
-	});
+	}
+	// A turn needs its own ordered tool IDs, each unique in the saved ledger.
+	let lastOrdinal = -1;
+	const matches = new Map<ReplayShape, TurnIdentity>();
+	for (const shape of shapes) {
+		const firstTool = shape.tools[0];
+		if (!firstTool) continue;
+		const turnId = byTool.get(firstTool.tool.id);
+		const turn = turnId && turns.get(turnId);
+		if (
+			!turn ||
+			!matchesTools(byTurn.get(turn.id) ?? [], shape) ||
+			shape.tools.some(({tool}) => byTool.get(tool.id) !== turn.id)
+		)
+			continue;
+		if (turn.ordinal <= lastOrdinal)
+			return new Map<ReplayShape, TurnIdentity>();
+		lastOrdinal = turn.ordinal;
+		matches.set(shape, turn);
+	}
+	return matches;
+}
+
+function markRecallablePrompts(
+	key: Uint8Array,
+	scope: ThreadHistoryScope,
+	history: ThreadHistory,
+	shapes: ReplayShape[],
+	sameLayout: boolean,
+	byTurn: ReturnType<typeof groupExecutions>,
+) {
+	const {turns} = history;
+	if (
+		!shapes.length ||
+		shapes.length > turns.length ||
+		(!history.complete &&
+			(turns.length >= THREAD_HISTORY_LIMIT ||
+				history.executions.length >= THREAD_HISTORY_LIMIT)) ||
+		(shapes.length === turns.length && !sameLayout) ||
+		turns.some((turn, index) => turn.ordinal !== index)
+	)
+		return;
+	const shortened = sameLayout
+		? null
+		: matchShortenedTurns(history, shapes, byTurn);
+	for (const [index, shape] of shapes.entries()) {
+		const turn = shortened ? shortened.get(shape) : turns[index];
+		if (
+			turn?.promptTag &&
+			promptTagMatches(
+				key,
+				{...scope, turnId: turn.id},
+				shape.user.text,
+				turn.promptTag,
+			)
+		)
+			delete shape.user.excludeFromHistory;
+	}
 }
 
 export function mapThreadReplay(input: {
@@ -56,6 +143,7 @@ export function mapThreadReplay(input: {
 	firstSequence: number;
 	epoch: string;
 	events: TurnEvent[];
+	promptKey?: Uint8Array;
 }) {
 	const scope = validate(threadHistoryScopeSchema, input.scope);
 	const epoch = validate(z.uuid(), input.epoch);
@@ -89,8 +177,10 @@ export function mapThreadReplay(input: {
 	let complete = true;
 	for (const [index, event] of events.entries()) {
 		if (event.type === 'user') {
+			// Fail closed: replayed prompts are excluded until proven typed-only.
+			event.excludeFromHistory = true;
 			if (!event.text.trim()) complete = false;
-			shapes.push({tools: []});
+			shapes.push({user: event, tools: []});
 		} else if (event.type === 'tool') {
 			validate(boundedIdentity(512), event.id);
 			delete event.approvalOnly;
@@ -120,7 +210,22 @@ export function mapThreadReplay(input: {
 			complete = false;
 		}
 	}
-	if (input.history && !exactHistory(input.history, shapes)) complete = false;
+	let sameLayout = false;
+	if (input.history) {
+		const byTurn = groupExecutions(input.history);
+		sameLayout = exactTurnLayout(input.history, shapes, byTurn);
+		if (complete && input.promptKey)
+			markRecallablePrompts(
+				input.promptKey,
+				scope,
+				input.history,
+				shapes,
+				sameLayout,
+				byTurn,
+			);
+	}
+	if (input.history && (!input.history.complete || !sameLayout))
+		complete = false;
 	if (
 		shapes.length > THREAD_HISTORY_LIMIT ||
 		toolIds.size > THREAD_HISTORY_LIMIT

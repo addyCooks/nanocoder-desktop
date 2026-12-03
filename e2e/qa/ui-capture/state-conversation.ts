@@ -107,7 +107,7 @@ const DONE_TOOLS = [
 const CHECKS = String.raw`say(sessionId, '- uses the active filter and sort order\n- escapes commas, quotes and line breaks\n- keeps focus on the export button after download\n\n| check | result |\n| --- | --- |\n| pnpm test:unit -- export | passed |\n| keyboard download | passed |');`;
 
 // Gives every new session a reported model option named like the reference.
-const MODEL_EDITS: readonly FixtureEdit[] = [
+export const MODEL_EDITS: readonly FixtureEdit[] = [
 	{
 		from: "let replayModel = 'old';",
 		to: "let replayModel = 'qwen3-coder:30b';",

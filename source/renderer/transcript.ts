@@ -21,6 +21,8 @@ export type TranscriptItem = (
 			messageId?: string;
 			rowId?: string;
 			attachmentSummary?: string[];
+			composerTurnToken?: string;
+			excludeFromHistory?: true;
 			// Epoch ms seen live by this renderer; never persisted or estimated.
 			at?: number;
 	  }
@@ -397,12 +399,24 @@ function applyContent(
 				last.messageId === event.messageId &&
 				(kind !== 'user' || event.messageId !== undefined);
 			const item: TranscriptItem = join
-				? {...last, text: last.text + event.text}
+				? {
+						...last,
+						text: last.text + event.text,
+						...(event.type === 'user' && event.excludeFromHistory
+							? {excludeFromHistory: true as const}
+							: {}),
+					}
 				: {
 						kind,
 						text: event.text,
+						...(event.type === 'user' && event.composerTurnToken
+							? {composerTurnToken: event.composerTurnToken}
+							: {}),
 						...(event.type === 'user' && event.attachmentSummary
 							? {attachmentSummary: event.attachmentSummary}
+							: {}),
+						...(event.type === 'user' && event.excludeFromHistory
+							? {excludeFromHistory: true as const}
 							: {}),
 						...(event.messageId
 							? {messageId: event.messageId}

@@ -134,10 +134,15 @@ test.describe('fc01-shaped delegation cards', () => {
 	test('stop without approval preserves the editable running draft (SUB-04)', async () => {
 		await prompt('fixture no approval');
 		await expect(stop()).toHaveCount(1);
+		const queue = page.getByRole('button', {
+			name: 'queue follow-up',
+			exact: true,
+		});
+		await expect(queue).toBeDisabled();
 		await input().fill('unsent fixture draft');
-		await expect(
-			page.getByRole('button', {name: 'send', exact: true}),
-		).toBeDisabled();
+		await expect(queue).toBeEnabled();
+		const send = page.getByRole('button', {name: 'send', exact: true});
+		await expect(send).toHaveCount(0);
 		await stop().focus();
 		await stop().press('Enter');
 		await expect(
@@ -146,6 +151,10 @@ test.describe('fc01-shaped delegation cards', () => {
 		await expect(turnCancelled(page)).toHaveCount(1);
 		await expect(input()).toHaveValue('unsent fixture draft');
 		await expect(input()).toBeFocused();
+		await expect(send).toBeEnabled();
+		await expect(
+			page.getByRole('region', {name: 'queued follow-up'}),
+		).toHaveCount(0);
 		await expect(cards().last()).toContainText('interrupted');
 	});
 

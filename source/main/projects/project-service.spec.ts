@@ -19,7 +19,7 @@ import {desktopStoreFactory} from '@/main/store';
 import {createNodeSqliteDriver} from '@/main/store/node-sqlite';
 import type {ProjectInfo, SupervisorState} from '@/shared/ipc';
 
-async function fixture(t: ExecutionContext) {
+async function fixture(t: ExecutionContext, reuseReady = false) {
 	const root = realpathSync.native(
 		mkdtempSync(path.join(tmpdir(), 'nd-projects-')),
 	);
@@ -43,7 +43,13 @@ async function fixture(t: ExecutionContext) {
 	let beforeProbe: ((project: ProjectInfo) => Promise<void>) | undefined;
 	let beforeStop: ((projectId: string) => Promise<void>) | undefined;
 	const abort = new AbortController();
+	let ready: SupervisorState | undefined;
+	const activeProject = {
+		readyActiveProject: (id: string) =>
+			reuseReady && ready?.projectId === id ? ready : undefined,
+	};
 	const service = createProjectService({
+		...activeProject,
 		store,
 		chooseRoot: () => picker?.() ?? Promise.resolve(chosen),
 		signal: () => abort.signal,
@@ -58,7 +64,7 @@ async function fixture(t: ExecutionContext) {
 				options?.beginProbe({ownsEntry: () => true, isReady: () => true});
 				calls.push('probe');
 				await beforeProbe?.(project);
-				return {
+				const state: SupervisorState = {
 					projectId: project.id,
 					status,
 					reason: status === 'untrusted' ? 'Trust cancelled' : null,
@@ -69,6 +75,8 @@ async function fixture(t: ExecutionContext) {
 					exit: null,
 					restart: {attempt: 0, limit: 0, nextAttemptAt: null},
 				};
+				ready = state.status === 'ready' ? state : undefined;
+				return state;
 			},
 			stop: async projectId => {
 				calls.push('stop');
@@ -296,6 +304,41 @@ test('a ready probe grants desktop trust and records the active recent project (
 		store.projects.get(added.project.id)?.lastOpenedAt,
 		'2020-01-01T00:00:00.000Z',
 	);
+	t.deepEqual(calls, ['probe']);
+});
+
+test('opening the active ready project keeps its trusted process (CHAT-02)', async t => {
+	const {root, choose, service, outcome, calls, announcements} = await fixture(
+		t,
+		true,
+	);
+	choose(root);
+	const added = await service.addProject({});
+	if (added.status !== 'selected') return t.fail();
+	outcome('ready');
+	const request = {projectId: added.project.id};
+	const first = await service.openProject(request);
+	t.deepEqual(await service.openProject(request), first);
+	t.deepEqual(calls, ['probe']);
+	t.is(announcements.length, 1);
+});
+
+test('reopening refuses a ready project whose folder became unavailable after validation (SEC-17)', async t => {
+	const {root, choose, service, outcome, calls, store} = await fixture(t, true);
+	choose(root);
+	const added = await service.addProject({});
+	if (added.status !== 'selected') return t.fail();
+	outcome('ready');
+	const request = {projectId: added.project.id};
+	await service.openProject(request);
+	const get = store.projects.get.bind(store.projects);
+	let reads = 0;
+	store.projects.get = id => {
+		const project = get(id);
+		if (++reads === 2 && project) return {...project, availability: 'missing'};
+		return project;
+	};
+	await t.throwsAsync(service.openProject(request), {code: 'DENIED'});
 	t.deepEqual(calls, ['probe']);
 });
 

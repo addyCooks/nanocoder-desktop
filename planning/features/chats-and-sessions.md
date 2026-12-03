@@ -3,7 +3,7 @@
 Projects, threads, durable resume, view-only threads, approvals, and model and mode controls.
 
 - Status: Draft
-- Last updated: 2026-11-04
+- Last updated: 2026-12-02
 - Drafted by: @akramcodez
 
 ## Purpose
@@ -46,11 +46,17 @@ Let the user add a project, start or resume durable Nanocoder chats, follow each
 |---|---|---|
 | New | Enabled | The first send creates the session (`CHAT-04`). |
 | Ready | Enabled, unless another thread in the project is running | Then disabled with "another thread is running" (`CHAT-17`). |
-| Running | Disabled for sending; cancel available | Text the user types is kept as a draft. |
+| Running | Enter queues one text follow-up. Cancel remains available. | The chip shows what will run next. The user can replace or remove it. |
 | WaitingApproval | Disabled; focus on the permission request (`A11Y-02`) | |
 | Interrupted | Enabled | |
 | Failed | Disabled until the process is back | Retry offered. |
 | ViewOnly | Hidden | Recovery actions instead (`CHAT-09`). |
+
+A queued correction starts a new turn. For example, if the user queues “Only change the mobile layout” during “Fix the sidebar layout”, the first turn can still change the desktop layout. To stop that work, the user can cancel, inspect the changes and explicitly send the held correction. The desktop does not interpret either prompt or roll back completed edits.
+
+Only a natural `end_turn` observed by the same live workflow releases the follow-up. Cancellation, limits, refusal, failure, detach and renderer restart leave it held for explicit send. Waiting for or answering an approval leaves the follow-up pending.
+
+In an empty composer, Arrow Up recalls the newest user prompt in this thread and then older prompts. Arrow Down walks forward and clears the composer past the newest prompt. Editing recalled text or switching threads ends navigation. An existing draft or attachments keep their usual caret controls. During a live turn with attachments, recall uses the separately available typed text. On replay, Nanocoder can combine that text with attachment or hook content in one message. Recall requires exact typed text verified for the original turn. After `/clear` removes earlier messages, a surviving prompt can be recalled when its own tool calls identify the turn. If the operating system credential store is unavailable, only live prompts can be recalled. The full replay stays available to read.
 
 ### Permission requests
 

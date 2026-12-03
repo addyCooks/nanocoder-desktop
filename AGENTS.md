@@ -38,6 +38,7 @@ Directories first, then the few files whose role is not clear from their name. E
 | `source/main/nanocoder/conformance/` | One recorded `initialize` answer per supported Nanocoder version, checked by `conformance.acp.ts` (`DEC-51`) |
 | `source/main/nanocoder/fixtures/` | A fake `nanocoder --acp`, a scripted model provider, a fake clock and the setup shared by `*.acp.ts` tests |
 | `source/main/controls/` | Model and mode controls, and the cancel-by-default yolo consent |
+| `source/main/composer/` | Holds one follow-up per running thread in bounded memory. Renderer reload leaves it held for explicit send, and a full quit discards it. |
 | `source/main/threads/` | Threads over Nanocoder sessions: `thread-service.ts` owns them; replay and live mapping, history observation, session discovery, retention, Undo, project activity and project operation leases |
 | `source/main/files/` | `safe-path.ts` is the one relative-path validator and `limits.ts` every bound; lazy listings, search, previews, watching, editor handoff, `fs/read_text_file` answers and prompt attachments |
 | `source/main/git/` | `run.ts` is the only place Git starts (allow-listed read-only subcommands, hardened flags, scrubbed environment); status, diffs, review, turn tracking and the agent changes view |

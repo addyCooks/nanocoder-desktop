@@ -35,6 +35,7 @@ interface MetadataOptions {
 	isPreparing(thread: ThreadInfo): boolean;
 	onUndoOffered?(offer: ThreadUndoOffer): void;
 	onThreadSelected?(projectId: string, threadId: string): void;
+	onThreadRemoved?(threadId: string): void;
 }
 
 // Renaming, archiving, removing and selecting threads, and the undo each of them offers.
@@ -86,6 +87,7 @@ export function createThreadMetadata(options: MetadataOptions) {
 		operations.invalidateThread(request.projectId, request.threadId);
 		options.resume.forget(request);
 		options.recorder.forget(request.threadId);
+		options.onThreadRemoved?.(request.threadId);
 		const ui = store.getUiState();
 		store.updateUiState({
 			activeThreadId:

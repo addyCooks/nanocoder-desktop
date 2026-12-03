@@ -104,6 +104,12 @@ const workspaceSchemas: {
 		...thread,
 		text: z.string().trim().min(1).max(MAX_PROMPT_LENGTH),
 		attachments: z.array(attachmentSchema).max(20).optional(),
+		followUpClaim: z
+			.strictObject({
+				token: z.uuid(),
+				mode: z.enum(['auto', 'manual']),
+			})
+			.optional(),
 	}),
 	cancelThread: threadRequest,
 	setThreadMode: z.strictObject({...thread, mode}),

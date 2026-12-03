@@ -5,6 +5,7 @@ import {IpcFailure} from '@/main/ipc/handle-request';
 import {untilAborted} from '@/main/nanocoder/abort';
 import {
 	type ConnectOptions,
+	markPreDispatchFailure,
 	type NanocoderConnection,
 	NanocoderFailure,
 	type NanocoderTurnResult,
@@ -776,15 +777,22 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 		text: string,
 		attachments?: ContentBlock[],
 	): Promise<NanocoderTurnResult> {
-		const connection = this.getConnection(projectId);
+		let connection: NanocoderConnection;
+		try {
+			connection = this.getConnection(projectId);
+		} catch (error) {
+			if (error && typeof error === 'object') markPreDispatchFailure(error);
+			throw error;
+		}
 		const entry = this.entries.get(projectId);
-		if (!entry) throw new IpcFailure('AGENT_UNAVAILABLE', 'No project is open');
+		if (!entry)
+			throw markPreDispatchFailure(
+				new IpcFailure('AGENT_UNAVAILABLE', 'No project is open'),
+			);
 		entry.lastActivityAt = this.clock.now();
 		if (entry.activeTurn)
-			throw new IpcFailure(
-				'BUSY',
-				'Nanocoder is already working on a turn',
-				true,
+			throw markPreDispatchFailure(
+				new IpcFailure('BUSY', 'Nanocoder is already working on a turn', true),
 			);
 		let settle!: () => void;
 		let abandon!: () => void;

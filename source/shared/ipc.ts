@@ -19,6 +19,7 @@ export interface IpcError {
 	code: ErrorCode;
 	message: string;
 	retryable: boolean;
+	preDispatch?: true;
 }
 
 export type IpcResult<T> = {ok: true; value: T} | {ok: false; error: IpcError};
@@ -212,6 +213,9 @@ export type TurnEvent = (
 			text: string;
 			messageId?: string;
 			attachmentSummary?: string[];
+			composerTurnToken?: string;
+			// Set on replayed user messages whose attachment provenance cannot be confirmed.
+			excludeFromHistory?: true;
 	  }
 	| {type: 'text'; text: string; messageId?: string}
 	| {type: 'thought'; text: string; messageId?: string}
@@ -544,6 +548,7 @@ export interface WorkspaceRequests {
 	promptThread: ThreadRequest & {
 		text: string;
 		attachments?: PromptAttachment[];
+		followUpClaim?: {token: string; mode: 'auto' | 'manual'};
 	};
 	cancelThread: ThreadRequest;
 	setThreadMode: ThreadRequest & {mode: NanocoderMode};

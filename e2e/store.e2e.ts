@@ -12,6 +12,7 @@ import path from 'node:path';
 import {DatabaseSync} from 'node:sqlite';
 import {expect, test} from '@playwright/test';
 import {childEnv, waitForExit} from '@/main/nanocoder/launch';
+import {migrations} from '@/main/store/migrations';
 import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {e2eArguments} from './qa/launch-options';
@@ -271,7 +272,9 @@ test('the built main process persists settings and UI state under userData', asy
 			readOnly: true,
 		});
 		try {
-			expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(10);
+			expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(
+				migrations.at(-1)?.version,
+			);
 			expect(db.prepare('PRAGMA journal_mode').get()?.journal_mode).toBe('wal');
 		} finally {
 			db.close();
@@ -345,7 +348,6 @@ test('a healthy store gives no notice that saved data was set aside (DATA-08)', 
 });
 
 test('Electron backs up the previous schema before upgrading it', async () => {
-	const {migrations} = await import('@/main/store/migrations');
 	const db = new DatabaseSync(path.join(profile, 'desktop.sqlite'));
 	db.exec(migrations[0].sql);
 	db.prepare('INSERT INTO schema_migration VALUES (?, ?)').run(

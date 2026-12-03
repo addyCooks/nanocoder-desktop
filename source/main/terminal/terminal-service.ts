@@ -14,6 +14,7 @@ import type {
 
 export class TerminalService {
 	private activeId: string | null = null;
+	private pendingActivation: number | undefined;
 	private closed = false;
 	private queue: Promise<unknown> = Promise.resolve();
 	private host: PtyHost | undefined;
@@ -45,18 +46,26 @@ export class TerminalService {
 	) {}
 
 	activate(projectId: string | null): Promise<void> {
-		this.activeId = projectId;
-		++this.generation;
+		const activation = ++this.generation;
+		this.pendingActivation = activation;
+		if (projectId === null) this.activeId = null;
 		return this.serial(async () => {
-			await this.stopHost();
-			this.state = {
-				...this.state,
-				projectId: projectId ?? '',
-				shell: null,
-				agentCommand: null,
-				sequence: this.state.sequence + 1,
-			};
-			this.publish();
+			try {
+				await this.stopHost();
+				if (this.pendingActivation !== activation || this.closed) return;
+				this.activeId = projectId;
+				this.state = {
+					...this.state,
+					projectId: projectId ?? '',
+					shell: null,
+					agentCommand: null,
+					sequence: this.state.sequence + 1,
+				};
+				this.publish();
+			} finally {
+				if (this.pendingActivation === activation)
+					this.pendingActivation = undefined;
+			}
 		});
 	}
 
@@ -191,7 +200,7 @@ export class TerminalService {
 	setAgentCommand(projectId: string, command: AgentCommandInfo): void {
 		if (projectId !== this.activeId || this.closed) return;
 		this.state.agentCommand = {...command};
-		this.publish();
+		if (this.pendingActivation === undefined) this.publish();
 	}
 
 	close(): Promise<void> {
@@ -221,7 +230,12 @@ export class TerminalService {
 	}
 
 	private check(id: string, trusted = false): ProjectInfo {
-		if (this.closed || id !== this.activeId || id !== this.state.projectId)
+		if (
+			this.closed ||
+			this.pendingActivation !== undefined ||
+			id !== this.activeId ||
+			id !== this.state.projectId
+		)
 			throw this.changed();
 		const project = this.options.project(id);
 		if (!project) throw new IpcFailure('NOT_FOUND', 'Project not found');
@@ -257,6 +271,7 @@ export class TerminalService {
 	}
 
 	private publish(): void {
+		if (this.closed || this.state.projectId !== (this.activeId ?? '')) return;
 		++this.state.sequence;
 		this.options.emit({
 			type: 'snapshot',

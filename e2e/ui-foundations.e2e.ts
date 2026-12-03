@@ -26,6 +26,10 @@ const sendKeys =
 	process.platform === 'darwin'
 		? '↵ send · ⇧↵ newline'
 		: 'Enter send · Shift+Enter newline';
+const queueKeys =
+	process.platform === 'darwin'
+		? '↵ queue · ⇧↵ newline'
+		: 'Enter queue · Shift+Enter newline';
 
 const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'nd-ui-')));
 const cli = path.join(work, 'nanocoder/dist/cli.js');
@@ -344,12 +348,13 @@ test('approval parts have named actions and no new contrast gaps in either theme
 	}
 	await page.getByRole('button', {name: 'Show saved draft'}).click();
 	await expect(
-		page.getByRole('button', {name: 'send', exact: true}),
+		page.getByRole('button', {name: 'queue follow-up', exact: true}),
 	).toBeDisabled();
 	await expect(
 		page.getByRole('textbox', {name: 'message'}),
 	).toHaveAccessibleDescription(
-		'waiting for your decision · draft is not queued ' + sendKeys,
+		'waiting for your decision · enter queues a follow-up for the next turn ' +
+			queueKeys,
 	);
 	await expect(
 		page.getByRole('status').filter({hasText: 'approval'}),

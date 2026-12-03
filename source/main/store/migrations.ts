@@ -9,8 +9,10 @@ import {browserAgentSettingsSql} from '@/main/store/migrations/006-browser-agent
 import {sessionRetentionSql} from '@/main/store/migrations/007-session-retention';
 import {workspaceSettingsSql} from '@/main/store/migrations/008-workspace-settings';
 import {threadRemovalSql} from '@/main/store/migrations/009-thread-removal';
-
 import {typographySql} from '@/main/store/migrations/010-typography';
+import {turnPromptProvenanceSql} from '@/main/store/migrations/011-turn-prompt-provenance';
+import {clearLegacyPromptTagsSql} from '@/main/store/migrations/012-clear-legacy-prompt-tags';
+import {scrubLegacyPromptPages} from '@/main/store/migrations/013-scrub-legacy-prompt-pages';
 
 export const migrations = [
 	{version: 1, sql: metadataSql},
@@ -23,6 +25,9 @@ export const migrations = [
 	{version: 8, sql: workspaceSettingsSql},
 	{version: 9, sql: threadRemovalSql},
 	{version: 10, sql: typographySql},
+	{version: 11, sql: turnPromptProvenanceSql},
+	{version: 12, sql: clearLegacyPromptTagsSql},
+	{version: 13, sql: '', before: scrubLegacyPromptPages},
 ] as const;
 
 export function transaction<T>(
@@ -85,10 +90,13 @@ export function schemaVersion(database: SqlDatabase): number {
 }
 
 export function migrate(database: SqlDatabase): void {
+	const previousVersion = schemaVersion(database);
 	for (const migration of migrations) {
+		if (previousVersion >= migration.version) continue;
+		if ('before' in migration) migration.before(database, previousVersion);
 		transaction(database, () => {
 			if (schemaVersion(database) >= migration.version) return;
-			database.exec(migration.sql);
+			if (migration.sql) database.exec(migration.sql);
 			database
 				.prepare(
 					'INSERT INTO schema_migration (version, applied_at) VALUES (?, ?)',

@@ -452,6 +452,7 @@ export function createResumeCoordinator(options: ResumeOptions) {
 			prompted.get(threadId) === connection,
 		markPrompted: (threadId: string, connection: NanocoderConnection) =>
 			prompted.set(threadId, connection),
+		forgetPrompted: (threadId: string) => prompted.delete(threadId),
 		// An unused session was deleted, so the thread keeps nothing of it.
 		discardSession(thread: ThreadInfo) {
 			prepared.delete(thread.id);

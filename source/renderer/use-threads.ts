@@ -56,19 +56,40 @@ export function useThreads(projectId: string | null, ready: boolean) {
 			model.current?.undo(offer) ?? Promise.resolve(false),
 		[],
 	);
+	const send = useCallback(
+		(
+			attachments?: PromptAttachment[],
+			text?: string,
+			followUpClaim?: {token: string; mode: 'auto' | 'manual'},
+		) =>
+			model.current?.send(attachments, text, followUpClaim) ??
+			Promise.resolve(null),
+		[],
+	);
 	return {
 		...scoped,
 		reload,
 		undo,
 		setDraft: (draft: string) => model.current?.setDraft(draft),
+		readDraft: (targetProjectId: string, threadId: string) =>
+			model.current?.readDraft(targetProjectId, threadId) ?? {
+				text: '',
+				revision: -1,
+			},
+		clearDraftIfMatch: (
+			targetProjectId: string,
+			threadId: string,
+			revision: number,
+		) =>
+			model.current?.clearDraftIfMatch(targetProjectId, threadId, revision) ??
+			false,
 		create: async (reuseDraftId?: string) => {
 			const current = model.current;
 			if (!current || !(await current.create(reuseDraftId))) return null;
 			return current.getState().workspace.activeThreadId;
 		},
 		open: (id: string) => model.current?.open(id) ?? Promise.resolve(false),
-		send: (attachments?: PromptAttachment[]) =>
-			model.current?.send(attachments) ?? Promise.resolve(null),
+		send,
 		cancel: (id: string) => model.current?.cancel(id) ?? Promise.resolve(null),
 		answer: (
 			id: string,

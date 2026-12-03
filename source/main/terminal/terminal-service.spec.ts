@@ -255,41 +255,90 @@ test('TERM-12 agent commands reach only the active project snapshot', async t =>
 	});
 });
 
-test('TERM-07 a failed teardown reports failure and keeps the host for another stop', async t => {
-	const f = await fixture(t);
-	let refuse = true;
-	let stops = 0;
-	const service = new TerminalService({
-		project: () => f.project,
-		projects: () => [f.project],
-		emit: () => {},
-		shell: async () => ({file: '/bin/sh', args: []}),
-		createHost: async () => ({
-			write: () => {},
-			resize: () => {},
-			clear: () => {},
-			stop: async () => {
-				stops++;
-				if (refuse) throw new Error('still alive');
+const failedTeardown = test.macro(
+	async (t, action: 'stop' | 'switch' | 'detach') => {
+		const f = await fixture(t);
+		let refuse = true;
+		let stops = 0;
+		let output: ((data: string) => void) | undefined;
+		const service = new TerminalService({
+			project: () => f.project,
+			projects: () => [f.project],
+			emit: event => f.events.push(event),
+			shell: async () => ({file: '/bin/sh', args: []}),
+			createHost: async (_launch, handlers) => {
+				output = handlers.data;
+				return {
+					write: () => {},
+					resize: () => {},
+					clear: () => {},
+					stop: async () => {
+						stops++;
+						if (refuse) throw new Error('still alive');
+					},
+				};
 			},
-		}),
-	});
-	t.teardown(async () => {
+		});
+		t.teardown(async () => {
+			refuse = false;
+			await service.close();
+		});
+		const request = {projectId: f.project.id};
+		await service.activate(f.project.id);
+		await service.start(request);
+		output?.('previous project output');
+		t.is(service.get(request).output, 'previous project output');
+		const before = f.events.length;
+		const terminate = {
+			stop: () => service.stop(request),
+			switch: () => service.activate('other'),
+			detach: () => service.activate(null),
+		};
+		const command = {
+			threadId: 't',
+			command: 'ls',
+			approval: 'allowed',
+		} as const;
+		const termination = terminate[action]();
+		if (action === 'switch') {
+			service.setAgentCommand(request.projectId, command);
+			t.is(f.events.length, before);
+		}
+		await t.throwsAsync(termination, {
+			code: 'UNAVAILABLE',
+			message: 'The terminal process tree could not be stopped',
+		});
 		refuse = false;
-		await service.close();
-	});
-	const request = {projectId: f.project.id};
-	await service.activate(f.project.id);
-	await service.start(request);
-	await t.throwsAsync(service.stop(request), {
-		code: 'UNAVAILABLE',
-		message: 'The terminal process tree could not be stopped',
-	});
-	t.is(service.get(request).status, 'failed');
-	refuse = false;
-	t.is((await service.stop(request)).status, 'stopped');
-	t.is(stops, 2);
-});
+		if (action === 'detach') {
+			t.throws(() => service.get(request), {code: 'DENIED'});
+			t.deepEqual(f.events.slice(before), []);
+			await service.activate(request.projectId);
+		} else {
+			t.is(service.get(request).status, 'failed');
+			if (action === 'switch')
+				t.deepEqual(service.get(request).agentCommand, command);
+			await service.stop(request);
+		}
+		t.is(service.get(request).status, 'stopped');
+		t.is(stops, 2);
+	},
+);
+
+test(
+	'TERM-07 a failed stop keeps the host for another stop',
+	failedTeardown,
+	'stop',
+);
+test(
+	'TERM-07 a failed project switch keeps the previous terminal accessible for recovery',
+	failedTeardown,
+	'switch',
+);
+test(
+	'TERM-07 a failed renderer detach revokes terminal access until the project opens',
+	failedTeardown,
+	'detach',
+);
 
 test('TERM-01 a clean shell exit records its code, releases the host and can start again', async t => {
 	const f = await fixture(t);

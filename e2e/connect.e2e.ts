@@ -329,12 +329,27 @@ test("shows the permission request with Nanocoder's options and waits for the us
 	await expect(card.getByRole('radio').last()).toHaveAccessibleName('Deny');
 	await expect(card.getByRole('button', {name: 'Confirm'})).toBeDisabled();
 	await card.getByRole('radio', {name: 'Deny'}).check();
-	// Selecting an offered option leaves the turn waiting for confirmation.
-	await expect(page.locator('[data-stop-reason]')).toHaveCount(0);
 	await page.getByRole('button', {name: 'Show saved draft'}).click();
-	await expect(page.getByRole('button', {name: 'Send'})).toBeDisabled();
+	const queue = page.getByRole('button', {
+		name: 'queue follow-up',
+		exact: true,
+	});
+	await expect(queue).toBeDisabled();
+	await page
+		.getByRole('textbox', {name: 'message', exact: true})
+		.fill('Unsent follow-up');
+	await expect(queue).toBeEnabled();
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toHaveCount(0);
+	// Selecting an offered option leaves the turn waiting for confirmation.
+	await expect(card.getByRole('radio', {name: 'Deny'})).toBeChecked();
+	await expect(page.locator('[data-stop-reason]')).toHaveCount(0);
 	await card.getByRole('button', {name: 'Confirm'}).click();
 	await expect(turnEnded(page)).toBeVisible();
+	await expect(page.getByRole('list', {name: 'Conversation'})).toContainText(
+		'Tool denied.',
+	);
 });
 
 test('allow once: the tool runs and the turn ends', async () => {
@@ -709,18 +724,24 @@ test('a missing cached session stays view-only until the user explicitly starts 
 });
 
 // A reload frees the old session, then the saved project is reopened.
-async function expectRestored(projectId: string): Promise<void> {
+async function expectRestored(
+	projectId: string,
+	timeout = 5_000,
+): Promise<void> {
 	await expect
-		.poll(async () => {
-			const state = await page.evaluate(
-				projectId =>
-					(
-						window as unknown as {desktop: DesktopApi}
-					).desktop.getSupervisorState({projectId}),
-				projectId,
-			);
-			return state.ok && state.value.status;
-		})
+		.poll(
+			async () => {
+				const state = await page.evaluate(
+					projectId =>
+						(
+							window as unknown as {desktop: DesktopApi}
+						).desktop.getSupervisorState({projectId}),
+					projectId,
+				);
+				return state.ok && state.value.status;
+			},
+			{timeout},
+		)
 		.toBe('ready');
 	await expect(page.getByLabel('Message')).toBeEnabled();
 }
@@ -785,19 +806,7 @@ test('closing and reopening the macOS window cancels hidden approval state', asy
 		app.emit('activate');
 	});
 	page = await opened;
-	await expect
-		.poll(async () => {
-			const state = await page.evaluate(
-				projectId =>
-					(
-						window as unknown as {desktop: DesktopApi}
-					).desktop.getSupervisorState({projectId}),
-				projectId,
-			);
-			return state.ok && state.value.status;
-		})
-		.toBe('stopped');
-	await openFolder(root);
+	await expectRestored(projectId);
 	await sendMessage();
 	await expect(cards()).toBeVisible();
 	await cards().getByRole('radio', {name: 'Deny'}).press('2');
@@ -1046,21 +1055,7 @@ test('a second reload cancels an open still queued behind bounded process cleanu
 	}, projectId);
 	expect(state.ok && state.value.status).toBe('stopping');
 	await page.reload();
-	await expect
-		.poll(
-			async () => {
-				const state = await page.evaluate(
-					projectId =>
-						(
-							window as unknown as {desktop: DesktopApi}
-						).desktop.getSupervisorState({projectId}),
-					projectId,
-				);
-				return state.ok && state.value.status;
-			},
-			{timeout: 15_000},
-		)
-		.toBe('stopped');
+	await expectRestored(projectId, 15_000);
 	expect(
 		await app.evaluate(
 			() => (globalThis as {queuedPickerCalls?: number}).queuedPickerCalls,

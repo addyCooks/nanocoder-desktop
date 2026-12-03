@@ -39,6 +39,8 @@ pnpm install
 pnpm test:all
 ```
 
+When updating an existing checkout from tar 7 to tar 8, move `node_modules` aside before running `pnpm install --frozen-lockfile`. pnpm 11.0.9 can skip the native build tool patches during an in-place install.
+
 Then:
 
 ```bash

@@ -276,7 +276,8 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-          command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          sudo apt-get update
+          sudo apt-get install -y dbus gnome-keyring libsecret-tools xvfb
 
       - name: Run fake-fixture E2E
         id: e2e
@@ -286,6 +287,7 @@ jobs:
           NANOCODER_E2E_VISIBLE: ''
           SHARD: ${{ matrix.shard }}
         run: |
+          pnpm exec install-electron
           mkdir -p .qa/e2e-ci
           cat > .qa/e2e-ci/playwright.config.ts <<'CONFIG'
           import path from 'node:path';
@@ -311,7 +313,14 @@ jobs:
           export NANOCODER_DESKTOP_CLI="$sandbox/unavailable/dist/cli.js"
           mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$APPDATA" "$LOCALAPPDATA"
           if [ "$RUNNER_OS" = 'Linux' ]; then
-            xvfb-run -a pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts --shard "$SHARD"
+            export XDG_CURRENT_DESKTOP=GNOME XDG_RUNTIME_DIR="$sandbox/run"
+            mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+            # Use an isolated, unlocked Secret Service for Electron across app restarts.
+            xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
+              printf %s "fixture-only-keyring" | gnome-keyring-daemon --components=secrets --unlock
+              printf %s "fixture-probe" | timeout 15s secret-tool store --label="Nanocoder E2E probe" suite nanocoder-e2e
+              pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts --shard "$SHARD"
+            '
           else
             pnpm test:e2e --config .qa/e2e-ci/playwright.config.ts --shard "$SHARD"
           fi 2>&1 | tee .qa/e2e-ci/playwright.log

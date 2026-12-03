@@ -44,6 +44,7 @@ test('the preload bridge exposes typed methods only', async () => {
 		[
 			...Object.keys(CHANNELS).filter(key => key !== 'projectEvent'),
 			'onProjectEvent',
+			'composer',
 			'files',
 			'review',
 			'terminal',
@@ -87,14 +88,23 @@ test('the preload bridge exposes typed methods only', async () => {
 		const desktop = (window as unknown as {desktop: Record<string, object>})
 			.desktop;
 		return {
+			composer: Object.keys(desktop.composer).sort(),
 			files: Object.keys(desktop.files).sort(),
 			review: Object.keys(desktop.review).sort(),
 			types: [
+				...Object.values(desktop.composer),
 				...Object.values(desktop.files),
 				...Object.values(desktop.review),
 			].map(value => typeof value),
 		};
 	});
+	expect(nested.composer).toEqual([
+		'claimFollowUp',
+		'clearFollowUp',
+		'get',
+		'holdFollowUp',
+		'queueFollowUp',
+	]);
 	expect(nested.files).toEqual(
 		['list', 'onEvent', 'openInEditor', 'preview', 'reveal', 'search'].sort(),
 	);

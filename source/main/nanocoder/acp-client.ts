@@ -6,6 +6,7 @@ import {
 	type McpServerHttp,
 	methods,
 	PROTOCOL_VERSION,
+	type PromptRequest,
 	RequestError,
 	type RequestPermissionRequest,
 	type RequestPermissionResponse,
@@ -80,6 +81,21 @@ const CLIENT_CAPABILITIES: ClientCapabilities = {
 	terminal: false,
 };
 
+const preDispatchFailures = new WeakSet<object>();
+
+export function markPreDispatchFailure<T extends object>(error: T): T {
+	preDispatchFailures.add(error);
+	return error;
+}
+
+export function isPreDispatchFailure(error: unknown): boolean {
+	return (
+		typeof error === 'object' &&
+		error !== null &&
+		preDispatchFailures.has(error)
+	);
+}
+
 export class NanocoderFailure extends Error {
 	constructor(
 		readonly code: 'AGENT_UNAVAILABLE' | 'UNSUPPORTED' | 'NOT_FOUND',
@@ -124,6 +140,7 @@ export interface NanocoderConnection {
 		configId: ProjectConfigSelect['id'],
 		value: string,
 	): Promise<SessionOffers>;
+	assertCanPrompt?(sessionId: string): void;
 	prompt(
 		sessionId: string,
 		text: string,
@@ -164,6 +181,7 @@ export interface ConnectOptions {
 	env?: NodeJS.ProcessEnv;
 	homeDir?: string;
 	stderr?: StderrRing;
+	launch?: typeof launchNanocoder;
 	initializeTimeoutMs?: number;
 	shutdownGraceMs?: number;
 	probeTimeoutMs?: number;
@@ -222,7 +240,7 @@ export async function connectNanocoder(
 	options: ConnectOptions,
 ): Promise<NanocoderConnection> {
 	options.signal?.throwIfAborted();
-	const child = launchNanocoder(
+	const child = (options.launch ?? launchNanocoder)(
 		options.runtime,
 		['--acp'],
 		options.root,
@@ -279,11 +297,27 @@ export async function connectNanocoder(
 		lease.bind(sessionId);
 		leases.set(sessionId, lease);
 	};
-	const stream = protocolStream(child.stdout, child.stdin, line => {
-		violated = true;
-		stderr.append(`[stdout] ${line}`);
-		child.kill();
-	});
+	// The SDK forwards the request's params object to the transport.
+	const attemptedPromptWrites = new WeakSet<object>();
+	const stream = protocolStream(
+		child.stdout,
+		child.stdin,
+		line => {
+			violated = true;
+			stderr.append(`[stdout] ${line}`);
+			child.kill();
+		},
+		message => {
+			connection.signal.throwIfAborted();
+			if (
+				'method' in message &&
+				message.method === methods.agent.session.prompt &&
+				typeof message.params === 'object' &&
+				message.params !== null
+			)
+				attemptedPromptWrites.add(message.params);
+		},
+	);
 
 	const connection = client({name: options.clientInfo.name})
 		.onRequest(methods.client.session.requestPermission, ({params}) =>
@@ -689,28 +723,49 @@ export async function connectNanocoder(
 		sessionControls.forget(sessionId);
 	};
 
+	const assertCanPrompt = (sessionId: string): void => {
+		if (disposed || connection.signal.aborted)
+			throw markPreDispatchFailure(
+				new NanocoderFailure('AGENT_UNAVAILABLE', 'Nanocoder is disconnected'),
+			);
+		if (!sessionControls.canPrompt())
+			throw markPreDispatchFailure(
+				new NanocoderFailure(
+					'AGENT_UNAVAILABLE',
+					'Restart Nanocoder before sending after an unconfirmed model change',
+				),
+			);
+		if (!readySessions.has(sessionId)) {
+			throw markPreDispatchFailure(
+				new NanocoderFailure(
+					'AGENT_UNAVAILABLE',
+					'The session cannot accept a prompt until its mode is set',
+				),
+			);
+		}
+	};
+
 	const prompt = async (
 		sessionId: string,
 		text: string,
 		attachments: ContentBlock[] = [],
 	): Promise<NanocoderTurnResult> => {
-		if (!sessionControls.canPrompt())
-			throw new NanocoderFailure(
-				'AGENT_UNAVAILABLE',
-				'Restart Nanocoder before sending after an unconfirmed model change',
-			);
-		if (!readySessions.has(sessionId) || closing) {
-			throw new NanocoderFailure(
-				'AGENT_UNAVAILABLE',
-				'The session cannot accept a prompt until its mode is set',
-			);
-		}
+		assertCanPrompt(sessionId);
+		const params: PromptRequest = {
+			sessionId,
+			prompt: [{type: 'text', text}, ...attachments],
+		};
 		const pending = connection.agent
-			.request(methods.agent.session.prompt, {
-				sessionId,
-				prompt: [{type: 'text', text}, ...attachments],
-			})
+			.request(methods.agent.session.prompt, params)
 			.catch((error: unknown) => {
+				// The SDK can reject while its write is still queued.
+				if (connection.signal.aborted && !attemptedPromptWrites.has(params))
+					throw markPreDispatchFailure(
+						new NanocoderFailure(
+							'AGENT_UNAVAILABLE',
+							'Nanocoder stopped before sending the prompt',
+						),
+					);
 				// An error answer means Nanocoder is still running; anything else is the connection going.
 				throw new NanocoderFailure(
 					'AGENT_UNAVAILABLE',
@@ -925,7 +980,7 @@ export async function connectNanocoder(
 		}
 	};
 
-	return {
+	const api: NanocoderConnection = {
 		agent,
 		stderr,
 		exited,
@@ -944,10 +999,14 @@ export async function connectNanocoder(
 		observeConfigOptions: sessionControls.observeConfigOptions,
 		setMode: sessionControls.setMode,
 		setConfigOption: sessionControls.setConfigOption,
+		assertCanPrompt: sessionId => {
+			if (api.prompt === prompt) assertCanPrompt(sessionId);
+		},
 		prompt,
 		cancel: sessionId =>
 			connection.agent.notify(methods.agent.session.cancel, {sessionId}),
 		probeExtensions,
 		close,
 	};
+	return api;
 }

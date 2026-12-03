@@ -15,6 +15,8 @@ minimumReleaseAgeExclude:
   - electron
   # Critical Windows command injection fix (GHSA-ghv9-86vm-4v8m).
   - cross-spawn@7.1.2
+  # No tar release fixing GHSA-5mp5-f8vr-fwgg and GHSA-25mm-r35j-6hgm meets the age gate.
+  - tar@8.0.4
 
 allowBuilds:
   electron: true
@@ -23,6 +25,15 @@ allowBuilds:
   esbuild: true
   node-pty: true
 
-# Dev-only (electron-builder -> ajv). Remove once ajv requires a patched fast-uri.
 overrides:
+  # Dev-only (electron-builder -> ajv). Remove once ajv requires a patched fast-uri.
   fast-uri: ^3.1.9
+  # Dev-only (electron-builder and AVA). Remove once both resolve patched tar.
+  'app-builder-lib@26.18.0>tar': 8.0.4
+  '@mapbox/node-pre-gyp@2.0.3>tar': 8.0.4
+  'node-gyp@12.4.0>tar': 8.0.4
+
+# Remove these tar 8 API adaptations when the consumers support it upstream.
+patchedDependencies:
+  '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
+  node-gyp@12.4.0: patches/node-gyp@12.4.0.patch

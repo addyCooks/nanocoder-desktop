@@ -163,15 +163,6 @@ test('100 updates per second keep ordered content and input and scroll response 
 				probe.lastUpdate = performance.now();
 			}
 		});
-		document
-			.querySelector('textarea[placeholder="ask anything…"]')
-			?.addEventListener('input', () => {
-				if (!probe.updates || probe.stop) return;
-				const started = performance.now();
-				requestAnimationFrame(() =>
-					probe.inputFrameMs.push(performance.now() - started),
-				);
-			});
 		const channel = new MessageChannel();
 		channel.port1.onmessage = event => {
 			if (!probe.stop)
@@ -194,27 +185,48 @@ test('100 updates per second keep ordered content and input and scroll response 
 		requestAnimationFrame(frame);
 	});
 	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	await input.evaluate(element => {
+		const probe = (window as unknown as StreamWindow).streamProbe;
+		element.addEventListener('input', () => {
+			if (!probe.updates || probe.updates >= 300) return;
+			const started = performance.now();
+			requestAnimationFrame(() =>
+				probe.inputFrameMs.push(performance.now() - started),
+			);
+		});
+	});
 	await input.fill('stream performance fixture');
-	await page.getByRole('button', {name: 'send', exact: true}).click();
+	const send = page.getByRole('button', {name: 'send', exact: true});
+	const queue = page.getByRole('button', {
+		name: 'queue follow-up',
+		exact: true,
+	});
+	await send.click();
+	await expect(queue).toBeDisabled();
+	await expect(send).toHaveCount(0);
 	const scrollMs: number[] = [];
 	const counts = Array.from({length: 20}, (_, index) => 15 + index * 12);
 	for (const count of counts) {
 		await expect
-			.poll(() =>
-				page.evaluate(
-					() => (window as unknown as StreamWindow).streamProbe.updates,
-				),
+			.poll(
+				() =>
+					page.evaluate(
+						() => (window as unknown as StreamWindow).streamProbe.updates,
+					),
+				{intervals: [20]},
 			)
 			.toBeGreaterThanOrEqual(count);
-		await expect(input).toBeEnabled();
-		await expect(
-			page.getByRole('button', {name: 'send', exact: true}),
-		).toBeDisabled();
 		await input.fill(`draft-memory-only-${count}`);
+		await expect(queue).toBeEnabled();
 		scrollMs.push(
 			await page.evaluate(
 				() =>
 					new Promise<number>((resolve, reject) => {
+						const {updates} = (window as unknown as StreamWindow).streamProbe;
+						if (updates >= 300) {
+							reject(new Error('scroll sample must start during streaming'));
+							return;
+						}
 						const scroller = document.querySelector<HTMLElement>(
 							'.shell-stream-scroll',
 						);
@@ -238,6 +250,7 @@ test('100 updates per second keep ordered content and input and scroll response 
 		);
 	}
 	await expect(turnEnded(page)).toBeVisible();
+	await expect(send).toBeEnabled();
 	await expect(
 		page.locator('[role="status"][aria-label="stream announcements"]'),
 	).toContainText('turn completed. response finished:');

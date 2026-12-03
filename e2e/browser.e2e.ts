@@ -654,8 +654,10 @@ test('BRW-03 reload of a public page is refused once public browsing is turned o
 	});
 });
 
-test('BRW-01 opening the project that is already open keeps the next page placed and visible', async () => {
+test('BRW-01 opening the active project keeps its browser page and navigation history', async () => {
 	await openBrowserTab();
+	await openAddress(`${origin}/a`);
+	await expectPagePlaced(`${origin}/a`);
 	const reopened = await page.evaluate(
 		id =>
 			(window as unknown as {desktop: DesktopApi}).desktop.openProject({
@@ -663,10 +665,18 @@ test('BRW-01 opening the project that is already open keeps the next page placed
 			}),
 		projectId,
 	);
-	expect(reopened).toMatchObject({ok: true});
-	const result = await call('open', {projectId, url: `${origin}/a`});
-	expect(result).toMatchObject({ok: true, value: {status: 'ready'}});
+	expect(reopened).toMatchObject({ok: true, value: {status: 'opened'}});
+	expect(await call('get', {projectId})).toMatchObject({
+		ok: true,
+		value: {status: 'ready', url: `${origin}/a`},
+	});
 	await expectPagePlaced(`${origin}/a`);
+	const next = await call('open', {projectId, url: `${origin}/b`});
+	expect(next).toMatchObject({
+		ok: true,
+		value: {status: 'ready', canGoBack: true},
+	});
+	await expectPagePlaced(`${origin}/b`);
 });
 
 test('BRW-03 the same blocked link clicked again after staying on localhost asks again', async () => {

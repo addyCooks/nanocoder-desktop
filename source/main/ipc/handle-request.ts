@@ -7,6 +7,7 @@ export class IpcFailure extends Error {
 		readonly code: IpcError['code'],
 		message: string,
 		readonly retryable = false,
+		readonly preDispatch = false,
 	) {
 		super(message);
 	}
@@ -21,8 +22,17 @@ function failure<T>(
 	code: IpcError['code'],
 	message: string,
 	retryable = false,
+	preDispatch = false,
 ): IpcResult<T> {
-	return {ok: false, error: {code, message, retryable}};
+	return {
+		ok: false,
+		error: {
+			code,
+			message,
+			retryable,
+			...(preDispatch && {preDispatch: true as const}),
+		},
+	};
 }
 
 export function isTrustedSender(
@@ -56,7 +66,12 @@ export async function handleRequest<Request, Value>(options: {
 		return {ok: true, value: await options.handler(parsed.data)};
 	} catch (error) {
 		if (error instanceof IpcFailure) {
-			return failure(error.code, error.message, error.retryable);
+			return failure(
+				error.code,
+				error.message,
+				error.retryable,
+				error.preDispatch,
+			);
 		}
 		console.error(error);
 		return failure('INTERNAL', 'Something went wrong');

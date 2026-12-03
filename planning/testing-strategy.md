@@ -3,7 +3,7 @@
 How each part of the plan is tested, the measurable targets results are judged against, and the cross-platform CI that runs them.
 
 - Status: Draft
-- Last updated: 2026-11-24
+- Last updated: 2026-12-02
 - Drafted by: @akramcodez
 
 ## Conventions
@@ -96,6 +96,12 @@ Phase 1.3/1.4 adds `supervisor.spec.ts`: coalesced starts, independent project p
 Phase 1.3 validator regressions also cover startup stderr retention, detach cancelling queued idle reopens, and restore refusing a changed root/cwd. `diagnostics-security.spec.ts` sends synthetic multiline, escaped-key, provider-key and unfinished-URL inputs through the real ring, capture, native-review abstraction and in-memory export destination. Every export must exactly match review without retaining the private marker. Built-app recovery tests preserve an ordinary reopened conversation, keep historical failures while clearing current failure state, bind controls to the attempted stored project despite another project's ready event, and prepare a usable session after initial trust or launch refusal through both folder actions. The recovery suite uses `qaEnvironment`, including a run with an inherited development renderer URL.
 
 `e2e/connect.e2e.ts` runs two simultaneous fake project turns through the real bridge, switches between them and checks their conversation and approvals stay separate. It also proves the picked root reaches runtime containment, the visible minimum-version refusal, and all nine disabled-feature reasons. `e2e/supervisor.e2e.ts` quits while the fake child is still initialising and checks its PID no longer exists after quit. Tests use deferred promises, events and condition waits, not fixed sleeps. These tests establish prototype behaviour, not compatibility with an unpublished real Nanocoder release.
+
+Composer fixtures cover replacement and removal during a turn, duplicate delivery attempts, approval waits, and explicit send after interruption or renderer reload. Use different sentinel text for each thread and scan the profile and diagnostic outputs for unsent text. After full quit, check that the queue has disappeared and that recall still works from replay. Exercise the arrow keys with an edited draft and with attachments.
+
+Replay mapping tests cover mixed rows that repeat typed text, shortened replays with unsaved turns or reused tool IDs, and surviving prompts whose own tool calls identify the turn after `/clear`. Migration tests scan the upgraded SQLite database and sidecars for legacy tag bytes, including after WAL recovery, and verify that turn identities survive.
+
+The persisted recall test requires an available operating system credential store. CI installs the Electron binary before starting Playwright so a cold download cannot consume a test's timeout. Headless Linux CI runs Electron under Xvfb and a dedicated D-Bus session with an unlocked GNOME Keyring and `XDG_CURRENT_DESKTOP=GNOME`. The Linux refusal test launches Electron with `--password-store=basic` and checks that live recall and replay still work.
 
 ## Packaged restart-and-resume test
 

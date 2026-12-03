@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {DesktopStore} from '@/main/store/contracts';
+import {promptTag} from '@/main/store/prompt-authenticator';
 import type {
 	ThreadHistory,
 	ThreadHistoryScope,
@@ -36,6 +37,7 @@ export interface LiveTurn {
 	complete: boolean;
 	accepted: boolean;
 	observer: Observer;
+	promptTag?: string;
 	failure?: IpcFailure;
 	outcome?: 'failed' | 'cancelled';
 }
@@ -43,6 +45,7 @@ export interface LiveTurn {
 interface RecorderOptions {
 	store: Pick<DesktopStore, 'threadHistory' | 'agentRuns'>;
 	operations: Pick<ReturnType<typeof createProjectOperations>, 'assertCurrent'>;
+	promptRecallKey?: Uint8Array;
 	onEvent?(event: ProjectEvent): void;
 }
 
@@ -52,6 +55,7 @@ interface RecorderOptions {
 export function createTurnRecorder({
 	store,
 	operations,
+	promptRecallKey,
 	onEvent,
 }: RecorderOptions) {
 	const logs = new Map<string, TurnLog>();
@@ -129,6 +133,7 @@ export function createTurnRecorder({
 					firstSequence: batch.firstSlot,
 					highWaterMark: batch.highWaterMark,
 					events: chunk,
+					promptTag: live.promptTag,
 					outcome: terminal
 						? terminal.ok
 							? (live.outcome ??
@@ -197,6 +202,7 @@ export function createTurnRecorder({
 			sessionId: string,
 			lease: ProjectOperationLease,
 			newSession: boolean,
+			recallText?: string,
 		) {
 			const scope = {
 				projectId: thread.projectId,
@@ -204,15 +210,50 @@ export function createTurnRecorder({
 				sessionId,
 			};
 			const previous = store.threadHistory.read(scope);
+			const turnId = randomUUID();
 			liveTurns.set(thread.id, {
 				lease,
 				scope,
-				turnId: randomUUID(),
+				turnId,
 				history: previous,
 				complete: previous?.complete ?? newSession,
 				accepted: false,
 				observer: observerFor(scope),
+				promptTag:
+					promptRecallKey && recallText !== undefined
+						? promptTag(promptRecallKey, {...scope, turnId}, recallText)
+						: undefined,
 			});
+		},
+		rollbackUnstartedTurn(
+			threadId: string,
+			lease: ProjectOperationLease,
+			text: string,
+		) {
+			const live = liveTurns.get(threadId);
+			if (live?.lease !== lease) return;
+			const log = logs.get(threadId);
+			const trailing = log?.events.at(-1);
+			if (trailing?.type === 'user' && trailing.text === text)
+				log?.events.pop();
+			if (!live.accepted || !live.history) return;
+			try {
+				const revision = store.threadHistory.rollbackUnstartedTurn?.(
+					live.scope,
+					live.turnId,
+					live.history.revision,
+				);
+				if (revision !== undefined) {
+					live.history = {
+						...live.history,
+						revision,
+						turns: live.history.turns.filter(turn => turn.id !== live.turnId),
+					};
+					live.accepted = false;
+				}
+			} catch {
+				// Keep the primary pre-dispatch failure visible.
+			}
 		},
 		// A turn that never reached its own observer's history releases that observer here.
 		endTurn(threadId: string, lease: ProjectOperationLease) {
@@ -276,6 +317,7 @@ export function createTurnRecorder({
 					firstSequence: batches[0].firstSlot,
 					epoch,
 					events,
+					promptKey: promptRecallKey,
 				});
 				operations.assertCurrent(lease);
 				observer.commitReplay(mapped.patch, mapped.observations);

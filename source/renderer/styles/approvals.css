@@ -123,7 +123,8 @@
 }
 .shell-conversation-footer:has(.approval-requests[data-show-draft="false"])
 	.shell-composer,
-.shell-conversation-footer:has(.approval-requests) .composer-hint-row {
+.shell-conversation-footer:has(.approval-requests) .composer-hint-row,
+.shell-conversation-footer:has(.approval-requests) .composer-cancel {
 	display: none;
 }
 .shell-conversation-footer:has(.approval-requests) {

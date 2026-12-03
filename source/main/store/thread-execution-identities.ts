@@ -29,6 +29,7 @@ export interface TurnIdentity {
 	id: string;
 	ordinal: number;
 	outcome: IdentityOutcome;
+	promptTag?: string;
 }
 
 export interface ExecutionIdentity {
@@ -62,6 +63,11 @@ export interface ThreadHistoryPatch {
 export interface ThreadHistoryRepository {
 	read(scope: ThreadHistoryScope): ThreadHistory | undefined;
 	apply(scope: ThreadHistoryScope, patch: ThreadHistoryPatch): number;
+	rollbackUnstartedTurn?(
+		scope: ThreadHistoryScope,
+		turnId: string,
+		expectedRevision: number,
+	): number | undefined;
 }
 
 // Turns and tool calls one session's ledger keeps; later ones are left out and the ledger marked incomplete.
@@ -78,6 +84,10 @@ const turnSchema = z.strictObject({
 	id: z.uuid(),
 	ordinal: counter.max(THREAD_HISTORY_LIMIT - 1),
 	outcome: outcomeSchema,
+	promptTag: z
+		.string()
+		.regex(/^[a-f0-9]{64}$/)
+		.optional(),
 });
 const executionSchema = z.strictObject({
 	id: z.uuid(),
@@ -160,6 +170,9 @@ export function threadHistoryRepository(
 							id: turn.id,
 							ordinal: Number(turn.ordinal),
 							outcome: turn.outcome,
+							...(typeof turn.prompt_tag === 'string'
+								? {promptTag: turn.prompt_tag}
+								: {}),
 						}));
 					const executions = database
 						.prepare(
@@ -255,10 +268,12 @@ export function threadHistoryRepository(
 						existing?.outcome,
 						turn.outcome,
 					);
+					const promptTag =
+						patch.source === 'live' ? (turn.promptTag ?? null) : null;
 					database
 						.prepare(
-							`INSERT INTO thread_turn_identity (id,thread_id,session_id,ordinal,outcome)
-					VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET outcome=excluded.outcome`,
+							`INSERT INTO thread_turn_identity (id,thread_id,session_id,ordinal,outcome,prompt_tag)
+					VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET outcome=excluded.outcome`,
 						)
 						.run(
 							turn.id,
@@ -266,6 +281,7 @@ export function threadHistoryRepository(
 							scope.sessionId,
 							turn.ordinal,
 							outcome,
+							promptTag,
 						);
 				}
 				for (const execution of patch.executions) {
@@ -341,6 +357,70 @@ export function threadHistoryRepository(
 					if (Number(count?.count) > THREAD_HISTORY_LIMIT)
 						throw new IpcFailure('DENIED', 'The thread history is full');
 				}
+				return Number(
+					database
+						.prepare('SELECT revision FROM thread_history WHERE thread_id=?')
+						.get(scope.threadId)?.revision,
+				);
+			}),
+		rollbackUnstartedTurn: (input, turnIdInput, expectedRevisionInput) =>
+			transaction(database, () => {
+				const scope = validate(scopeSchema, input);
+				const turnId = validate(z.uuid(), turnIdInput);
+				const expectedRevision = validate(
+					counter.min(1),
+					expectedRevisionInput,
+				);
+				const owner = database
+					.prepare(
+						'SELECT project_id,nanocoder_session_id FROM thread WHERE id=?',
+					)
+					.get(scope.threadId);
+				if (
+					owner?.project_id !== scope.projectId ||
+					owner.nanocoder_session_id !== scope.sessionId
+				)
+					return undefined;
+				const history = database
+					.prepare(
+						'SELECT session_id,revision FROM thread_history WHERE thread_id=?',
+					)
+					.get(scope.threadId);
+				if (
+					!history ||
+					history.session_id !== scope.sessionId ||
+					Number(history.revision) !== expectedRevision
+				)
+					return undefined;
+				const turn = database
+					.prepare(
+						'SELECT ordinal,outcome FROM thread_turn_identity WHERE id=? AND thread_id=? AND session_id=?',
+					)
+					.get(turnId, scope.threadId, scope.sessionId);
+				if (!turn || turn.outcome !== 'unknown') return undefined;
+				const latest = database
+					.prepare(
+						'SELECT MAX(ordinal) AS max_ordinal FROM thread_turn_identity WHERE thread_id=? AND session_id=?',
+					)
+					.get(scope.threadId, scope.sessionId);
+				if (Number(latest?.max_ordinal) !== Number(turn.ordinal))
+					return undefined;
+				const execCount = database
+					.prepare(
+						'SELECT COUNT(*) AS count FROM thread_execution_identity WHERE turn_id=?',
+					)
+					.get(turnId);
+				if (Number(execCount?.count) > 0) return undefined;
+				database
+					.prepare(
+						'DELETE FROM thread_turn_identity WHERE id=? AND thread_id=? AND session_id=?',
+					)
+					.run(turnId, scope.threadId, scope.sessionId);
+				database
+					.prepare(
+						'UPDATE thread_history SET revision=revision+1 WHERE thread_id=? AND session_id=?',
+					)
+					.run(scope.threadId, scope.sessionId);
 				return Number(
 					database
 						.prepare('SELECT revision FROM thread_history WHERE thread_id=?')

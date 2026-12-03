@@ -279,3 +279,15 @@ test('GIT-05 a turn is registered before HEAD is read, so early edits and a canc
 	t.true(await begun);
 	t.is(tracker.latest('p')?.headBefore, 'abc');
 });
+
+test('GIT-05 a pre-dispatch refusal after an optimistic user echo preserves the earlier review', async t => {
+	const f = fixture();
+	await f.tracker.begin('p', 'one');
+	f.tracker.observe(f.turn([f.tool('edit', '/work/app/kept.ts')], 'one'));
+	await f.tracker.end('p', 'one', true);
+	const previous = f.tracker.latest('p');
+	await f.tracker.begin('p', 'two');
+	f.tracker.observe(f.turn([{type: 'user', text: 'unsent'}], 'two'));
+	await f.tracker.end('p', 'two', false, true);
+	t.deepEqual(f.tracker.latest('p'), previous);
+});

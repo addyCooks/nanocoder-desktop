@@ -5538,7 +5538,7 @@ test('opening a stored session delegates replay and never restores yolo (CHAT-04
 	t.is(snapshot.thread.runState, 'ready');
 	t.is(snapshot.thread.mode, 'auto-accept');
 	t.deepEqual(snapshot.events, [
-		{type: 'user', text: 'Earlier question'},
+		{type: 'user', text: 'Earlier question', excludeFromHistory: true},
 		{type: 'text', text: 'Earlier answer'},
 		{
 			type: 'tool',

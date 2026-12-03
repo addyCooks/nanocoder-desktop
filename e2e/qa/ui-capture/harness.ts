@@ -5,6 +5,7 @@ import {
 	realpathSync,
 	writeFileSync,
 } from 'node:fs';
+import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import type {ElectronApplication, Page} from '@playwright/test';
@@ -85,11 +86,12 @@ export function pngSize(bytes: Buffer): {width: number; height: number} {
 
 interface LaunchOptions {
 	edits?: readonly FixtureEdit[];
+	linuxPasswordStore?: 'system' | 'basic';
 }
 
 async function startApp(
 	work: string,
-	edits: readonly FixtureEdit[],
+	{edits = [], linuxPasswordStore}: LaunchOptions,
 ): Promise<{app: ElectronApplication; page: Page}> {
 	const cli = path.join(work, 'nanocoder/dist/cli.js');
 	mkdirSync(path.dirname(cli), {recursive: true});
@@ -105,7 +107,16 @@ async function startApp(
 	);
 	const app = await electron.launch({
 		cwd: root,
-		args: [root, `--user-data-dir=${path.join(work, 'profile')}`],
+		args: [
+			root,
+			`--user-data-dir=${path.join(work, 'profile')}`,
+			...(linuxPasswordStore === 'basic' ? ['--password-store=basic'] : []),
+		],
+		// On Linux an explicit executable bypasses Playwright's basic password-store switch.
+		executablePath:
+			process.platform === 'linux' && linuxPasswordStore
+				? (createRequire(import.meta.url)('electron') as string)
+				: undefined,
 		env: qaEnvironment(process.env, {cliPath: cli, nodePath: process.execPath}),
 	});
 	// Native dialogs cannot be captured from the page. The stub answers them (0 = first button)
@@ -148,12 +159,11 @@ export async function openSavedSessions(page: Page): Promise<void> {
 export async function launchCapture(
 	options: LaunchOptions = {},
 ): Promise<Capture> {
-	const edits = options.edits ?? [];
 	const work = realpathSync.native(
 		mkdtempSync(path.join(tmpdir(), 'nd-ui-capture-')),
 	);
 	mkdirSync(path.join(work, 'projects'), {recursive: true});
-	const started = await startApp(work, edits);
+	const started = await startApp(work, options);
 	const capture: Capture = {
 		...started,
 		work,
@@ -184,7 +194,7 @@ export async function launchCapture(
 		},
 		async restart() {
 			await capture.app.close();
-			const next = await startApp(work, edits);
+			const next = await startApp(work, options);
 			capture.app = next.app;
 			capture.page = next.page;
 		},

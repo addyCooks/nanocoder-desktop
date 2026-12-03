@@ -1,4 +1,5 @@
 import type {BrowserApi} from '@/shared/browser';
+import type {ComposerApi} from '@/shared/composer';
 import type {FilesApi} from '@/shared/files';
 import type {
 	AppInfo,
@@ -20,6 +21,7 @@ export type WorkspaceApi = {
 };
 
 export interface DesktopApi extends WorkspaceApi {
+	composer: ComposerApi;
 	files: FilesApi;
 	review: ReviewApi;
 	terminal: TerminalApi;

@@ -25,10 +25,10 @@ import {openFolderFromPalette} from './qa/open-folder';
 import {openRuntimeSettings} from './qa/runtime-settings';
 import {turnCancelled, turnEnded} from './qa/turn-state';
 
-const sendKeys =
+const queueKeys =
 	process.platform === 'darwin'
-		? '↵ send · ⇧↵ newline'
-		: 'Enter send · Shift+Enter newline';
+		? '↵ queue · ⇧↵ newline'
+		: 'Enter queue · Shift+Enter newline';
 
 const work = realpathSync.native(
 	mkdtempSync(path.join(tmpdir(), 'nd-approvals-')),
@@ -529,16 +529,18 @@ test.describe('approval and overlay focus', () => {
 		await page.getByRole('button', {name: 'Show saved draft'}).click();
 		await expect(input()).toBeEnabled();
 		await expect(
-			page.getByRole('button', {name: 'send', exact: true}),
+			page.getByRole('button', {name: 'queue follow-up', exact: true}),
 		).toBeDisabled();
 		await expect(input()).toHaveAccessibleDescription(
-			'waiting for your decision · draft is not queued ' + sendKeys,
+			'waiting for your decision · enter queues a follow-up for the next turn ' +
+				queueKeys,
 		);
 		await origin.press('3');
 		await expect(cards()).toHaveCount(0);
 		await expect(input()).toBeFocused();
 		await expect(input()).not.toHaveAccessibleDescription(
-			'waiting for your decision · draft is not queued ' + sendKeys,
+			'waiting for your decision · enter queues a follow-up for the next turn ' +
+				queueKeys,
 		);
 	});
 

@@ -1,0 +1,149 @@
+diff --git a/lib/install.js b/lib/install.js
+--- a/lib/install.js
++++ b/lib/install.js
+@@ -8,6 +8,7 @@
+ const path = require('path')
+ const { Transform, promises: { pipeline } } = require('stream')
+ const crypto = require('crypto')
++const { createGunzip } = require('zlib')
+ const log = require('./log')
+ const semver = require('semver')
+ const { download } = require('./download')
+@@ -206,64 +207,56 @@
+     const tarExtractDir = await fs.mkdtemp(path.join(os.tmpdir(), 'node-gyp-tmp-'))
+
+     try {
+-      if (shouldDownloadTarball) {
+-        if (tarPath) {
+-          await tar.extract({
+-            file: tarPath,
+-            strip: 1,
+-            filter: isValid,
+-            onwarn,
+-            cwd: tarExtractDir
+-          })
+-        } else {
+-          try {
+-            const res = await download(gyp, release.tarballUrl)
+-
+-            if (res.status !== 200) {
+-              throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
+-            }
+-
+-            await pipeline(
+-              res.body,
+-              // content checksum
+-              new ShaSum((_, checksum) => {
+-                const filename = path.basename(release.tarballUrl).trim()
+-                contentShasums[filename] = checksum
+-                log.verbose('content checksum', filename, checksum)
+-              }),
+-              tar.extract({
+-                strip: 1,
+-                cwd: tarExtractDir,
+-                filter: isValid,
+-                onwarn
+-              })
+-            )
+-          } catch (err) {
+-          // something went wrong downloading the tarball?
+-            if (err.code === 'ENOTFOUND') {
+-              throw new Error('This is most likely not a problem with node-gyp or the package itself and\n' +
+-              'is related to network connectivity. In most cases you are behind a proxy or have bad \n' +
+-              'network settings.')
+-            }
+-            throw err
++      let archive = tarPath
++      if (shouldDownloadTarball && !archive) {
++        archive = path.join(tarExtractDir, 'headers.tar.gz')
++        try {
++          const res = await download(gyp, release.tarballUrl)
++
++          if (res.status !== 200) {
++            throw new Error(`${res.status} response downloading ${release.tarballUrl}`)
+           }
+-        }
+-
+-        // invoked after the tarball has finished being extracted
+-        if (extractErrors || extractCount === 0) {
+-          throw new Error('There was a fatal problem while downloading/extracting the tarball')
+-        }
+-
+-        log.verbose('tarball', 'done parsing tarball')
+-      }
+-
+-      const installVersionPath = path.resolve(tarExtractDir, 'installVersion')
++
++          // Read the entire download before tar can stop at its end marker.
++          await pipeline(
++            res.body,
++            new ShaSum((_, checksum) => {
++              const filename = path.basename(release.tarballUrl).trim()
++              contentShasums[filename] = checksum
++              log.verbose('content checksum', filename, checksum)
++            }),
++            createWriteStream(archive)
++          )
++        } catch (err) {
++          if (err.code === 'ENOTFOUND') {
++            throw new Error('This is most likely not a problem with node-gyp or the package itself and\n' +
++            'is related to network connectivity. In most cases you are behind a proxy or have bad \n' +
++            'network settings.')
++          }
++          throw err
++        }
++      }
++
++      if (shouldDownloadTarball && tarPath) {
++        const header = Buffer.alloc(2)
++        const input = await fs.open(tarPath, 'r')
++        try {
++          await input.read(header)
++          if (header[0] === 0x1f && header[1] === 0x8b) {
++            // Check the gzip trailer even when tar finishes at its end marker.
++            await pipeline(
++              input.createReadStream({ start: 0, autoClose: false }),
++              createGunzip(),
++              new WritableStream()
++            )
++          }
++        } finally {
++          await input.close()
++        }
++      }
++
+       await Promise.all([
+-      // need to download node.lib
+         ...(win ? [downloadNodeLib()] : []),
+-        // write the "installVersion" file
+-        fs.writeFile(installVersionPath, gyp.package.installVersion + '\n'),
+-        // Only download SHASUMS.txt if we downloaded something in need of SHA verification
+         ...(!tarPath || win ? [downloadShasums()] : [])
+       ])
+
+@@ -276,6 +269,25 @@
+         }
+       }
+
++      if (shouldDownloadTarball) {
++        await tar.extract({
++          file: archive,
++          strip: 1,
++          filter: isValid,
++          onwarn,
++          cwd: tarExtractDir
++        })
++        if (!tarPath) {
++          await fs.unlink(archive)
++        }
++        if (extractErrors || extractCount === 0) {
++          throw new Error('There was a fatal problem while downloading/extracting the tarball')
++        }
++        log.verbose('tarball', 'done parsing tarball')
++      }
++
++      const installVersionPath = path.resolve(tarExtractDir, 'installVersion')
++      await fs.writeFile(installVersionPath, gyp.package.installVersion + '\n')
+       // copy over the files from the temp tarball extract directory to devDir
+       await copyDirectory(tarExtractDir, devDir)
+     } finally {

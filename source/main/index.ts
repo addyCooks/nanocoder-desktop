@@ -2,7 +2,15 @@ import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {app, BrowserWindow, dialog, net, protocol, session} from 'electron';
+import {
+	app,
+	BrowserWindow,
+	dialog,
+	net,
+	protocol,
+	safeStorage,
+	session,
+} from 'electron';
 import {resolveAppIconPath, setDevelopmentDockIcon} from '@/main/app-icon';
 import {isBrowserSession} from '@/main/browser/electron-view';
 import {createExitGuard} from '@/main/exit-guard';
@@ -25,6 +33,7 @@ import {
 } from '@/main/security';
 import {desktopStoreFactory} from '@/main/store';
 import {createNodeSqliteDriver} from '@/main/store/node-sqlite';
+import {loadPromptKey} from '@/main/store/prompt-authenticator';
 import {hiddenTestWindows, presentWindow} from '@/main/window-presentation';
 import {APP_NAME} from '@/shared/app-info';
 
@@ -238,13 +247,21 @@ void app
 			databasePath: path.join(app.getPath('userData'), 'desktop.sqlite'),
 			driver: createNodeSqliteDriver(),
 		});
+		const promptRecallKey = await loadPromptKey(
+			app.getPath('userData'),
+			safeStorage,
+		);
 		if (windowRequests.stopped) {
 			store.close();
 			return;
 		}
 		serveRenderer();
 		lockDownSession();
-		registerIpcHandlers(allowedOrigins, {store, quiet: hiddenWindows});
+		registerIpcHandlers(
+			allowedOrigins,
+			{store, quiet: hiddenWindows},
+			promptRecallKey,
+		);
 		windowRequests.ready();
 	})
 	.catch((error: unknown) => {

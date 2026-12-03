@@ -63,6 +63,7 @@ export function protocolStream(
 	stdout: Readable,
 	stdin: Writable,
 	onViolation: (line: string) => void,
+	beforeWrite?: (message: AnyMessage) => void,
 ): Stream {
 	const frames = readFrames(stdout, onViolation);
 	return {
@@ -86,9 +87,10 @@ export function protocolStream(
 		writable: new WritableStream<AnyMessage>({
 			write: message =>
 				new Promise((resolve, reject) => {
-					stdin.write(`${JSON.stringify(message)}\n`, error =>
-						error ? reject(error) : resolve(),
-					);
+					const line = `${JSON.stringify(message)}\n`;
+					if (!stdin.writable) throw new Error('Nanocoder stdin is closed');
+					beforeWrite?.(message);
+					stdin.write(line, error => (error ? reject(error) : resolve()));
 				}),
 			close: () => {
 				stdin.end();

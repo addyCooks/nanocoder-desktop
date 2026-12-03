@@ -44,12 +44,15 @@ interface FindProbe {
 	lastUpdate: number;
 	frameGaps: number[];
 	inputFrameMs: number[];
+	scrollFrameMs: number[];
 	eventLoopMs: number[];
-	stop: boolean;
+	samplePending: boolean;
+	finished: boolean;
 }
 
 interface ProbeWindow extends Window {
 	findProbe: FindProbe;
+	prepareFindSample(count: number, index: number): Promise<boolean>;
 	desktop: DesktopApi;
 }
 
@@ -234,36 +237,6 @@ function conversationOrder(page: Page) {
 			)?.[1];
 			return kind ? [kind] : [];
 		}),
-	);
-}
-
-function probeUpdates(page: Page) {
-	return page.evaluate(
-		() => (window as unknown as ProbeWindow).findProbe.updates,
-	);
-}
-
-// Moves the scroller and resolves on the next painted frame, as in streaming.e2e.ts.
-function scrollFrame(page: Page): Promise<number> {
-	return page.evaluate(
-		() =>
-			new Promise<number>((resolve, reject) => {
-				const scroller = document.querySelector<HTMLElement>(
-					'.shell-stream-scroll',
-				);
-				if (!scroller || scroller.scrollHeight <= scroller.clientHeight) {
-					reject(new Error('fixture must have scrollable content'));
-					return;
-				}
-				const started = performance.now();
-				scroller.addEventListener(
-					'scroll',
-					() =>
-						requestAnimationFrame(() => resolve(performance.now() - started)),
-					{once: true},
-				);
-				scroller.scrollTop = scroller.scrollTop > 0 ? 0 : scroller.scrollHeight;
-			}),
 	);
 }
 
@@ -597,18 +570,54 @@ test('#105 transcript find keeps 300 streamed updates responsive (PERF-04, FIND_
 	const session = await openSession('streaming');
 	const {page} = session;
 	try {
-		await page.evaluate(() => {
+		const totalUpdates = 300;
+		await composer(page).fill('stream performance fixture');
+		await page.keyboard.press(findKey);
+		const input = transcriptInput(page);
+		await expect(input).toBeFocused();
+		// "item" matches every streamed line, so the match count grows with the stream.
+		await input.fill('item');
+		await input.evaluate((element, totalUpdates) => {
+			if (!(element instanceof HTMLInputElement))
+				throw new Error('Missing find input');
+			const scroller = document.querySelector<HTMLElement>(
+				'.shell-stream-scroll',
+			);
+			if (!scroller) throw new Error('Missing transcript scroller');
 			const probe: FindProbe = {
 				updates: 0,
 				firstUpdate: 0,
 				lastUpdate: 0,
 				frameGaps: [],
 				inputFrameMs: [],
+				scrollFrameMs: [],
 				eventLoopMs: [],
-				stop: false,
+				samplePending: false,
+				finished: false,
 			};
 			const state = window as unknown as ProbeWindow;
 			state.findProbe = probe;
+			state.prepareFindSample = (count, index) =>
+				new Promise(resolve => {
+					const prepare = () => {
+						if (probe.updates >= totalUpdates) {
+							resolve(false);
+							return;
+						}
+						if (
+							probe.updates >= count &&
+							probe.scrollFrameMs.length === index &&
+							(index > 0 || scroller.scrollHeight > scroller.clientHeight)
+						) {
+							element.focus({preventScroll: true});
+							element.select();
+							resolve(true);
+							return;
+						}
+						requestAnimationFrame(prepare);
+					};
+					prepare();
+				});
 			state.desktop.onProjectEvent(event => {
 				if (event.type !== 'turn') return;
 				for (const update of event.events) {
@@ -621,61 +630,71 @@ test('#105 transcript find keeps 300 streamed updates responsive (PERF-04, FIND_
 			});
 			const channel = new MessageChannel();
 			channel.port1.onmessage = event => {
-				if (!probe.stop)
-					probe.eventLoopMs.push(performance.now() - Number(event.data));
+				const {at, last} = event.data as {at: number; last: boolean};
+				probe.eventLoopMs.push(performance.now() - at);
+				if (last) {
+					probe.finished = true;
+					channel.port1.close();
+					channel.port2.close();
+				}
 			};
 			let lastFrame = 0;
 			const frame = (at: number) => {
-				if (probe.stop) {
-					channel.port1.close();
-					channel.port2.close();
-					return;
-				}
+				const last = probe.updates >= totalUpdates;
 				if (probe.updates > 20) {
 					if (lastFrame) probe.frameGaps.push(at - lastFrame);
 					lastFrame = at;
-					channel.port2.postMessage(performance.now());
+					channel.port2.postMessage({at: performance.now(), last});
 				}
-				requestAnimationFrame(frame);
+				if (!last) requestAnimationFrame(frame);
 			};
 			requestAnimationFrame(frame);
-		});
-		await ask(page, 'stream performance fixture');
-		await expect.poll(() => probeUpdates(page)).toBeGreaterThanOrEqual(15);
-		await composer(page).focus();
-		await page.keyboard.press(findKey);
-		const input = transcriptInput(page);
-		await expect(input).toBeFocused();
-		await page.evaluate(() => {
-			const probe = (window as unknown as ProbeWindow).findProbe;
-			document
-				.querySelector('.find-bar input')
-				?.addEventListener('input', () => {
-					if (!probe.updates || probe.stop) return;
-					const started = performance.now();
-					requestAnimationFrame(() =>
-						probe.inputFrameMs.push(performance.now() - started),
+			element.addEventListener('input', () => {
+				if (!probe.updates || probe.updates >= totalUpdates) return;
+				probe.samplePending = true;
+				const typedAt = performance.now();
+				requestAnimationFrame(() => {
+					probe.inputFrameMs.push(performance.now() - typedAt);
+					if (probe.updates >= totalUpdates) {
+						probe.samplePending = false;
+						return;
+					}
+					// Start scrolling after the input frame without a Playwright round trip.
+					const scrolledAt = performance.now();
+					scroller.addEventListener(
+						'scroll',
+						() =>
+							requestAnimationFrame(() => {
+								probe.scrollFrameMs.push(performance.now() - scrolledAt);
+								probe.samplePending = false;
+							}),
+						{once: true},
 					);
+					scroller.scrollTop =
+						scroller.scrollTop > 0 ? 0 : scroller.scrollHeight;
 				});
-		});
-		// "item" matches every streamed line, so the match count grows with the stream.
-		await input.fill('item');
-		await expect(transcriptStatus(page)).toHaveText(
-			/^1 of \d+ · loaded transcript$/,
-		);
-		const scrollMs: number[] = [];
+			});
+		}, totalUpdates);
+		await composer(page).press('Enter');
 		const counts = Array.from({length: 20}, (_, index) => 15 + index * 12);
-		for (const count of counts) {
-			await expect.poll(() => probeUpdates(page)).toBeGreaterThanOrEqual(count);
-			await input.fill(count % 2 ? 'item' : 'item ');
-			scrollMs.push(await scrollFrame(page));
+		for (const [index, count] of counts.entries()) {
+			const ready = await page.evaluate(
+				({count, index}) =>
+					(window as unknown as ProbeWindow).prepareFindSample(count, index),
+				{count, index},
+			);
+			if (!ready) break;
+			await page.keyboard.insertText(index % 2 ? 'item' : 'item ');
 		}
 		await expect(turnEnded(page)).toBeVisible();
-		const probe = await page.evaluate(() => {
-			const state = (window as unknown as ProbeWindow).findProbe;
-			state.stop = true;
-			return state;
+		await page.waitForFunction(() => {
+			const probe = (window as unknown as ProbeWindow).findProbe;
+			return probe.finished && !probe.samplePending;
 		});
+		const probe = await page.evaluate(
+			() => (window as unknown as ProbeWindow).findProbe,
+		);
+		const scrollMs = probe.scrollFrameMs;
 		const updatesPerSecond =
 			(probe.updates - 1) / ((probe.lastUpdate - probe.firstUpdate) / 1000);
 		const metrics = {
@@ -701,20 +720,22 @@ test('#105 transcript find keeps 300 streamed updates responsive (PERF-04, FIND_
 			`${JSON.stringify(metrics, null, 2)}\n`,
 		);
 		console.info(`FIND_STREAM_PERFORMANCE ${JSON.stringify(metrics)}`);
-		expect(probe.updates).toBe(300);
+		expect(probe.updates).toBe(totalUpdates);
 		expect(updatesPerSecond).toBeGreaterThanOrEqual(100);
-		expect(metrics.inputSamples).toBeGreaterThanOrEqual(20);
-		expect(metrics.scrollSamples).toBeGreaterThanOrEqual(20);
-		for (const latency of [
-			metrics.medianFrameGapMs,
-			metrics.p95FrameGapMs,
-			metrics.medianInputFrameMs,
-			metrics.p95InputFrameMs,
-			metrics.medianScrollFrameMs,
-			metrics.p95ScrollFrameMs,
-			metrics.maxEventLoopMs,
-		])
-			expect(latency).toBeLessThan(100);
+		expect(metrics.inputSamples, 'find inputs during streaming').toBe(20);
+		expect(metrics.scrollSamples, 'transcript scrolls during streaming').toBe(
+			20,
+		);
+		for (const name of [
+			'medianFrameGapMs',
+			'p95FrameGapMs',
+			'medianInputFrameMs',
+			'p95InputFrameMs',
+			'medianScrollFrameMs',
+			'p95ScrollFrameMs',
+			'maxEventLoopMs',
+		] as const)
+			expect(metrics[name], name).toBeLessThan(100);
 		await expect(transcriptStatus(page)).toHaveText(
 			`1 of 300 · ${transcriptScope}`,
 		);

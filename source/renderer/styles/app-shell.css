@@ -452,3 +452,19 @@
 .shell-approval-shelf:empty {
 	display: none;
 }
+
+@media (max-height: 620px) {
+	.shell-conversation-footer {
+		display: flex;
+		flex-direction: column;
+		overflow-y: auto;
+	}
+	.shell-approval-shelf {
+		flex: 1 1 auto;
+		min-height: 0;
+		overflow: auto;
+	}
+	.shell-composer {
+		flex: none;
+	}
+}

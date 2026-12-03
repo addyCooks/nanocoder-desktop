@@ -153,6 +153,7 @@ Decided ([whitepaper, Architecture][wp-arch]): standard output is protocol only,
 | Bounded subagents | Nanocoder enforces a delegation depth of 2 and at most 5 concurrent subagents ([source][nc-subagent-limits]). The desktop shows their parent-child status and cancellation where Nanocoder exposes it (`SUB-`). | Decided (bounds are Nanocoder's) |
 | Idle shutdown | After a period with no running turn and no open thread for the project, close open sessions (`session/close`) and stop the process. Resume on next use (`ACP-23`). | Decided in principle ("resumes persisted sessions after idle shutdown"); the period is a Suggestion (not discussed) |
 | One active project | v1 shows one active project at a time ([Main window][wp-window]). A background project's running turn keeps running in its own process (`DEC-46`). | Decided |
+| Queued follow-up | Main holds one replaceable follow-up for the running thread. On its natural `end_turn`, the same live renderer workflow can submit it once through the ordinary guarded send path. A held follow-up requires an explicit send. | [Issue #70](https://github.com/Nano-Collective/nanocoder-desktop/issues/70) |
 | Parallel root turns | Future work, after Nanocoder isolates model state per session. | Decided (deferred) |
 
 ## Phase 1.3 supervisor implementation

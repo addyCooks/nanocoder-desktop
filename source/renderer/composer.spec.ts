@@ -68,7 +68,10 @@ test('busy composer keeps the editable draft and cancel while blocking controls 
 	});
 	t.true(html.includes('retained fixture draft</textarea>'));
 	t.notRegex(html, /<textarea[^>]*disabled/);
-	t.regex(html, /<button(?=[^>]*aria-label="send")(?=[^>]*disabled="")[^>]*>/);
+	t.regex(
+		html,
+		/<button(?=[^>]*aria-label="queue follow-up")(?=[^>]*disabled="")[^>]*>/,
+	);
 	t.regex(
 		html,
 		/<button(?=[^>]*role="combobox")(?=[^>]*aria-label="mode for this thread")(?=[^>]*disabled="")[^>]*>/,
@@ -205,10 +208,12 @@ test('composer shows one draft hint, help row and control note without a prompt 
 		running: true,
 		modePending: false,
 		controlReason: 'model + mode locked until the project turn stops',
-		sendReason: 'turn in progress · draft is not queued',
+		sendReason: null,
+		onQueueFollowUp() {},
 	});
-	t.true(running.includes('turn in progress · draft is not queued'));
-	t.true(running.includes('write a draft for later…'));
+	t.true(running.includes('enter queues a follow-up for the next turn'));
+	t.false(running.includes('composer-hint-row'));
+	t.true(running.includes('write a follow-up for the next turn…'));
 	t.true(running.includes('composer-cancel">cancel turn</button>'));
 	t.true(
 		running.includes(
@@ -216,6 +221,58 @@ test('composer shows one draft hint, help row and control note without a prompt 
 		),
 	);
 	t.false(running.includes('stop the project turn'));
+	t.false(running.includes('draft is not queued'));
+});
+
+test('the composer shows follow-up status, text and guarded send/remove controls (#70)', t => {
+	const armed = render({
+		running: true,
+		draft: '',
+		followUp: {text: 'check the build next', status: 'armed'},
+		onSendFollowUp() {},
+		onRemoveFollowUp() {},
+	});
+	t.true(armed.includes('aria-label="queued follow-up"'));
+	t.true(armed.includes('data-status="armed"'));
+	t.true(armed.includes('>Queued<'));
+	t.true(
+		armed.includes('Sends as a new turn after this one finishes normally.'),
+	);
+	t.true(armed.includes('check the build next'));
+	t.false(armed.includes('composer-followup-send'));
+	t.notRegex(
+		armed,
+		/<button(?=[^>]*aria-label="remove queued follow-up")(?=[^>]*disabled="")[^>]*>/,
+	);
+
+	const held = render({
+		running: false,
+		draft: '',
+		followUp: {text: 'resume after cancel', status: 'held'},
+		onSendFollowUp() {},
+		onRemoveFollowUp() {},
+	});
+	t.true(held.includes('data-status="held"'));
+	t.true(held.includes('>Held<'));
+	t.true(held.includes('resume after cancel'));
+	t.true(held.includes('Review and send when ready.'));
+	t.regex(
+		held,
+		/<button type="button"[^>]*composer-followup-send[^>]*>send follow-up<\/button>/,
+	);
+
+	const blocked = render({
+		running: false,
+		draft: '',
+		sendReason: 'this thread is archived; unarchive it before sending',
+		followUp: {text: 'wait for unarchive', status: 'held'},
+		onSendFollowUp() {},
+		onRemoveFollowUp() {},
+	});
+	t.regex(
+		blocked,
+		/<button(?=[^>]*composer-followup-send)(?=[^>]*disabled="")[^>]*>/,
+	);
 });
 
 test('the draft textarea describes its state and keyboard hint together', t => {

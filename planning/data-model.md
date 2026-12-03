@@ -3,12 +3,14 @@
 What the desktop stores in SQLite, how it migrates, and what it never stores.
 
 - Status: Draft
-- Last updated: 2026-11-29
+- Last updated: 2026-12-02
 - Drafted by: @akramcodez
 
 ## Principle
 
 The desktop keeps a relational index for navigation and UI state. Nanocoder's session files remain the source of truth for conversation history ([whitepaper, Durable chats][wp-durable], Decided). Losing the desktop database loses navigation, never history.
+
+A queued follow-up lives in bounded main-process memory scoped to its project and thread. Renderer reload or detach preserves the text for explicit send. A full quit discards it. After restart, recall reads the user messages that Nanocoder replays.
 
 ## Requirements
 
@@ -120,6 +122,10 @@ Phase 1.1 implements this in [`source/main/store/`](../source/main/store/), behi
 - `007-session-retention.ts` adds the main-only pinned marker on `thread` and the `nanocoder_retention` table holding the limits Nanocoder reports (`CHAT-23`, `DEC-45`).
 - `008-workspace-settings.ts` (issue #71) rebuilds the `setting` table with `browserDefaultUrl` (defaults to `null`, requires a trimmed `http://` or `https://` web address of at most 2,048 characters with no control characters or embedded credentials, passing `checkPage(..., {publicSites: true})`) and `terminalAutoStart` (boolean, defaults to `false`). Existing rows are preserved.
 - `009-thread-removal.ts` adds the desktop removal deadline and an index over pending removals. Expiry deletes the existing row and cascades its structural metadata. Startup purges deadlines that have passed and the thread service schedules any remaining deadlines. Undo preserves the original row and its associations.
+- `011-turn-prompt-provenance.ts` adds a nullable `prompt_tag` to each turn identity. Main uses a random profile key and one full HMAC-SHA-256 over the exact typed text, project, thread, session and turn ID. The turn ID makes repeated text produce distinct tags. Turns with attachments have no tag.
+- Replay verifies each user row against the tag for its matched turn. An unchanged layout gives the original turn order. In a shortened replay, each recallable row needs its own exact, non-empty sequence of tool call IDs. Those IDs must be unique in both replay and the desktop ledger, and the matches must preserve turn order. Rows without that evidence stay readable and are excluded from recall.
+- Migration `012` clears older tags that exposed whether two turns used identical text. Migration `013` temporarily leaves WAL mode and rebuilds the database once for profiles upgrading from `011` or `012`. This removes old tag bytes from the active SQLite database and its sidecars, including remnants of previously deleted rows. Existing turn identities, outcomes and turn-scoped tags from `012` are preserved. Pre-upgrade backups can still contain the older tags.
+- Electron `safeStorage` encrypts the profile key in `prompt-recall.key` using the operating system credential store. Linux requires an available keyring and rejects `basic_text`. Startup discards any legacy plaintext key, so tags made with that key expire. A missing or inaccessible key leaves replay readable and limits recall to live prompts.
 - An existing database gets an online SQLite backup before the first pending migration, including committed WAL changes. Backups are named `desktop.sqlite.backup-<uuid>`. A backup failure stops the upgrade. `STORE_TOO_NEW` refuses a newer version without replacing or upgrading it.
 - Startup checks schema compatibility before `PRAGMA integrity_check`, in one read transaction. An identifiable newer marker or ledger is always refused, even when integrity fails. Recoverable corruption or an invalid supported migration record closes the connection, then moves the database into `desktop.sqlite.corrupt-<uuid>/` and starts fresh. Closing SQLite can checkpoint committed WAL data into the database and remove WAL/SHM files; quarantine preserves committed data, not a byte-for-byte forensic snapshot. Files still present after close are moved too. Quarantines and backups are not automatically deleted. After a quarantine the store reports the folder, `getAppInfo` carries it as `recoveredDatabase`, and the welcome page tells the user that the saved data was set aside and where, and that the threads can be imported again from the project's saved sessions (`ACP-18`). A later start with a healthy database shows no notice.
 - The database directory is canonicalised. Existing database and sidecar symlinks, hard links and non-files are refused. New database and backup files are created with owner-only permissions where the platform supports them.

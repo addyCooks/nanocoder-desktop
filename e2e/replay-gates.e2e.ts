@@ -339,6 +339,7 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 				() => (window as unknown as GateWindow).probe.usable !== undefined,
 			);
 			await expect(input).toHaveValue('editable memory-only draft');
+			await input.focus();
 			await input.evaluate(node => {
 				const {probe} = window as unknown as GateWindow;
 				probe.inputMs = new Promise<number>(resolve => {
@@ -352,8 +353,7 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 					);
 				});
 			});
-			await input.pressSequentially('x');
-			await expect(input).toHaveValue('editable memory-only draftx');
+			await page.keyboard.press('x');
 			const metrics = await page.evaluate(async () => {
 				const probe = (window as unknown as GateWindow).probe;
 				if (
@@ -425,6 +425,7 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 				metrics.eventLoopMs,
 				'renderer event-loop response',
 			).toBeLessThanOrEqual(100);
+			await expect(input).toHaveValue('editable memory-only draftx');
 			await test.step('apply an actual post-replay mode and model', async () => {
 				await choose(mode, 'plan');
 				await expectValue(mode, 'plan');

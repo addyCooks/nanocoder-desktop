@@ -14,6 +14,7 @@ import type {
 	ProjectChoiceResult,
 	ProjectInfo,
 	ProjectOpenResult,
+	SupervisorState,
 } from '@/shared/ipc';
 
 interface ProjectOptions {
@@ -22,7 +23,8 @@ interface ProjectOptions {
 	supervisor: Pick<ProjectSupervisor, 'probeProject' | 'stop'>;
 	signal?(): AbortSignal;
 	announceProject?(project: ProjectInfo): void;
-	beforeOpenProject?(project: ProjectInfo): Promise<void>;
+	readyActiveProject?(projectId: string): SupervisorState | undefined;
+	beforeOpenProject?(project: ProjectInfo, signal: AbortSignal): Promise<void>;
 	projectsChanged?(projectId: string): void;
 }
 
@@ -119,7 +121,23 @@ export function createProjectService(
 		openProject: ({projectId}) =>
 			run<ProjectOpenResult>(async signal => {
 				const project = get(projectId);
-				await options.beforeOpenProject?.(project);
+				if (project.trusted && options.readyActiveProject?.(projectId)) {
+					await untilAborted(validateRoot(project), signal);
+					signal.throwIfAborted();
+					const current = get(projectId);
+					if (current.availability !== 'available')
+						throw new IpcFailure('DENIED', 'The project changed while opening');
+					const supervisor = options.readyActiveProject(projectId);
+					if (
+						supervisor &&
+						current.trusted &&
+						current.canonicalRoot === project.canonicalRoot &&
+						current.sessionCwd === project.sessionCwd
+					) {
+						return {status: 'opened', project: current, supervisor};
+					}
+				}
+				await options.beforeOpenProject?.(project, signal);
 				signal.throwIfAborted();
 				options.announceProject?.(project);
 				await untilAborted(validateRoot(project), signal);
@@ -171,6 +189,7 @@ export function createProjectService(
 					signal.throwIfAborted();
 					const current = get(projectId);
 					if (
+						current.availability !== 'available' ||
 						current.canonicalRoot !== project.canonicalRoot ||
 						current.sessionCwd !== project.sessionCwd ||
 						!owner.isReady()

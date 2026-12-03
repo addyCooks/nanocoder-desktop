@@ -312,12 +312,18 @@ test('keyboard project, palette and approval journey exposes named roles and sta
 		await expect(approval.getByRole('radio', {name: 'Allow'})).toBeEnabled();
 		await expect(approval.getByRole('radio', {name: 'Deny'})).toBeEnabled();
 		await page.getByRole('button', {name: 'Show saved draft'}).press('Enter');
+		const queue = page.getByRole('button', {
+			name: 'queue follow-up',
+			exact: true,
+		});
+		await expect(queue).toBeDisabled();
 		const waiting = await accessibleControls(page);
-		const send = waiting.find(
-			node => node.role?.value === 'button' && node.name?.value === 'send',
+		const queueControl = waiting.find(
+			node =>
+				node.role?.value === 'button' && node.name?.value === 'queue follow-up',
 		);
 		expect(
-			send?.properties?.some(
+			queueControl?.properties?.some(
 				property =>
 					property.name === 'disabled' && property.value.value === true,
 			),
@@ -326,6 +332,8 @@ test('keyboard project, palette and approval journey exposes named roles and sta
 		await expect(approval).toHaveCount(0);
 		await expect(input).toBeFocused();
 		await expect(turnEnded(page)).toBeVisible();
+		await page.keyboard.type('next fixture draft');
+		await expect(input).toHaveValue('next fixture draft');
 		await accessibleControls(page);
 	});
 });

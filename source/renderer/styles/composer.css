@@ -1,14 +1,10 @@
 .composer-hint-row {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 12px;
-	min-height: 16px;
 	margin-bottom: 6px;
 	padding: 0 14px;
 }
 
-.composer-control-group > .ui-button:not(.composer-send) {
+.composer-control-group > .ui-button,
+.composer-turn-actions > .composer-cancel {
 	min-height: 34px;
 	padding: 0 10px;
 	border-color: transparent;
@@ -17,23 +13,120 @@
 	font-size: 13px;
 }
 
-.composer-control-group > .ui-button:not(.composer-send):hover:not(:disabled) {
+.composer-control-group > .ui-button:hover:not(:disabled) {
 	border-color: transparent;
 	background: var(--colors-stroke);
 }
 
 .composer-hint-row .gate-hint {
-	flex: 1 1 auto;
 	margin: 0;
 	font-size: 13px;
 	line-height: 20px;
 }
 
+.composer-turn-actions > .composer-cancel:not(:disabled) {
+	color: var(--colors-error);
+}
+
+.composer-turn-actions > .composer-cancel:hover:not(:disabled) {
+	background: var(--colors-surface-panel);
+}
+
 .composer-cancel {
-	min-height: 36px;
-	padding: 0 10px;
-	font-size: 13px;
 	white-space: nowrap;
+}
+
+.composer-followup {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px 14px;
+	margin-bottom: 10px;
+	padding: 0 4px 10px;
+	border-bottom: 1px solid var(--colors-stroke);
+}
+
+.composer-followup-body {
+	display: grid;
+	flex: 1 1 220px;
+	gap: 4px;
+	min-width: 0;
+}
+
+.composer-followup-status {
+	font-size: 13px;
+	line-height: 1.5;
+	color: var(--colors-on-surface-muted);
+}
+
+.composer-followup-status strong {
+	margin-inline-end: 4px;
+	color: var(--colors-primary);
+}
+
+.composer-followup[data-status="held"] .composer-followup-status strong {
+	color: var(--colors-warning);
+}
+
+.composer-followup-text {
+	max-height: 4.5em;
+	margin: 0;
+	overflow-y: auto;
+	font-size: 14px;
+	line-height: 1.5;
+	color: var(--colors-on-surface);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+@media (max-height: 620px) {
+	.app-shell:has(.shell-bottom-panel) .composer-followup-text {
+		max-height: 1.5em;
+	}
+	.app-shell:has(.shell-bottom-panel)
+		.composer:has(.composer-followup)
+		textarea {
+		min-height: 32px;
+		max-height: 32px;
+	}
+}
+
+.composer-followup-text:focus-visible {
+	outline-offset: -2px;
+}
+
+.composer-followup-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 6px;
+	margin-inline-start: auto;
+}
+
+.composer-followup-actions .ui-button {
+	min-height: 32px;
+	font-size: 13px;
+}
+
+.composer-followup-actions .composer-followup-remove {
+	border-color: transparent;
+	background: transparent;
+	color: var(--colors-on-surface-muted);
+}
+
+.composer-followup-actions .composer-followup-remove:hover:not(:disabled) {
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface);
+}
+
+.composer-followup-actions .composer-followup-send:not(:disabled) {
+	background: var(--colors-on-surface);
+	color: var(--colors-surface);
+}
+
+.composer-followup-actions .composer-followup-send:hover:not(:disabled) {
+	opacity: 0.88;
 }
 
 .composer {
@@ -112,6 +205,13 @@
 	justify-content: flex-end;
 }
 
+.composer-turn-actions {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	margin-inline-start: auto;
+}
+
 .composer .composer-pill {
 	display: flex;
 	align-items: center;
@@ -166,7 +266,6 @@
 	min-width: 34px;
 	height: 34px;
 	min-height: 34px;
-	margin-left: auto;
 	padding: 0;
 	border: 0;
 	border-radius: 50%;
@@ -176,12 +275,22 @@
 	color: var(--colors-on-surface-muted);
 }
 
-.composer .composer-send[data-state="ready"]:not(:disabled) {
+.composer .composer-send[data-state="queue"] {
+	width: auto;
+	padding: 0 10px;
+	border-radius: var(--components-button-rounded);
+	font-size: 13px;
+	white-space: nowrap;
+}
+
+.composer .composer-send[data-state="ready"]:not(:disabled),
+.composer .composer-send[data-state="queue"]:not(:disabled) {
 	background: var(--colors-primary);
 	color: var(--colors-surface);
 }
 
-.composer .composer-send[data-state="ready"]:not(:disabled):hover {
+.composer .composer-send[data-state="ready"]:not(:disabled):hover,
+.composer .composer-send[data-state="queue"]:not(:disabled):hover {
 	background: var(--colors-primary);
 	opacity: 0.88;
 }
@@ -268,6 +377,10 @@
 @container (max-width: 520px) {
 	.composer .composer-control-rail {
 		flex-wrap: wrap;
+	}
+
+	.composer-control-rail:has(.composer-cancel) .composer-send-actions {
+		display: contents;
 	}
 }
 

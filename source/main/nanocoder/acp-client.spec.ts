@@ -6,6 +6,7 @@ import {
 	type ConnectOptions,
 	connectNanocoder,
 	describeExit,
+	isPreDispatchFailure,
 	type NanocoderConnection,
 	NanocoderFailure,
 	nanocoderMessage,
@@ -414,6 +415,29 @@ test('reports a Nanocoder that stops during the turn', async t => {
 	const {result} = await turn('die-in-turn', 'allow');
 	t.true(result instanceof NanocoderFailure);
 	t.is((result as Error).message, 'Nanocoder stopped during the turn');
+});
+
+test('marks a prompt refused when the ACP write queue closes before sending it', async t => {
+	const connection = await connect(fakeProject());
+	t.teardown(() => connection.close());
+	const session = await connection.newSession('normal');
+	// Fail the preceding frame's serialisation before the SDK can drain the queue.
+	const metadata: Record<string, unknown> = {};
+	metadata.circular = metadata;
+	const badWrite = rejection(
+		connection.prompt(session.id, 'invalid', [
+			{type: 'text', text: 'invalid attachment', _meta: metadata},
+		]),
+	);
+	const queued = rejection(connection.prompt(session.id, 'queued prompt'));
+	const errors = await Promise.all([badWrite, queued]);
+	t.true(errors.every(isPreDispatchFailure));
+	await connection.close();
+	t.false(
+		fakeEvents(connection.stderr.lines()).some(
+			event => event.method === 'session/prompt',
+		),
+	);
 });
 
 test('quitting mid-turn cancels the turn instead of waiting out the grace period', async t => {

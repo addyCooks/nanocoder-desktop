@@ -170,7 +170,13 @@ export function createThreadWorkspace(options: {
 				: Promise.resolve(false);
 		},
 		setDraft: conversations.setDraft,
-		send: async (attachments?: PromptAttachment[]) => {
+		readDraft: conversations.readDraft,
+		clearDraftIfMatch: conversations.clearDraftIfMatch,
+		send: async (
+			attachments?: PromptAttachment[],
+			text?: string,
+			followUpClaim?: {token: string; mode: 'auto' | 'manual'},
+		) => {
 			const threadId = workspace.activeThreadId;
 			if (
 				!threadId ||
@@ -180,12 +186,13 @@ export function createThreadWorkspace(options: {
 				workspace.replay?.[threadId] !== undefined
 			)
 				return null;
-			const ticket = conversations.beginTurn(threadId);
+			const ticket = conversations.beginTurn(threadId, text);
 			if (!ticket) return null;
 			const result = await controller.prompt(
 				threadId,
 				ticket.text,
 				attachments,
+				followUpClaim,
 			);
 			conversations.finishTurn(ticket, result);
 			return result;

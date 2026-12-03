@@ -58,6 +58,7 @@ import {
 import {backgroundItems} from '@/renderer/project-activity';
 import {controlsForThread} from '@/renderer/project-controls';
 import {projectPalette} from '@/renderer/project-palette';
+import {extractPromptHistory} from '@/renderer/prompt-history';
 import {ProjectSwitch} from '@/renderer/recent-projects';
 import {
 	FAILED_STATUSES,
@@ -103,6 +104,7 @@ import {Button, Card, StatusBadge} from '@/renderer/ui';
 import {useBrowser} from '@/renderer/use-browser';
 import {useDiagnosticReview} from '@/renderer/use-diagnostic-review';
 import {useFiles} from '@/renderer/use-files';
+import {useFollowUp} from '@/renderer/use-follow-up';
 import {useModalOpen} from '@/renderer/use-modal-open';
 import {
 	useBackgroundAnnouncements,
@@ -1058,17 +1060,192 @@ export function App() {
 			? notReadyReason
 			: thread?.archiveState === 'archived'
 				? 'this thread is archived; unarchive it before sending'
-				: sending
-					? waitingForDecision
-						? 'waiting for your decision · draft is not queued'
-						: 'turn in progress · draft is not queued'
-					: rootBusy
-						? 'another thread is running'
-						: modelControls.pending
-							? 'a project control change is pending'
-							: configUncertain
-								? CONFIG_UNCERTAINTY_REASON
-								: null);
+				: !sending && rootBusy
+					? 'another thread is running'
+					: modelControls.pending
+						? 'a project control change is pending'
+						: configUncertain
+							? CONFIG_UNCERTAINTY_REASON
+							: null);
+	const followUp = useFollowUp(projectId, thread?.id ?? null);
+	const promptHistory = useMemo(
+		() => extractPromptHistory(transcript.items),
+		[transcript.items],
+	);
+	const userMessages = useMemo(
+		() => transcript.items.filter(item => item.kind === 'user'),
+		[transcript.items],
+	);
+	const userMessageCount = userMessages.length;
+	const followUpScopeRef = useRef({
+		projectId,
+		threadId: thread?.id ?? null,
+		scope: threadScope,
+	});
+	if (followUpScopeRef.current.scope !== threadScope)
+		followUpScopeRef.current = {
+			projectId,
+			threadId: thread?.id ?? null,
+			scope: threadScope,
+		};
+	const pendingFollowUpReleaseRef = useRef<{
+		scope: string;
+		userCount: number;
+	} | null>(null);
+	const releasingFollowUpRef = useRef<typeof followUpScopeRef.current | null>(
+		null,
+	);
+	const lastUserCountRef = useRef<{scope: string; count: number}>({
+		scope: threadScope,
+		count: userMessageCount,
+	});
+	useEffect(() => {
+		const previous = lastUserCountRef.current;
+		lastUserCountRef.current = {scope: threadScope, count: userMessageCount};
+		if (previous.scope !== threadScope) {
+			pendingFollowUpReleaseRef.current = null;
+			releasingFollowUpRef.current = null;
+			return;
+		}
+		if (userMessageCount > previous.count && followUp.followUp !== null)
+			void followUp.refresh();
+	}, [followUp.followUp, followUp.refresh, threadScope, userMessageCount]);
+	const latestUser = userMessages.at(-1);
+	const observedTurnId =
+		latestUser?.kind === 'user' ? latestUser.composerTurnToken : undefined;
+	const queueFollowUp = () => {
+		if (!sending || !editable || sendReason !== null || !observedTurnId) return;
+		const queuedScope = followUpScopeRef.current;
+		const queuedProjectId = queuedScope.projectId;
+		const queuedThreadId = queuedScope.threadId;
+		if (!queuedProjectId || !queuedThreadId) return;
+		const draftSnapshot = controls.readDraft(queuedProjectId, queuedThreadId);
+		const queuedDraft = draftSnapshot.text;
+		if (!queuedDraft.trim()) return;
+		// The terminal event can arrive before the queue IPC reply.
+		pendingFollowUpReleaseRef.current = {
+			scope: threadScope,
+			userCount: userMessageCount,
+		};
+		void followUp.queue(queuedDraft, observedTurnId).then(saved => {
+			if (saved)
+				controls.clearDraftIfMatch(
+					queuedProjectId,
+					queuedThreadId,
+					draftSnapshot.revision,
+				);
+		});
+	};
+	const sendFollowUp = () => {
+		if (sending || !editable || sendReason !== null || rootBusy) return;
+		const selected = followUpScopeRef.current;
+		void followUp.claimManual().then(claimed => {
+			if (claimed.status === 'claimed' && followUpScopeRef.current === selected)
+				void controls
+					.send(undefined, claimed.text, {
+						token: claimed.claimToken,
+						mode: claimed.mode,
+					})
+					.finally(() => {
+						if (followUpScopeRef.current === selected) void followUp.refresh();
+					});
+		});
+	};
+	const removeFollowUp = () => {
+		void followUp.clear();
+	};
+	useEffect(() => {
+		const selected = followUpScopeRef.current;
+		if (sending) {
+			if (pendingFollowUpReleaseRef.current?.scope === threadScope)
+				pendingFollowUpReleaseRef.current = {
+					scope: threadScope,
+					userCount: userMessageCount,
+				};
+			return;
+		}
+		if (followUp.pending) return;
+		const armed = pendingFollowUpReleaseRef.current;
+		if (
+			armed === null ||
+			armed.scope !== threadScope ||
+			armed.userCount !== userMessageCount
+		) {
+			if (
+				releasingFollowUpRef.current !== selected &&
+				thread?.runState !== 'running' &&
+				followUp.followUp?.status === 'armed'
+			) {
+				pendingFollowUpReleaseRef.current = null;
+				void followUp.hold();
+			}
+			return;
+		}
+		const settled =
+			turn !== null ||
+			thread?.runState === 'failed' ||
+			thread?.runState === 'interrupted' ||
+			processState?.status !== 'ready';
+		if (!settled) return;
+		pendingFollowUpReleaseRef.current = null;
+		if (
+			turn?.ok === true &&
+			turn.value.stopReason === 'end_turn' &&
+			followUp.followUp?.status === 'armed' &&
+			editable &&
+			sendReason === null &&
+			!rootBusy
+		) {
+			releasingFollowUpRef.current = selected;
+			void followUp.claimAuto().then(claimed => {
+				if (followUpScopeRef.current !== selected) return;
+				if (claimed.status !== 'claimed') {
+					releasingFollowUpRef.current = null;
+					void followUp.hold();
+					return;
+				}
+				void controls
+					.send(undefined, claimed.text, {
+						token: claimed.claimToken,
+						mode: claimed.mode,
+					})
+					.then(result => {
+						if (releasingFollowUpRef.current === selected)
+							releasingFollowUpRef.current = null;
+						if (followUpScopeRef.current !== selected) return;
+						if (result === null || !result.ok)
+							void followUp.hold(claimed.claimToken);
+						else void followUp.refresh();
+					});
+			});
+			return;
+		}
+		if (followUp.followUp?.status === 'armed') void followUp.hold();
+		else if (followUp.followUp) void followUp.refresh();
+	}, [
+		controls.send,
+		editable,
+		followUp.claimAuto,
+		followUp.followUp,
+		followUp.hold,
+		followUp.pending,
+		followUp.refresh,
+		processState?.status,
+		rootBusy,
+		sendReason,
+		sending,
+		thread?.runState,
+		threadScope,
+		turn,
+		userMessageCount,
+	]);
+	useEffect(() => {
+		if (
+			followUp.followUp?.status === 'armed' &&
+			processState?.status !== 'ready'
+		)
+			void followUp.refresh();
+	}, [followUp.followUp?.status, followUp.refresh, processState?.status]);
 
 	const turnFailure = turn && !turn.ok && failed ? turn.error.message : null;
 	// The failed turn's row carries the recovery card, below the user message.
@@ -1707,8 +1884,10 @@ export function App() {
 							defaultMode={currentProject?.defaultMode ?? 'normal'}
 							modePending={thread.nanocoderSessionId === null}
 							running={sending}
+							waitingForDecision={waitingForDecision}
 							stopping={connecting || stopping}
 							error={
+								followUp.error ??
 								modelControls.error ??
 								(cancellation && !cancellation.ok
 									? cancellation.error.message
@@ -1724,9 +1903,16 @@ export function App() {
 									);
 								composerInput.current?.focus();
 							}}
+							followUp={followUp.followUp}
+							followUpPending={followUp.pending}
+							promptHistory={promptHistory}
+							historyScope={threadScope}
 							inputRef={composerInput}
 							onDraft={controls.setDraft}
 							onSend={send}
+							onQueueFollowUp={observedTurnId ? queueFollowUp : undefined}
+							onSendFollowUp={sendFollowUp}
+							onRemoveFollowUp={removeFollowUp}
 							onCancel={() => {
 								void cancel();
 							}}
