@@ -5,6 +5,7 @@ export const BROWSER_CHANNELS = {
 	open: 'browser:open',
 	navigate: 'browser:navigate',
 	setBounds: 'browser:set-bounds',
+	find: 'browser:find',
 	close: 'browser:close',
 	profiles: 'browser:profiles',
 	setProfile: 'browser:set-profile',
@@ -20,6 +21,8 @@ export const BROWSER_CHANNELS = {
 } as const;
 
 export const BROWSER_BOUNDS_LIMIT = 16_384;
+export const BROWSER_FIND_QUERY_LIMIT = 256;
+export const BROWSER_FIND_MATCH_LIMIT = 100_000;
 
 export interface BrowserBounds {
 	x: number;
@@ -34,6 +37,8 @@ export interface BrowserSnapshot {
 	projectId: string;
 	sequence: number;
 	status: 'closed' | 'loading' | 'ready' | 'failed';
+	// An opaque token for the currently searchable page.
+	findTarget: number | null;
 	url: string | null;
 	title: string | null;
 	origin: string | null;
@@ -78,7 +83,23 @@ export interface BrowserProfileList {
 
 export type BrowserNavigation = 'back' | 'forward' | 'reload' | 'stop';
 
-export type BrowserEvent = {type: 'snapshot'; snapshot: BrowserSnapshot};
+export type BrowserFindRequest = {projectId: string; target: number} & (
+	| {action: 'start'; query: string; requestId: number}
+	| {action: 'next' | 'previous'; requestId: number}
+	| {action: 'stop'; focusPage: boolean}
+);
+
+export type BrowserEvent =
+	| {type: 'snapshot'; snapshot: BrowserSnapshot}
+	| {type: 'find-open'; projectId: string; target: number}
+	| {
+			type: 'find-result';
+			projectId: string;
+			target: number;
+			requestId: number;
+			matches: number;
+			activeMatch: number;
+	  };
 
 export type RegionFocusDirection = 'forward' | 'backward';
 
@@ -92,6 +113,7 @@ export interface BrowserRequests {
 	open: {projectId: string; url: string};
 	navigate: {projectId: string; action: BrowserNavigation};
 	setBounds: {projectId: string; bounds: BrowserBounds | null};
+	find: BrowserFindRequest;
 	close: {projectId: string};
 	profiles: {projectId: string};
 	setProfile: {projectId: string; profile: string};
@@ -110,6 +132,7 @@ export interface BrowserResults {
 	open: BrowserSnapshot;
 	navigate: BrowserSnapshot;
 	setBounds: null;
+	find: null;
 	close: BrowserSnapshot;
 	profiles: BrowserProfileList;
 	setProfile: BrowserSnapshot;

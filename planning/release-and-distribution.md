@@ -3,7 +3,7 @@
 Prototype versus public release, bundling Nanocoder, the runtime, packaging, notices, signing and the release flow.
 
 - Status: Draft
-- Last updated: 2026-11-11
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 ## Requirements
@@ -141,6 +141,7 @@ Nanocoder and Electron are MIT licensed; the ACP SDK is Apache-2.0; `diff` is BS
 - **A package with no licence file.** Some packages ship none. Its entry says so and points to the standard MIT, ISC or Apache-2.0 terms at the end of the file, and the build fails for a package whose licence has no standard terms to point to.
 - **Licence policy.** [`scripts/notice-policy.json`](../scripts/notice-policy.json) lists the licences the project accepts (permissive ones, and the SIL OFL for the font). A package with no licence, a licence outside the list, or a copyleft licence fails generation, in CI and during packaging, unless it has a named exception with its reason. An exception no longer needed is reported too. A package under `A OR B` passes if either is allowed.
 - **The checks.** The Notices job in Desktop Checks builds the desktop and runs `pnpm notices:check`, which fails when the committed file differs from what the build would generate, or when a licence breaks the policy. The packaged smoke test and the installer round trip both read the shipped app: the desktop notices must be present, Node's licence must be present, the runtime notices must list every package in the shipped tree, and they must contain Nanocoder's own licence text. To update the file, run `pnpm notices:generate` and commit the result.
+- **Terminal Find.** The official `@xterm/addon-search` ships in the renderer build. Its MIT licence is included in the generated desktop notices (`REL-06`).
 - **One exception, open.** `cfonts` 3.3.1 is `GPL-3.0-or-later`, a dependency of `ink-big-text` in Nanocoder's production tree, which draws its terminal banner. It has shipped in the bundled runtime since phase 4.1, unmodified and as source, in a program that runs as its own process. Its licence is in the notices and the policy records it as the only exception, flagged for a decision (`OQ-26`). Nothing in 4.3 changes what ships.
 - **Not in 4.3.** The notices are a text file in the app's resources, with no screen in the app that shows them. The font's licence is part of the generated file now, and the unit test that rejects drift from the font package still runs.
 

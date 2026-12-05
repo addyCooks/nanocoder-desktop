@@ -14,6 +14,7 @@ import type {
 } from '@/main/browser/browser-service';
 import {createExternalOpener} from '@/main/browser/external';
 import {nativeBrowserRegionDirection} from '@/main/browser/keyboard';
+import {nativeBrowserShortcut} from '@/main/browser/native-shortcuts';
 import {denyBrowserPermissions} from '@/main/browser/profile';
 import {fromView} from '@/main/browser/request-owner';
 import {BROWSER_CHANNELS, type BrowserRegionFocus} from '@/shared/browser';
@@ -72,29 +73,13 @@ export function createElectronViewFactory(
 		denyBrowserPermissions(partition);
 		const view = new WebContentsView({webPreferences: launch.preferences});
 		const contents = view.webContents;
-		contents.on('before-input-event', (event, input) => {
-			const direction = nativeBrowserRegionDirection(input, process.platform);
-			if (
-				!direction ||
-				contents.isDestroyed() ||
-				webContents.getFocusedWebContents() !== contents ||
-				!view.getVisible() ||
-				window.isDestroyed() ||
-				!window.contentView.children.includes(view) ||
-				host() !== window ||
-				window.webContents.isDestroyed()
-			)
-				return;
-			const projectId = hooks.keyboardProject();
-			if (!projectId) return;
-			event.preventDefault();
-			const target = window.webContents;
-			target.focus();
-			target.send(BROWSER_CHANNELS.regionFocus, {
-				projectId,
-				direction,
-			} satisfies BrowserRegionFocus);
-		});
+		const visible = () =>
+			!contents.isDestroyed() &&
+			view.getVisible() &&
+			!window.isDestroyed() &&
+			window.contentView.children.includes(view) &&
+			host() === window &&
+			!window.webContents.isDestroyed();
 		contents.setWindowOpenHandler(details => {
 			hooks.popup(details.url);
 			return {action: 'deny'};
@@ -109,21 +94,52 @@ export function createElectronViewFactory(
 		};
 		contents.on('will-navigate', guard);
 		contents.on('will-redirect', guard);
-		const page = () =>
-			hooks.navigated({
-				url: contents.getURL(),
-				title: contents.getTitle(),
-				canGoBack: contents.navigationHistory.canGoBack(),
-				canGoForward: contents.navigationHistory.canGoForward(),
-			});
-		contents.on('did-navigate', page);
-		contents.on('did-navigate-in-page', page);
-		contents.on('page-title-updated', page);
+		const page = (kind?: 'document' | 'in-page') =>
+			hooks.navigated(
+				{
+					url: contents.getURL(),
+					title: contents.getTitle(),
+					canGoBack: contents.navigationHistory.canGoBack(),
+					canGoForward: contents.navigationHistory.canGoForward(),
+				},
+				kind,
+			);
+		contents.on('did-start-navigation', ({isMainFrame, isSameDocument}) => {
+			if (isMainFrame && !isSameDocument) hooks.navigationStarted();
+		});
+		contents.on('did-navigate', () => page('document'));
+		contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
+			if (isMainFrame) page('in-page');
+		});
+		contents.on('page-title-updated', () => page());
 		contents.on('did-start-loading', () => hooks.loading(true));
 		contents.on('did-stop-loading', () => hooks.loading(false));
+		contents.on('found-in-page', (_event, result) => hooks.foundInPage(result));
+		contents.on('before-input-event', (event, input) => {
+			const direction = nativeBrowserRegionDirection(input, process.platform);
+			const find = nativeBrowserShortcut(input, process.platform) === 'find';
+			if (
+				(!direction && !find) ||
+				!visible() ||
+				webContents.getFocusedWebContents() !== contents
+			)
+				return;
+			const projectId = hooks.keyboardProject();
+			if (!projectId || (find && !hooks.openFind())) return;
+			event.preventDefault();
+			const target = window.webContents;
+			target.focus();
+			if (direction)
+				target.send(BROWSER_CHANNELS.regionFocus, {
+					projectId,
+					direction,
+				} satisfies BrowserRegionFocus);
+		});
 		contents.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
 			if (isMainFrame && code !== ERR_ABORTED) hooks.failed();
 		});
+		contents.on('render-process-gone', () => hooks.failed());
+		contents.on('destroyed', () => hooks.failed());
 		const onDownload = (
 			_event: unknown,
 			item: Electron.DownloadItem,
@@ -217,6 +233,20 @@ export function createElectronViewFactory(
 			setBounds: bounds => {
 				if (bounds) view.setBounds(bounds);
 				view.setVisible(bounds !== null);
+			},
+			find: (query, action) => {
+				if (!visible()) throw new Error('The browser view is unavailable');
+				return contents.findInPage(query, {
+					findNext: action === 'start',
+					forward: action !== 'previous',
+				});
+			},
+			stopFind: () => {
+				if (!contents.isDestroyed()) contents.stopFindInPage('clearSelection');
+			},
+			focusPage: () => {
+				if (!visible()) throw new Error('The browser view is unavailable');
+				contents.focus();
 			},
 			driver: {
 				run: code =>

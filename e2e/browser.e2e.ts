@@ -68,6 +68,14 @@ test.beforeEach(async () => {
 	server = createServer((request, response) => {
 		served.push(`${request.headers.host?.split(':')[0]} ${request.url}`);
 		if (request.url === '/slow') return;
+		if (request.url === '/find' || request.url === '/find-slow') {
+			response.writeHead(200, {'Content-Type': 'text/html'});
+			response.end(`<!doctype html><title>Find fixture</title>
+				<p>Search marker amber, first occurrence</p>
+				<p style="margin-top: 125vh">Search marker amber, second occurrence</p>
+				${request.url === '/find-slow' ? '<img src="/slow">' : ''}`);
+			return;
+		}
 		if (request.url === '/frames') {
 			response.writeHead(200, {'Content-Type': 'text/html'});
 			response.end(
@@ -363,6 +371,188 @@ async function openBrowserTab() {
 	await openWorkbenchTab(page, 'browser');
 	await expect(page.getByRole('textbox', {name: 'address'})).toBeVisible();
 }
+
+async function readFindTarget() {
+	const current = await call('get', {projectId});
+	return current.ok ? current.value.findTarget : null;
+}
+
+async function waitForFindTarget(previous?: number) {
+	await expect
+		.poll(async () => {
+			const target = await readFindTarget();
+			return target !== null && target !== previous;
+		})
+		.toBe(true);
+	const target = await readFindTarget();
+	if (target === null) throw new Error('The fixture page is not searchable');
+	return target;
+}
+
+async function openFindFixture() {
+	await openBrowserTab();
+	const opened = await call('open', {projectId, url: `${origin}/find`});
+	expect(opened).toMatchObject({ok: true, value: {status: 'ready'}});
+	return waitForFindTarget();
+}
+
+test('#75 BRW-02 native page Find focuses the inline input and Escape returns to the page', async () => {
+	test.skip(
+		process.env.NANOCODER_E2E_VISIBLE !== '1',
+		'This test deliberately takes native focus',
+	);
+	await openFindFixture();
+	const focusedUrl = () =>
+		app.evaluate(({webContents}) =>
+			webContents.getFocusedWebContents()?.getURL(),
+		);
+	const pageScroll = () =>
+		app.evaluate(async ({webContents}, url) => {
+			const contents = webContents
+				.getAllWebContents()
+				.find(item => item.getURL() === url);
+			const position: unknown =
+				await contents?.executeJavaScript('window.scrollY');
+			return typeof position === 'number' ? position : 0;
+		}, `${origin}/find`);
+	await app.evaluate(({webContents}, url) => {
+		const contents = webContents
+			.getAllWebContents()
+			.find(item => item.getURL() === url);
+		if (!contents) throw new Error('Missing native fixture');
+		contents.focus();
+		const modifier = process.platform === 'darwin' ? 'meta' : 'control';
+		contents.sendInputEvent({
+			type: 'keyDown',
+			keyCode: 'F',
+			modifiers: [modifier],
+		});
+		contents.sendInputEvent({
+			type: 'keyUp',
+			keyCode: 'F',
+			modifiers: [modifier],
+		});
+	}, `${origin}/find`);
+	const bar = page
+		.getByRole('search')
+		.filter({has: page.getByRole('searchbox', {name: 'find in page'})});
+	const input = bar.getByRole('searchbox');
+	await expect(input).toBeFocused();
+	await expect.poll(focusedUrl).toMatch(/^app:\/\//);
+	await expect(
+		page.getByRole('searchbox', {name: 'find in conversation'}),
+	).toHaveCount(0);
+	const inputBottom = await input.evaluate(
+		element => element.getBoundingClientRect().bottom,
+	);
+	await expect
+		.poll(async () => {
+			const bounds = await viewBounds();
+			return bounds?.visible && bounds.y > inputBottom;
+		})
+		.toBe(true);
+
+	await input.fill('marker amber');
+	await expect(bar.getByRole('status')).toHaveText('1 of 2 · page');
+	await input.press('Enter');
+	await expect(bar.getByRole('status')).toHaveText('2 of 2 · page');
+	await expect.poll(pageScroll).toBeGreaterThan(0);
+	await input.press('Shift+Enter');
+	await expect(bar.getByRole('status')).toHaveText('1 of 2 · page');
+	await input.fill('no such match');
+	await expect(bar.getByRole('status')).toHaveText('no matches in page');
+	await input.press('Escape');
+	await expect(input).toHaveCount(0);
+	await expect.poll(focusedUrl).toBe(`${origin}/find`);
+});
+
+test('#75 BRW-02 browser chrome owns Find and retiring the page closes its search', async () => {
+	const target = await openFindFixture();
+	const address = page.getByRole('textbox', {name: 'address'});
+	const input = page.getByRole('searchbox', {name: 'find in page'});
+	const find = process.platform === 'darwin' ? 'Meta+f' : 'Control+f';
+	const search = async () => {
+		await address.press(find);
+		await expect(input).toBeFocused();
+		await expect(input).toHaveValue('');
+		await input.fill('marker amber');
+		await expect(page.getByRole('button', {name: 'next match'})).toBeEnabled();
+	};
+	const expired = async (target: number) => {
+		await expect(input).toHaveCount(0);
+		expect(
+			await call('find', {projectId, target, action: 'next', requestId: 100}),
+		).toMatchObject({
+			ok: false,
+			error: {code: 'DENIED'},
+		});
+	};
+
+	await search();
+	await page.getByRole('button', {name: 'next match'}).press('Escape');
+	await expect(input).toHaveCount(0);
+	await search();
+	await page.getByRole('button', {name: 'reload'}).click();
+	await expired(target);
+	const reloadedTarget = await waitForFindTarget(target);
+	await search();
+	await page
+		.getByRole('button', {name: 'Toggle workbench', exact: true})
+		.click();
+	await expect.poll(readFindTarget).toBeNull();
+	await expired(reloadedTarget);
+	await openBrowserTab();
+	const reopenedTarget = await waitForFindTarget(reloadedTarget);
+	await search();
+	await call('close', {projectId});
+	await expired(reopenedTarget);
+});
+
+test('#75 BRW-02 a visible page supports Find with an outstanding subresource', async () => {
+	await openBrowserTab();
+	const address = page.getByRole('textbox', {name: 'address'});
+	const findUrl = `http://localhost:${port}/find-slow`;
+	await address.fill(findUrl);
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect
+		.poll(() => served.some(url => url.endsWith(' /slow')))
+		.toBe(true);
+	await expect.poll(loadingStatus).toBe('loading');
+	const target = await waitForFindTarget();
+	await address.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f');
+	const input = page.getByRole('searchbox', {name: 'find in page'});
+	await expect(input).toBeFocused();
+	await input.fill('marker amber');
+	await expect(
+		page.getByRole('status').filter({hasText: 'of 2 · page'}),
+	).toHaveText('1 of 2 · page');
+	await expect.poll(loadingStatus).toBe('loading');
+
+	await call('navigate', {projectId, action: 'stop'});
+	await expect.poll(loadingStatus).toBe('ready');
+	await expect.poll(readFindTarget).toBe(target);
+	await expect(input).toBeFocused();
+	await runInView(findUrl, "void location.assign('/slow')");
+	await expect.poll(readFindTarget).toBeNull();
+	await expect(input).toHaveCount(0);
+	expect(
+		await call('find', {projectId, target, action: 'next', requestId: 100}),
+	).toMatchObject({ok: false, error: {code: 'DENIED'}});
+	await call('navigate', {projectId, action: 'stop'});
+	const restored = await waitForFindTarget(target);
+	await runInView(findUrl, "void (location.hash = 'section')");
+	const section = await waitForFindTarget(restored);
+	await call('navigate', {projectId, action: 'back'});
+	const back = await waitForFindTarget(section);
+	await address.fill(`http://LOCALHOST:${port}/find-slow#section`);
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await waitForFindTarget(back);
+	await expect.poll(loadingStatus).toBe('ready');
+	expect(await call('get', {projectId})).toMatchObject({
+		ok: true,
+		value: {url: `${findUrl}#section`, canGoBack: true},
+	});
+});
 
 test('BRW-02/BRW-04 the address bar opens a page and shows its origin and security', async () => {
 	await openBrowserTab();
@@ -700,6 +890,7 @@ test('BRW-03 the same blocked link clicked again after staying on localhost asks
 	await expect(question).toBeVisible();
 	await page.getByRole('button', {name: 'stay on localhost'}).click();
 	await expect(page.getByRole('alert')).toHaveCount(0);
+	await waitForFindTarget();
 	await click();
 	await expect(question).toBeVisible();
 });

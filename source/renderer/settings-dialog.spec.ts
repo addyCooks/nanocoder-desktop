@@ -42,6 +42,7 @@ const snapshot = (
 	projectId: 'p1',
 	sequence: 1,
 	status: 'closed',
+	findTarget: null,
 	url: null,
 	title: null,
 	origin: null,
@@ -575,6 +576,9 @@ test('settings presents saved keyboard bindings for this platform', t => {
 	t.true(mac.includes('Current shortcut Meta+F8.'));
 	t.true(other.includes('Current shortcut Control+F8.'));
 	t.false(mac.includes('<kbd aria-hidden="true">⌘K</kbd>'));
+	const find = 'find in focused panel or conversation';
+	t.true(mac.includes(`<dt>${find}</dt><dd><kbd>⌘F</kbd></dd>`));
+	t.true(other.includes(`<dt>${find}</dt><dd><kbd>Ctrl+F</kbd></dd>`));
 });
 
 test('capture returns a complete settings update and preserves other bindings', t => {

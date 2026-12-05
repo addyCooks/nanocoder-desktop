@@ -68,11 +68,15 @@ export function TerminalPanel({
 		[snapshot?.output],
 	);
 	const status = snapshot?.status ?? (loading ? 'loading' : 'unavailable');
+	const runAction = (action: TerminalAction) => {
+		if (action !== 'start') view.current?.resetFind();
+		return onAction(action);
+	};
 	const run = async (action: TerminalAction, target: HTMLButtonElement) => {
 		const focus = terminalFocusLease(document, target);
 		try {
 			if (
-				(await onAction(action)) &&
+				(await runAction(action)) &&
 				(action === 'start' || action === 'restart') &&
 				focus.canReturn()
 			)
@@ -148,7 +152,7 @@ export function TerminalPanel({
 						title="stop terminal"
 						disabled={pending || loading || !snapshot || status === 'stopped'}
 						onClick={() => {
-							void onAction('stop');
+							void runAction('stop');
 						}}
 					>
 						<Square size={14} aria-hidden="true" />
@@ -190,7 +194,7 @@ export function TerminalPanel({
 							onClick={() => {
 								options.current?.hidePopover();
 								optionsButton.current?.focus();
-								void onAction('clear');
+								void runAction('clear');
 							}}
 						>
 							Clear output

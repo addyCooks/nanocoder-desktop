@@ -119,12 +119,18 @@ export function findStatus(
 	activeIndex: number,
 	total: number,
 	scopeLabel: string,
+	totalIsCapped = false,
 ): string {
 	if (total === 0) return query ? `no matches in ${scopeLabel}` : scopeLabel;
-	return `${activeIndex + 1} of ${total} · ${scopeLabel}`;
+	const totalText = totalIsCapped
+		? `at least ${total.toLocaleString('en')}`
+		: total;
+	return activeIndex >= 0
+		? `${activeIndex + 1} of ${totalText} · ${scopeLabel}`
+		: `${totalText} ${total === 1 ? 'match' : 'matches'} · ${scopeLabel}`;
 }
 
-export type FindRoute = 'ignore' | 'diff' | 'transcript';
+export type FindRoute = 'ignore' | 'browser' | 'diff' | 'transcript';
 
 export interface FindRouteContext {
 	modalOpen: boolean;
@@ -136,8 +142,8 @@ export interface FindRouteContext {
 }
 
 export function routeFindShortcut(context: FindRouteContext): FindRoute {
-	if (context.modalOpen || context.inTerminal || context.inBrowser)
-		return 'ignore';
+	if (context.modalOpen || context.inTerminal) return 'ignore';
+	if (context.inBrowser) return 'browser';
 	if (context.inDiff && context.hasDiff) return 'diff';
 	return context.hasTranscript ? 'transcript' : 'ignore';
 }

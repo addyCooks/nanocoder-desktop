@@ -274,6 +274,12 @@ test('TERM-07 trimmed terminal output reports where the kept text starts', async
 	const state = model.getState();
 	t.is(state.outputStart, 51 * line.length);
 	t.is(state.snapshot?.output.length, (10_050 - 51) * line.length);
+	if (!state.snapshot) return t.fail('expected a running terminal');
+	emit({
+		type: 'snapshot',
+		snapshot: {...state.snapshot, sequence: ++sequence, rows: 20},
+	});
+	t.is(model.getState().outputStart, state.outputStart);
 	emit({
 		type: 'snapshot',
 		snapshot: {...snapshot('one', ++sequence), status: 'running', output: 'x'},

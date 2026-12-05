@@ -25,6 +25,7 @@ function fixture() {
 		open: count,
 		navigate: count,
 		setBounds: count,
+		find: count,
 		closeView: count,
 		profiles: count,
 		setProfile: count,
@@ -144,6 +145,13 @@ test('SEC-02 every browser handler refuses foreign origins and child frames', as
 		open: {projectId, url: 'http://localhost:3000/'},
 		navigate: {projectId, action: 'reload'},
 		setBounds: {projectId, bounds},
+		find: {
+			projectId,
+			target: 1,
+			action: 'start',
+			query: 'needle',
+			requestId: 1,
+		},
 		profiles: {projectId},
 		setProfile: {projectId, profile: 'default'},
 		createProfile: {projectId, name: 'Docs'},
@@ -162,6 +170,42 @@ test('SEC-02 every browser handler refuses foreign origins and child frames', as
 			if (!result.ok) t.is(result.error.code, 'DENIED');
 		}
 	t.is(f.calls(), 0);
+});
+
+test('#75 SEC-02 find requests accept only a bounded query and the documented actions', async t => {
+	const f = fixture();
+	const start = {
+		projectId,
+		target: 7,
+		action: 'start',
+		query: 'needle',
+		requestId: 1,
+	};
+	const next = {projectId, target: 7, action: 'next', requestId: 2};
+	const stop = {projectId, target: 7, action: 'stop', focusPage: true};
+	for (const payload of [
+		{...start, query: ''},
+		{...start, query: 'x'.repeat(257)},
+		{...start, webContentsId: 1},
+		{...start, matchCase: true},
+		{...start, options: {findNext: true}},
+		{...start, target: 0},
+		{...start, target: '7'},
+		{...start, requestId: 1.5},
+		{...start, requestId: Number.MAX_SAFE_INTEGER + 1},
+		{...next, action: 'escape'},
+		{...next, query: 'a different query'},
+		{...stop, focusPage: 'yes'},
+		{...stop, selection: 'activateSelection'},
+	]) {
+		const result = await f.call('find', payload);
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(f.calls(), 0);
+	for (const payload of [start, next, {...next, action: 'previous'}, stop])
+		t.true((await f.call('find', payload)).ok);
+	t.is(f.calls(), 4);
 });
 
 test('SEC-02 unexpected browser errors return a generic failure without their message', async t => {

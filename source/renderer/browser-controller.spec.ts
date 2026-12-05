@@ -11,6 +11,7 @@ import type {
 	BrowserApi,
 	BrowserBounds,
 	BrowserEvent,
+	BrowserFindRequest,
 	BrowserProfileList,
 	BrowserSnapshot,
 } from '@/shared/browser';
@@ -25,6 +26,7 @@ function snapshot(
 		projectId,
 		sequence,
 		status: 'closed',
+		findTarget: null,
 		url: null,
 		title: null,
 		origin: null,
@@ -65,6 +67,7 @@ function fixture(
 ) {
 	const calls: string[] = [];
 	const boundsSent: Array<BrowserBounds | null> = [];
+	const findSent: BrowserFindRequest[] = [];
 	const settings = {
 		...defaultWorkspaceSettings,
 		publicBrowsingEnabled: overrides.publicSites ?? false,
@@ -92,6 +95,10 @@ function fixture(
 				}),
 			setBounds: async ({bounds}) => {
 				boundsSent.push(bounds);
+				return ok(null);
+			},
+			find: async request => {
+				findSent.push(request);
 				return ok(null);
 			},
 			close: async ({projectId}) => ok(snapshot(projectId, 5)),
@@ -170,11 +177,54 @@ function fixture(
 		controller,
 		calls,
 		boundsSent,
+		findSent,
 		states,
 		emit: (event: BrowserEvent) => listener(event),
 		unsubscribed: () => unsubscribed,
 	};
 }
+
+test('#75 BRW-02 browser Find accepts only the current page and latest request', async t => {
+	const f = fixture();
+	const {controller} = f;
+	await controller.select('one');
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 3, {findTarget: 7})});
+	f.emit({type: 'find-open', projectId: 'two', target: 7});
+	f.emit({type: 'find-open', projectId: 'one', target: 6});
+	t.is(controller.getState().find, null);
+	f.emit({type: 'find-open', projectId: 'one', target: 7});
+	t.is(controller.getState().find?.query, '');
+	controller.setFindQuery('first');
+	controller.setFindQuery('latest');
+	const [first, latest] = f.findSent;
+	t.like(latest, {
+		action: 'start',
+		projectId: 'one',
+		target: 7,
+		query: 'latest',
+	});
+	if (first.action !== 'start' || latest.action !== 'start') return t.fail();
+	const result = {
+		type: 'find-result',
+		projectId: 'one',
+		target: 7,
+		requestId: latest.requestId,
+		matches: 3,
+		activeMatch: 2,
+	} as const;
+	f.emit({...result, requestId: first.requestId});
+	f.emit({...result, projectId: 'two'});
+	f.emit({...result, target: 6});
+	t.is(controller.getState().find?.matches, 0);
+	f.emit(result);
+	t.like(controller.getState().find, {matches: 3, activeMatch: 2});
+	f.emit({type: 'snapshot', snapshot: snapshot('one', 4, {findTarget: 8})});
+	f.emit(result);
+	controller.stepFind('next');
+	controller.closeFind();
+	t.is(controller.getState().find, null);
+	t.is(f.findSent.length, 2);
+});
 
 test('BRW-04 selecting a project loads its snapshot and the public browsing setting', async t => {
 	const f = fixture({publicSites: true});

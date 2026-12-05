@@ -33,7 +33,7 @@ test('standalone shortcut sheet presents live bindings and fixed commands withou
 		['toggle browser', 'Ctrl+Shift+B'],
 		['toggle terminal', 'Ctrl+Shift+J'],
 		['new thread', 'Ctrl+N'],
-		['find in conversation or open diff', 'Ctrl+F'],
+		['find in focused panel or conversation', 'Ctrl+F'],
 		['go to file', 'Ctrl+P'],
 		['send message', 'Enter'],
 		['insert a newline', 'Shift+Enter'],

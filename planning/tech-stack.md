@@ -3,7 +3,7 @@
 The decided stack, the NC toolchain defaults as they exist in Nanocoder, prompt-scrub and Nanotune, and the Electron-specific choices still open.
 
 - Status: Draft
-- Last updated: 2026-10-26
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 ## Decided stack
@@ -70,6 +70,7 @@ Decided in [#3](https://github.com/Nano-Collective/nanocoder-desktop/issues/3): 
 | SQLite | `node:sqlite`, with `better-sqlite3` (13.0.3, MIT) as the fallback behind the same interface | No native module, so store tests run in plain Node | Opened an in-memory database and a WAL file in Electron 45.0.0 on Windows. Release candidate on Node 24.15 and later; still active development on Node 22, with a warning. The bundled SQLite version differs between the two (3.51.3 and 3.53.4 in the check). Store specs also run on Node 24 in CI |
 | PTY | `node-pty` (1.1.0, MIT) | The standard choice | Prebuilt binaries for macOS and Windows only; Linux builds from source, so Linux contributors and the Linux release job need build tools |
 | Terminal emulator | `@xterm/xterm` (6.0.0, MIT) | Has a screen-reader mode (`TERM-11`) | |
+| Terminal search | `@xterm/addon-search` (0.16.0, MIT) | Searches the active xterm buffer (`TERM-09`) | Exact pin in the desktop lockfile and included in the generated desktop notices ([#75](https://github.com/Nano-Collective/nanocoder-desktop/issues/75)) |
 | Diff | Parse Git's own unified output | Git stays the only diff source (`GIT-04`) | The "Agent changes" view (phase 2.9) uses `git diff --no-index` with the snapshot on stdin |
 | Syntax highlighting | CodeMirror 6 (MIT), read-only | Selection, keyboard and screen-reader support built in; handles large files | It renders only the visible part of a document, so screen-reader checks cover file preview and diffs (`A11Y-06`) |
 | End-to-end tests | Playwright (1.64.1, Apache-2.0) | `playwright-core` is already a Nanocoder dependency; can check the accessibility tree | Needs the `nodeCliInspect` fuse on. End-to-end tests run against a test build with that fuse on; the shipped build gets a smoke test that needs no inspector and a check that its fuses are set (`SEC-19`) |

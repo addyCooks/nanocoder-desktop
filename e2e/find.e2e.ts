@@ -370,7 +370,7 @@ test('#72 transcript find searches user, Markdown, tool and folded detail text',
 		await page.keyboard.press(findKey);
 		await expect(transcriptBar(page)).toHaveCount(0);
 		await expect(sheet.locator('.shortcut-list')).toContainText(
-			'find in conversation or open diff',
+			'find in focused panel or conversation',
 		);
 		await expect(sheet.locator('.shortcut-list')).toContainText(shortcutKeys);
 		await capture(page, 'after-shortcuts.png');

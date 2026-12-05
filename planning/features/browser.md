@@ -3,7 +3,7 @@
 The isolated, agent-controlled browser: navigation, agent control, approvals, downloads, settings, and annotations as a follow-up.
 
 - Status: Draft
-- Last updated: 2026-12-04
+- Last updated: 2026-12-05
 - Drafted by: @akramcodez
 
 ## Purpose
@@ -34,6 +34,28 @@ A user-visible preview for a running application or a reference page. The user c
 | BRW-18 | Nanocoder's built-in `browser` tool stays available beside the in-app browser, under Nanocoder's own approvals. The public-site rules (`BRW-03`, `BRW-16`) cover the in-app browser only, and a desktop setting turns Nanocoder's browser off for a session. | Decided (`DEC-48`); released in Nanocoder 1.32.0; built in phase 3.10, off by default |
 | BRW-19 | Annotations: select an element or region, record URL, viewport, selector or rectangle and comment, send to chat. User-authored annotations work even with agent control off. | Decided as a follow-up, not v1 ([whitepaper][wp-browser]) |
 | BRW-20 | Pages that need the user's regular profile open externally without agent control. | Decided ([whitepaper][wp-browser-sec]). Met by the user's "open outside" (`BRW-09`); no agent tool opens a page outside the app |
+
+## Find in the current page
+
+When the native page has focus, the main process intercepts the plain platform
+Find chord (`Cmd+F` on macOS, `Ctrl+F` elsewhere). The same chord in browser
+chrome uses the workspace shortcut handler. The inline bar sits above the
+native viewport and takes focus while the page stays visible. Enter and
+Shift+Enter move through matches. Escape stops the search, clears highlights
+and returns focus to the native page. This extends `BRW-02` in [#75](https://github.com/Nano-Collective/nanocoder-desktop/issues/75).
+
+Main resolves the visible page of the active project and checks the page's
+opaque target on each request. Find is available once the main document
+commits and while its resources are still loading. The query is limited to
+256 UTF-16 code units.
+Results carry a request ID, match count and active match ordinal, bounded at
+100,000. The bar shows `100,000+` at that limit. Starting main-frame
+navigation, hiding the viewport, project or profile switches, closure and
+disposal revoke the previous target and clear its search. If navigation is
+cancelled and the current document remains visible, it receives a fresh
+target. The renderer drops results for any
+other project, target or request.
+Queries and results are kept in memory for the current search.
 
 ## Adapter transport
 
@@ -94,11 +116,12 @@ The browser controls in the renderer belong to the workbench region. When the
 native page owns focus, ordinary `F6` and `Shift+F6` stay with the page.
 `Cmd+F6` on macOS or `Ctrl+F6` elsewhere continues the [shell focus cycle](../ui-overlays.md#region-focus) from the workbench. Adding `Shift` reverses direction (`DEC-53`).
 
-Main handles this chord in the active view's `before-input-event`. It checks
-that the view belongs to the current project, is visible and owns native
-focus. Main returns focus to the workspace and sends only the project ID and
-direction in a one-way IPC event. The renderer uses the event only for its
-current project, while the workbench is visible and no modal is open. Existing
+One `before-input-event` listener handles the region chord and page Find. It
+checks that the view belongs to the current project, is visible and owns
+native focus. For region navigation, main returns focus to the workspace and
+sends only the project ID and direction in a one-way IPC event. The renderer
+uses the event only for its current project, while the workbench is visible
+and no modal is open. Existing
 browser request schemas refuse extra fields, including keys and `webContents`
 IDs. The native page keeps its sandbox and has no preload or desktop IPC
 (`BRW-01`, `SEC-02`).

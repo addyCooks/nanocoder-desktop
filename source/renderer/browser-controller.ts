@@ -1,9 +1,12 @@
-import type {
-	BrowserApi,
-	BrowserBounds,
-	BrowserNavigation,
-	BrowserProfileList,
-	BrowserSnapshot,
+import {
+	BROWSER_FIND_QUERY_LIMIT,
+	type BrowserApi,
+	type BrowserBounds,
+	type BrowserEvent,
+	type BrowserFindRequest,
+	type BrowserNavigation,
+	type BrowserProfileList,
+	type BrowserSnapshot,
 } from '@/shared/browser';
 import {addressToUrl} from '@/shared/browser-address';
 import type {DesktopSettings, IpcResult} from '@/shared/ipc';
@@ -23,12 +26,21 @@ export interface BrowserBridge {
 export interface BrowserState {
 	projectId: string | null;
 	snapshot: BrowserSnapshot | null;
+	find: BrowserFindState | null;
 	publicSites: boolean;
 	nanocoderBrowser: boolean;
 	profiles: BrowserProfileList | null;
 	loading: boolean;
 	pending: boolean;
 	error: string | null;
+}
+
+interface BrowserFindState {
+	query: string;
+	matches: number;
+	activeMatch: number;
+	status: 'searching' | 'unavailable' | null;
+	focusRequest: number;
 }
 
 const sameBounds = (
@@ -55,6 +67,7 @@ export class BrowserController {
 	private state: BrowserState = {
 		projectId: null,
 		snapshot: null,
+		find: null,
 		publicSites: false,
 		nanocoderBrowser: false,
 		profiles: null,
@@ -64,6 +77,9 @@ export class BrowserController {
 	};
 	private epoch = 0;
 	private disposed = false;
+	private findRequestId = 0;
+	private pendingFind: number | null = null;
+	private findFocusRequest = 0;
 	private sentBounds: BrowserBounds | null | undefined;
 	private wantedBounds: BrowserBounds | null | undefined;
 	private readonly unsubscribe: () => void;
@@ -75,8 +91,8 @@ export class BrowserController {
 		private readonly saveExternalSettings?: BrowserSettingsWriter,
 	) {
 		this.unsubscribe = bridge.browser.onEvent(event => {
-			if (event.type !== 'snapshot') return;
-			this.apply(event.snapshot);
+			if (event.type === 'snapshot') this.apply(event.snapshot);
+			else this.applyFind(event);
 		});
 	}
 
@@ -108,9 +124,11 @@ export class BrowserController {
 	async select(projectId: string | null): Promise<void> {
 		const epoch = ++this.epoch;
 		this.sentBounds = undefined;
+		this.pendingFind = null;
 		this.update({
 			projectId,
 			snapshot: null,
+			find: null,
 			profiles: null,
 			loading: projectId !== null,
 			pending: false,
@@ -141,6 +159,113 @@ export class BrowserController {
 		} finally {
 			if (this.current(epoch)) this.update({loading: false});
 		}
+	}
+
+	openFind(projectId: string | null): boolean {
+		if (!this.findPage(projectId)) return false;
+		this.update({
+			find: {
+				...(this.state.find ?? {
+					query: '',
+					matches: 0,
+					activeMatch: 0,
+					status: null,
+				}),
+				focusRequest: ++this.findFocusRequest,
+			},
+		});
+		return true;
+	}
+
+	setFindQuery(value: string): void {
+		const page = this.findPage();
+		const find = this.state.find;
+		const query = value.slice(0, BROWSER_FIND_QUERY_LIMIT);
+		if (!page || !find || find.query === query) return;
+		this.update({
+			find: {
+				...find,
+				query,
+				matches: 0,
+				activeMatch: 0,
+				status: query ? 'searching' : null,
+			},
+		});
+		if (query)
+			this.sendFind({
+				...page,
+				action: 'start',
+				query,
+				requestId: ++this.findRequestId,
+			});
+		else this.sendFind({...page, action: 'stop', focusPage: false});
+	}
+
+	stepFind(action: 'next' | 'previous'): void {
+		const page = this.findPage();
+		if (!page || !this.state.find?.matches) return;
+		this.sendFind({...page, action, requestId: ++this.findRequestId});
+	}
+
+	closeFind(): void {
+		const page = this.findPage();
+		if (!page || !this.state.find) return;
+		this.update({find: null});
+		this.sendFind({...page, action: 'stop', focusPage: true});
+	}
+
+	private findPage(projectId = this.state.projectId) {
+		const target = this.state.snapshot?.findTarget;
+		if (
+			this.disposed ||
+			!projectId ||
+			projectId !== this.state.projectId ||
+			target == null ||
+			this.sentBounds === null
+		)
+			return null;
+		return {projectId, target};
+	}
+
+	private applyFind(event: Exclude<BrowserEvent, {type: 'snapshot'}>): void {
+		if (this.findPage(event.projectId)?.target !== event.target) return;
+		if (event.type === 'find-open') {
+			this.openFind(event.projectId);
+			return;
+		}
+		const find = this.state.find;
+		if (!find || event.requestId !== this.pendingFind) return;
+		this.pendingFind = null;
+		this.update({
+			find: {
+				...find,
+				matches: event.matches,
+				activeMatch: event.activeMatch,
+				status: null,
+			},
+		});
+	}
+
+	private sendFind(request: BrowserFindRequest): void {
+		const requestId = request.action === 'stop' ? null : request.requestId;
+		this.pendingFind = requestId;
+		const failed = () => {
+			const find = this.state.find;
+			if (
+				this.disposed ||
+				!find ||
+				requestId === null ||
+				requestId !== this.pendingFind
+			)
+				return;
+			this.pendingFind = null;
+			this.update({
+				find: {...find, matches: 0, activeMatch: 0, status: 'unavailable'},
+			});
+		};
+		void this.bridge.browser.find(request).then(result => {
+			if (!result.ok) failed();
+		}, failed);
 	}
 
 	async open(input: string): Promise<boolean> {
@@ -294,12 +419,18 @@ export class BrowserController {
 		if (this.sentBounds !== undefined && sameBounds(this.sentBounds, bounds))
 			return;
 		this.sentBounds = bounds;
+		if (bounds === null && this.state.find) {
+			this.pendingFind = null;
+			this.update({find: null});
+		}
 		void this.bridge.browser.setBounds({projectId, bounds}).catch(() => {});
 	}
 
 	dispose(): void {
 		this.disposed = true;
 		++this.epoch;
+		this.pendingFind = null;
+		this.state = {...this.state, find: null};
 		this.listeners.clear();
 		this.unsubscribe();
 	}
@@ -368,7 +499,10 @@ export class BrowserController {
 	private apply(snapshot: BrowserSnapshot): void {
 		if (snapshot.projectId !== this.state.projectId) return;
 		if (snapshot.sequence <= (this.state.snapshot?.sequence ?? -1)) return;
-		this.update({snapshot});
+		if (snapshot.findTarget !== this.state.snapshot?.findTarget) {
+			this.pendingFind = null;
+			this.update({snapshot, find: null});
+		} else this.update({snapshot});
 	}
 
 	private current(epoch: number): boolean {

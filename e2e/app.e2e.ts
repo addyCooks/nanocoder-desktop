@@ -56,6 +56,7 @@ test('the preload bridge exposes typed methods only', async () => {
 			'get',
 			'open',
 			'navigate',
+			'find',
 			'setBounds',
 			'close',
 			'profiles',

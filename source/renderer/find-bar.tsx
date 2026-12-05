@@ -9,9 +9,12 @@ export interface FindBarProps {
 	query: string;
 	activeIndex: number;
 	total: number;
+	totalIsCapped?: boolean;
 	scopeLabel: string;
 	hostLabel: string;
 	inputRef: React.Ref<HTMLInputElement>;
+	maxLength?: number;
+	searchStatus?: 'searching' | 'unavailable' | null;
 	onQueryChange(query: string): void;
 	onNext(): void;
 	onPrevious(): void;
@@ -24,17 +27,48 @@ export function FindBar({
 	query,
 	activeIndex,
 	total,
+	totalIsCapped = false,
 	scopeLabel,
 	hostLabel,
 	inputRef,
+	maxLength,
+	searchStatus,
 	onQueryChange,
 	onNext,
 	onPrevious,
 	onClose,
 }: FindBarProps): React.ReactElement | null {
 	if (!open) return null;
+	const totalLabel = totalIsCapped ? `${total.toLocaleString('en')}+` : total;
+	let count =
+		activeIndex >= 0 || total === 0
+			? `${Math.max(0, activeIndex + 1)}/${totalLabel}`
+			: totalLabel;
+	let status = findStatus(query, activeIndex, total, scopeLabel, totalIsCapped);
+	if (searchStatus === 'searching') {
+		status = `searching ${scopeLabel}`;
+		count = '…';
+	}
+	if (searchStatus === 'unavailable') {
+		status = 'search unavailable';
+		count = status;
+	}
 	return (
-		<div className="find-bar" role="search">
+		<div
+			className="find-bar"
+			role="search"
+			onKeyDown={event => {
+				if (
+					event.key !== 'Escape' ||
+					event.nativeEvent.isComposing ||
+					event.keyCode === 229
+				)
+					return;
+				event.preventDefault();
+				event.stopPropagation();
+				onClose();
+			}}
+		>
 			<input
 				ref={inputRef}
 				type="search"
@@ -43,13 +77,14 @@ export function FindBar({
 				aria-label={hostLabel}
 				autoComplete="off"
 				spellCheck={false}
+				maxLength={maxLength}
 				onChange={event => onQueryChange(event.currentTarget.value)}
 				onKeyDown={event => {
 					const action = findKeyAction(
 						event.nativeEvent,
 						navigator.platform.startsWith('Mac'),
 					);
-					if (action === 'none') return;
+					if (action === 'none' || action === 'close') return;
 					event.preventDefault();
 					switch (action) {
 						case 'next':
@@ -57,10 +92,6 @@ export function FindBar({
 							break;
 						case 'previous':
 							onPrevious();
-							break;
-						case 'close':
-							event.stopPropagation();
-							onClose();
 							break;
 						case 'select-all':
 							event.currentTarget.select();
@@ -70,11 +101,11 @@ export function FindBar({
 			/>
 			{query && (
 				<span className="find-bar-count" aria-hidden="true">
-					{Math.max(0, activeIndex + 1)}/{total}
+					{count}
 				</span>
 			)}
 			<p className="find-bar-status sr-only" role="status" aria-live="polite">
-				{findStatus(query, activeIndex, total, scopeLabel)}
+				{status}
 			</p>
 			<Button
 				aria-label="previous match"

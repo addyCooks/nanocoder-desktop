@@ -183,7 +183,7 @@ test('the diff scope names the first 5,000 rows only when the diff is longer', t
 	);
 });
 
-test('shortcuts go to the diff or the transcript, never inside a modal, terminal or browser', t => {
+test('Find shortcuts follow browser chrome, diff and transcript focus and leave native owners alone', t => {
 	const base = {
 		modalOpen: false,
 		inTerminal: false,
@@ -197,7 +197,11 @@ test('shortcuts go to the diff or the transcript, never inside a modal, terminal
 		routeFindShortcut({...base, inTerminal: true, inDiff: true, hasDiff: true}),
 		'ignore',
 	);
-	t.is(routeFindShortcut({...base, inBrowser: true}), 'ignore');
+	t.is(routeFindShortcut({...base, inBrowser: true}), 'browser');
+	t.is(
+		routeFindShortcut({...base, inBrowser: true, modalOpen: true}),
+		'ignore',
+	);
 	t.is(routeFindShortcut({...base, inDiff: true, hasDiff: true}), 'diff');
 	t.is(routeFindShortcut({...base, inDiff: true}), 'transcript');
 	t.is(routeFindShortcut(base), 'transcript');

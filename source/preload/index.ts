@@ -70,6 +70,7 @@ const api: DesktopApi = {
 		navigate: request => ipcRenderer.invoke(BROWSER_CHANNELS.navigate, request),
 		setBounds: request =>
 			ipcRenderer.invoke(BROWSER_CHANNELS.setBounds, request),
+		find: request => ipcRenderer.invoke(BROWSER_CHANNELS.find, request),
 		close: request => ipcRenderer.invoke(BROWSER_CHANNELS.close, request),
 		profiles: request => ipcRenderer.invoke(BROWSER_CHANNELS.profiles, request),
 		setProfile: request =>

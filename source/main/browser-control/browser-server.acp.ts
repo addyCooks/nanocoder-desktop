@@ -37,6 +37,7 @@ const page: BrowserSnapshot = {
 	projectId: 'project-a',
 	sequence: 1,
 	status: 'ready',
+	findTarget: null,
 	url: 'http://localhost:5173/',
 	title: 'Fixture dev server',
 	origin: 'http://localhost:5173',

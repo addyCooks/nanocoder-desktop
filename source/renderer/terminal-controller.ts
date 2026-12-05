@@ -221,12 +221,18 @@ export class TerminalController {
 	}
 
 	private snapshot(snapshot: TerminalSnapshot): void {
+		const previous = this.state.snapshot;
 		if (
 			snapshot.projectId !== this.state.projectId ||
-			snapshot.sequence <= (this.state.snapshot?.sequence ?? -1)
+			snapshot.sequence <= (previous?.sequence ?? -1)
 		)
 			return;
-		this.update({snapshot, outputStart: 0});
+		const outputStart =
+			snapshot.output === previous?.output &&
+			snapshot.truncated === previous.truncated
+				? this.state.outputStart
+				: 0;
+		this.update({snapshot, outputStart});
 	}
 
 	private update(patch: Partial<TerminalState>): void {

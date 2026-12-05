@@ -5,6 +5,7 @@ import type {registerHandler as registerIpcHandler} from '@/main/ipc/register';
 import {
 	BROWSER_BOUNDS_LIMIT,
 	BROWSER_CHANNELS,
+	BROWSER_FIND_QUERY_LIMIT,
 	type BrowserRequests,
 	type BrowserResults,
 } from '@/shared/browser';
@@ -14,6 +15,7 @@ const methods = {
 	open: 'open',
 	navigate: 'navigate',
 	setBounds: 'setBounds',
+	find: 'find',
 	close: 'closeView',
 	profiles: 'profiles',
 	setProfile: 'setProfile',
@@ -33,6 +35,8 @@ export function registerBrowserHandlers(
 ): void {
 	const project = {projectId: z.uuid()};
 	const edge = z.number().int().min(0).max(BROWSER_BOUNDS_LIMIT);
+	const positiveInteger = z.int().positive();
+	const find = {...project, target: positiveInteger};
 	const schemas: {
 		[K in keyof BrowserRequests]: z.ZodType<BrowserRequests[K]>;
 	} = {
@@ -48,6 +52,24 @@ export function registerBrowserHandlers(
 				.strictObject({x: edge, y: edge, width: edge, height: edge})
 				.nullable(),
 		}),
+		find: z.discriminatedUnion('action', [
+			z.strictObject({
+				...find,
+				action: z.literal('start'),
+				query: z.string().min(1).max(BROWSER_FIND_QUERY_LIMIT),
+				requestId: positiveInteger,
+			}),
+			z.strictObject({
+				...find,
+				action: z.enum(['next', 'previous']),
+				requestId: positiveInteger,
+			}),
+			z.strictObject({
+				...find,
+				action: z.literal('stop'),
+				focusPage: z.boolean(),
+			}),
+		]),
 		close: z.strictObject(project),
 		profiles: z.strictObject(project),
 		setProfile: z.strictObject({

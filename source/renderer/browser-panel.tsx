@@ -5,22 +5,30 @@ import {
 	Paperclip,
 } from 'lucide-react';
 import * as React from 'react';
+import type {BrowserState} from '@/renderer/browser-controller';
 import {profileLabel, profileOptions} from '@/renderer/browser-profile-options';
 import {Dropdown} from '@/renderer/dropdown';
+import {FindBar} from '@/renderer/find-bar';
 import {Icon} from '@/renderer/icons';
 import {Button, LoadingMark} from '@/renderer/ui';
 import {type BrowserActions, useBrowserView} from '@/renderer/use-browser';
-import type {
-	BrowserBounds,
-	BrowserDownload,
-	BrowserNavigation,
-	BrowserProfileList,
-	BrowserSnapshot,
+import {
+	BROWSER_FIND_MATCH_LIMIT,
+	BROWSER_FIND_QUERY_LIMIT,
+	type BrowserBounds,
+	type BrowserDownload,
+	type BrowserNavigation,
+	type BrowserProfileList,
+	type BrowserSnapshot,
 } from '@/shared/browser';
 
 export interface BrowserPanelProps {
 	projectName: string;
 	snapshot: BrowserSnapshot | null;
+	find: BrowserState['find'];
+	onFindQuery(query: string): void;
+	onFindStep(action: 'next' | 'previous'): void;
+	onFindClose(): void;
 	publicSites: boolean;
 	nanocoderBrowser: boolean;
 	sites: string[];
@@ -161,6 +169,10 @@ function useViewportBounds(
 function BrowserPanel({
 	projectName,
 	snapshot,
+	find,
+	onFindQuery,
+	onFindStep,
+	onFindClose,
 	publicSites,
 	nanocoderBrowser,
 	sites,
@@ -192,6 +204,13 @@ function BrowserPanel({
 	const [optionsOpen, setOptionsOpen] = React.useState(false);
 	const viewport = React.useRef<HTMLDivElement>(null);
 	const address = React.useRef<HTMLInputElement>(null);
+	const findInput = React.useRef<HTMLInputElement>(null);
+	const findFocusRequest = suspended ? null : find?.focusRequest;
+	React.useLayoutEffect(() => {
+		if (!findFocusRequest || document.querySelector('dialog:modal')) return;
+		findInput.current?.focus();
+		findInput.current?.select();
+	}, [findFocusRequest]);
 	const [draft, setDraft] = React.useState<string | null>(null);
 	const [dismissed, setDismissed] = React.useState<number | null>(null);
 	const [confirming, setConfirming] = React.useState<'clear' | 'remove' | null>(
@@ -541,6 +560,28 @@ function BrowserPanel({
 					{snapshot.reason ?? 'the page could not load'}
 				</p>
 			)}
+			{find && !suspended && (
+				<FindBar
+					open
+					query={find.query}
+					activeIndex={
+						find.activeMatch < BROWSER_FIND_MATCH_LIMIT
+							? find.activeMatch - 1
+							: -1
+					}
+					total={find.matches}
+					totalIsCapped={find.matches === BROWSER_FIND_MATCH_LIMIT}
+					scopeLabel="page"
+					hostLabel="find in page"
+					inputRef={findInput}
+					maxLength={BROWSER_FIND_QUERY_LIMIT}
+					searchStatus={find.status}
+					onQueryChange={onFindQuery}
+					onNext={() => onFindStep('next')}
+					onPrevious={() => onFindStep('previous')}
+					onClose={onFindClose}
+				/>
+			)}
 			<div
 				ref={viewport}
 				className="browser-viewport"
@@ -583,6 +624,9 @@ export function ConnectedBrowserPanel({
 		<BrowserPanel
 			{...panel}
 			{...view}
+			onFindQuery={query => browser.controller?.setFindQuery(query)}
+			onFindStep={action => browser.controller?.stepFind(action)}
+			onFindClose={() => browser.controller?.closeFind()}
 			sites={view.snapshot?.agent.sites ?? []}
 			onOpen={browser.open}
 			onNavigate={browser.navigate}

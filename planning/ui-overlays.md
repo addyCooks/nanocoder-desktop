@@ -14,15 +14,15 @@ queue. Main handles [focus leaving the native browser page](features/browser.md#
   shortcuts do nothing, even when focus has left that dialog, so the palette
   never opens on top of it. `⌘K` or `Ctrl+K` inside the terminal goes to the
   shell, not the palette.
-- `⌘F` on macOS, or `Ctrl+F` elsewhere, is routed through the single global
-  `keydown` handler when no modal dialog is open. When focus is inside an open
-  text diff, it opens the diff find bar; otherwise, including from the composer,
-  it opens the loaded conversation find bar (closing a covering workbench at
-  840px and below). It never intercepts `⌘F` or `Ctrl+F` inside the terminal or
-  native browser panel. The shortcut sheet lists `find in conversation or open
-  diff`, and the command palette exposes `find in conversation` and `find in
-  open diff`. Query text, matches and active indices stay in renderer memory
-  only and are never written to disk or logs.
+- With no modal dialog open, `⌘F` on macOS or `Ctrl+F` elsewhere follows
+  focus. Xterm handles the chord from its focused input. The native browser
+  content handles it through main's `before-input-event`. The single global
+  `keydown` handler routes browser chrome to page Find and an open text diff
+  to diff Find. Focus outside those panels, including the composer, opens the
+  loaded conversation Find bar (closing a covering workbench at 840px and
+  below). The shortcut sheet describes Find by focus, and the command palette
+  exposes `find in conversation` and `find in open diff`. Find data is held
+  in memory and stays out of storage and logs.
 
 - The default palette binding is `⌘K` on macOS or `Ctrl+K` elsewhere. Query words filter
   labels and keywords, with exact labels before prefixes, label words and

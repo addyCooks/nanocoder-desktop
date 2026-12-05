@@ -435,7 +435,7 @@ test('sessions is strictly read-only and shortcuts renders the shared bindings',
 		'command palette',
 	);
 	await expect(shortcutsPanel.locator('.shortcut-list')).toContainText(
-		'find in conversation or open diff',
+		'find in focused panel or conversation',
 	);
 	const approval = shortcutsPanel.locator('.shortcut-row').filter({
 		hasText: 'choose an option in the focused approval request',

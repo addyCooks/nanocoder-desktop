@@ -1,15 +1,30 @@
+import type {ISearchResultChangeEvent} from '@xterm/addon-search';
 import type {Terminal} from '@xterm/xterm';
 import * as React from 'react';
+import {FindBar} from '@/renderer/find-bar';
 import {useTerminalShortcutPassthrough} from '@/renderer/overlays';
 import {isRegionFocusKey} from '@/renderer/region-focus';
+import {
+	TerminalFind,
+	terminalFindMatchLimit,
+	terminalFindQueryLimit,
+} from '@/renderer/terminal-find';
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {terminalLinks} from '@/renderer/terminal-links';
 import {TerminalOutput} from '@/renderer/terminal-output';
 import {mirrorTerminalStyles} from '@/renderer/terminal-styles';
+import {
+	ariaKeyboardChord,
+	FIND_SHORTCUT,
+	matchesKeyboardChord,
+} from '@/shared/keyboard';
 
 export interface TerminalHandle {
 	focus(): void;
+	resetFind(): void;
 }
+
+const noResults: ISearchResultChangeEvent = {resultIndex: -1, resultCount: 0};
 
 export function leavesTerminal(
 	event: Pick<
@@ -40,6 +55,27 @@ export function TerminalView(props: {
 }) {
 	const host = React.useRef<HTMLDivElement>(null);
 	const instance = React.useRef<Terminal | null>(null);
+	const find = React.useRef<TerminalFind | null>(null);
+	const findBar = React.useRef<HTMLDivElement>(null);
+	const findInput = React.useRef<HTMLInputElement>(null);
+	const [findOpen, setFindOpen] = React.useState(false);
+	const [query, setQuery] = React.useState('');
+	const [results, setResults] = React.useState(noResults);
+	const resetFind = React.useCallback(() => {
+		find.current?.clear();
+		setFindOpen(false);
+		setQuery('');
+		setResults(noResults);
+		if (findBar.current?.contains(document.activeElement))
+			instance.current?.focus();
+	}, []);
+	const search = (query: string, direction: 'query' | 'next' | 'previous') => {
+		if (instance.current?.buffer.active.type === 'normal')
+			find.current?.search(query, direction);
+	};
+	React.useLayoutEffect(() => {
+		if (findOpen) findInput.current?.focus();
+	}, [findOpen]);
 	const passthrough = useTerminalShortcutPassthrough();
 	const latest = React.useRef({...props, passthrough});
 	latest.current = {...props, passthrough};
@@ -50,6 +86,7 @@ export function TerminalView(props: {
 	React.useImperativeHandle(
 		props.ref,
 		() => ({
+			resetFind,
 			focus() {
 				if (instance.current) instance.current.focus();
 				else {
@@ -61,7 +98,7 @@ export function TerminalView(props: {
 				}
 			},
 		}),
-		[],
+		[resetFind],
 	);
 
 	React.useEffect(() => {
@@ -72,12 +109,16 @@ export function TerminalView(props: {
 		let resize: ResizeObserver | undefined;
 		let theme: MutationObserver | undefined;
 		let subscription: {dispose(): void} | undefined;
+		let bufferChange: {dispose(): void} | undefined;
 		let links: {dispose(): void} | undefined;
 		let output: TerminalOutput | undefined;
 		let unmirror: (() => void) | undefined;
 		const initialise = async () => {
 			await document.fonts.ready;
-			const {Terminal} = await import('@xterm/xterm');
+			const [{Terminal}, {SearchAddon}] = await Promise.all([
+				import('@xterm/xterm'),
+				import('@xterm/addon-search'),
+			]);
 			if (disposed) return;
 			const terminal = new Terminal({
 				cols: 80,
@@ -86,7 +127,7 @@ export function TerminalView(props: {
 				cursorBlink: false,
 				fontWeight: 'normal',
 				fontWeightBold: 'normal',
-				allowProposedApi: false,
+				allowProposedApi: true, // SearchAddon uses registerDecoration.
 				disableStdin: !latest.current.running,
 				linkHandler: {activate() {}},
 			});
@@ -132,6 +173,26 @@ export function TerminalView(props: {
 			style();
 			terminal.open(element);
 			unmirror = mirrorTerminalStyles(element);
+			find.current = new TerminalFind(
+				() => {
+					const addon = new SearchAddon({
+						highlightLimit: terminalFindMatchLimit,
+					});
+					terminal.loadAddon(addon);
+					return addon;
+				},
+				() => terminal.clearSelection(),
+				{
+					decorations: {
+						matchBorder: 'var(--colors-on-surface-muted)',
+						activeMatchBorder: 'var(--colors-primary)',
+						matchOverviewRuler: 'transparent',
+						activeMatchColorOverviewRuler: 'transparent',
+					},
+				},
+				setResults,
+			);
+			bufferChange = terminal.buffer.onBufferChange(resetFind);
 			links = terminal.registerLinkProvider({
 				provideLinks(line, done) {
 					const buffer = terminal.buffer.active;
@@ -151,8 +212,28 @@ export function TerminalView(props: {
 			});
 			terminal.textarea?.setAttribute('aria-label', 'your terminal input');
 			terminal.textarea?.setAttribute('aria-describedby', 'terminal-help');
-			terminal.textarea?.setAttribute('aria-keyshortcuts', 'Control+Shift+Tab');
+			const mac = navigator.platform.startsWith('Mac');
+			terminal.textarea?.setAttribute(
+				'aria-keyshortcuts',
+				`Control+Shift+Tab ${ariaKeyboardChord(FIND_SHORTCUT, mac)}`,
+			);
 			terminal.attachCustomKeyEventHandler(event => {
+				if (
+					event.type === 'keydown' &&
+					matchesKeyboardChord(FIND_SHORTCUT, event, mac) &&
+					terminal.buffer.active.type === 'normal' &&
+					element.ownerDocument.activeElement === terminal.textarea &&
+					!element.ownerDocument.querySelector('dialog:modal')
+				) {
+					event.preventDefault();
+					event.stopPropagation();
+					if (!event.repeat) {
+						setFindOpen(true);
+						findInput.current?.focus();
+						findInput.current?.select();
+					}
+					return false;
+				}
 				if (!leavesTerminal(event))
 					return !isRegionFocusKey(event) && !latest.current.passthrough(event);
 				if (event.type === 'keydown') {
@@ -194,7 +275,7 @@ export function TerminalView(props: {
 					terminal.resize(cols, rows);
 				latest.current.onResize(cols, rows);
 			};
-			output = new TerminalOutput(terminal);
+			output = new TerminalOutput(terminal, resetFind);
 			sync.current = () => {
 				terminal.options.disableStdin = !latest.current.running;
 				terminal.options.screenReaderMode = latest.current.screenReader;
@@ -231,15 +312,46 @@ export function TerminalView(props: {
 			theme?.disconnect();
 			links?.dispose();
 			subscription?.dispose();
+			bufferChange?.dispose();
 			output?.dispose();
+			find.current?.clear();
+			find.current = null;
 			unmirror?.();
 			instance.current?.dispose();
 			instance.current = null;
 			sync.current = () => {};
 		};
-	}, []);
+	}, [resetFind]);
 	React.useEffect(() => {
 		sync.current();
 	});
-	return <div className="terminal-view terminal" ref={host} />;
+	return (
+		<>
+			{findOpen && (
+				<div className="terminal-find" ref={findBar}>
+					<FindBar
+						open
+						query={query}
+						activeIndex={results.resultIndex}
+						total={results.resultCount}
+						totalIsCapped={results.resultCount === terminalFindMatchLimit}
+						scopeLabel="terminal scrollback"
+						hostLabel="find in terminal"
+						inputRef={findInput}
+						maxLength={terminalFindQueryLimit}
+						onQueryChange={value => {
+							const next = value.slice(0, terminalFindQueryLimit);
+							setQuery(next);
+							if (!next) setResults(noResults);
+							search(next, 'query');
+						}}
+						onNext={() => search(query, 'next')}
+						onPrevious={() => search(query, 'previous')}
+						onClose={resetFind}
+					/>
+				</div>
+			)}
+			<div className="terminal-view terminal" ref={host} />
+		</>
+	);
 }

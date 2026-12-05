@@ -240,7 +240,11 @@ test('A11Y-01 TERM-11 the terminal documents its escape key on screen and to ass
 	if (await start.isVisible()) await start.click();
 	const input = page.getByRole('textbox', {name: 'your terminal input'});
 	await expect(input).toBeVisible();
-	await expect(input).toHaveAttribute('aria-keyshortcuts', 'Control+Shift+Tab');
+	const findShortcut = process.platform === 'darwin' ? 'Meta+F' : 'Control+F';
+	await expect(input).toHaveAttribute(
+		'aria-keyshortcuts',
+		`Control+Shift+Tab ${findShortcut}`,
+	);
 	await input.focus();
 	await page.keyboard.press('Control+Shift+Tab');
 	await expect(input).not.toBeFocused();

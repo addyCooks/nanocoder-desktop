@@ -470,7 +470,6 @@ export function App() {
 		if (target === 'diff') reviewPanelRef.current?.openFind(null);
 		else openTranscriptFind(null);
 	});
-	// Cmd or Ctrl+F searches the open diff when focus is in it, else the loaded conversation.
 	const onFind = (event: KeyboardEvent, dialogOpen: boolean) => {
 		const route = routeFindShortcut({
 			modalOpen: modalOpen || dialogOpen,
@@ -480,6 +479,12 @@ export function App() {
 				(reviewPanelRef.current?.hasOpenDiff() ?? false),
 			hasTranscript: !!thread && readingChat,
 		});
+		if (route === 'browser')
+			return (
+				inspectorOpen &&
+				inspector === 'browser' &&
+				(browser.controller?.openFind(projectId) ?? false)
+			);
 		if (route === 'diff') reviewPanelRef.current?.openFind(focusedElement());
 		if (route === 'transcript') openTranscriptFind(focusedElement());
 		return route !== 'ignore';

@@ -6,6 +6,7 @@ const page = (overrides: Partial<BrowserSnapshot> = {}): BrowserSnapshot => ({
 	projectId: 'project-a',
 	sequence: 1,
 	status: 'ready',
+	findTarget: null,
 	url: 'http://localhost:5173/',
 	title: 'Vite App',
 	origin: 'http://localhost:5173',

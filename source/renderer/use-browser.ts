@@ -138,6 +138,7 @@ export function useBrowserView(
 	const current = state?.projectId === projectId ? state : null;
 	return {
 		snapshot: current?.snapshot ?? null,
+		find: current?.find ?? null,
 		publicSites: current?.publicSites ?? false,
 		nanocoderBrowser: current?.nanocoderBrowser ?? false,
 		profiles: current?.profiles ?? null,

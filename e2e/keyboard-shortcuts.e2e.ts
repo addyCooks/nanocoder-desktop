@@ -654,6 +654,7 @@ test('#74 fixed chords still belong to find, files, the composer, approvals, Und
 	await expect(undo).toHaveCount(0);
 	await expect(selected).toHaveAttribute('data-thread-id', id ?? '');
 
+	await newThreadButton(page).focus();
 	await terminalButton(page).click();
 	await terminal(page).getByRole('button', {name: 'start terminal'}).click();
 	await expect(
@@ -661,10 +662,22 @@ test('#74 fixed chords still belong to find, files, the composer, approvals, Und
 	).toBeEnabled();
 	await terminalInput(page).focus();
 	await pressMod(page, 'p');
-	await pressMod(page, 'f');
 	await expect(terminalInput(page)).toBeFocused();
-	await expect(find).toBeHidden();
 	await expect(files).toBeHidden();
+
+	await pressMod(page, 'f');
+	const terminalFind = terminal(page).getByRole('searchbox');
+	await expect(terminalFind).toBeFocused();
+	await expect(find).toBeHidden();
+	await page.keyboard.press('F6');
+	await expect(newThreadButton(page)).toBeFocused();
+	await page.keyboard.press('Shift+F6');
+	await expect(terminalInput(page)).toBeFocused();
+	await pressMod(page, 'f');
+	await expect(terminalFind).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(terminalFind).toBeHidden();
+	await expect(terminalInput(page)).toBeFocused();
 	await page.keyboard.press('Control+Shift+Tab');
 	await expect(
 		page.getByRole('button', {name: 'focus your terminal'}),
@@ -731,37 +744,47 @@ test.describe('native browser keyboard', () => {
 				}, url);
 				await expect.poll(readView).toMatchObject({focused: true});
 			};
-			const sendF6 = (modifiers: ('meta' | 'control' | 'shift')[] = []) =>
+			const sendKey = (
+				keyCode: 'F6' | 'F',
+				modifiers: ('meta' | 'control' | 'shift')[] = [],
+			) =>
 				app.evaluate(
-					({webContents}, {url, modifiers}) => {
+					({webContents}, {url, keyCode, modifiers}) => {
 						const view = webContents.getFocusedWebContents();
 						if (!view || view.getURL() !== url)
 							throw new Error('Browser fixture lost native focus');
 						for (const type of ['keyDown', 'keyUp'] as const)
-							view.sendInputEvent({type, keyCode: 'F6', modifiers});
+							view.sendInputEvent({type, keyCode, modifiers});
 					},
-					{url, modifiers},
+					{url, keyCode, modifiers},
 				);
 
 			await newThreadButton(page).focus();
 			await message(page).focus();
 			await focusView();
-			await sendF6();
-			await sendF6(['shift']);
+			await sendKey('F6');
+			await sendKey('F6', ['shift']);
 			const pageTitle = 'native keyboard fixture:F6:Shift+F6';
 			await expect
 				.poll(readView)
 				.toMatchObject({title: pageTitle, focused: true});
 
 			const modifier = mac ? 'meta' : 'control';
-			await sendF6([modifier]);
+			await sendKey('F', [modifier]);
+			const find = page.getByRole('searchbox', {name: 'find in page'});
+			await expect(find).toBeFocused();
+			await find.press('Escape');
+			await expect(find).toBeHidden();
+			await expect.poll(readView).toMatchObject({focused: true});
+
+			await sendKey('F6', [modifier]);
 			await expect(newThreadButton(page)).toBeFocused();
 			await expect
 				.poll(readView)
 				.toMatchObject({title: pageTitle, focused: false});
 
 			await focusView();
-			await sendF6([modifier, 'shift']);
+			await sendKey('F6', [modifier, 'shift']);
 			await expect(message(page)).toBeFocused();
 			await expect
 				.poll(readView)

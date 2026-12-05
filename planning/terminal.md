@@ -1,7 +1,7 @@
 # Terminal implementation
 
 - Status: Draft
-- Last updated: 2026-11-29
+- Last updated: 2026-12-04
 
 ## Part A: host and bridge
 
@@ -118,6 +118,13 @@ scrollbar rules are among the mirrored sheets.
 - The header control explicitly returns focus to input. Closing the panel
   returns focus to its opener. Start/restart return focus only when the
   user has not moved elsewhere while the request completes.
+- The focused xterm input handles the platform Find chord before it reaches
+  the shell. The official `@xterm/addon-search` searches the current xterm
+  buffer in memory. Queries are limited to 256 UTF-16 code units and the
+  add-on counts at most the first 1,000 matches. The bar shows `1,000+` at that
+  limit and omits the position when it is unknown. Output resets and terminal
+  teardown clear the query, result state and decorations. Escape from the
+  Find bar returns focus to xterm.
 - Terminal options groups Restart, Clear output and Screen-reader mode.
   Preview opens the last detected local address. The accessibility toggle enables xterm's supported screen-reader mode and
   accessible output tree. This preference lasts only for the mounted

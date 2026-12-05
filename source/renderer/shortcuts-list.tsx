@@ -1,6 +1,7 @@
 import * as React from 'react';
 import {
 	defaultKeyboardBindings,
+	FIND_SHORTCUT,
 	formatKeyboardChord,
 	type KeyboardAction,
 	type KeyboardBindings,
@@ -41,8 +42,8 @@ export function ShortcutsList({
 				);
 			})}
 			<ShortcutRow
-				label="find in conversation or open diff"
-				keys={<kbd>{formatKeyboardChord('Mod+F', mac)}</kbd>}
+				label="find in focused panel or conversation"
+				keys={<kbd>{formatKeyboardChord(FIND_SHORTCUT, mac)}</kbd>}
 			/>
 			<ShortcutRow
 				label="go to file"

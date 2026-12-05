@@ -46,6 +46,22 @@ test('previous and next are disabled without results, and close stays enabled', 
 	t.regex(html, /aria-label="close find"/);
 });
 
+test('a capped total remains a lower bound and omits an unknown match position', t => {
+	const capped = {
+		total: 1_000,
+		totalIsCapped: true,
+		scopeLabel: 'terminal scrollback',
+	};
+	const known = render({...capped, activeIndex: 1});
+	t.true(known.includes('2/1,000+'));
+	t.true(known.includes('2 of at least 1,000 · terminal scrollback'));
+	const unknown = render({...capped, activeIndex: -1});
+	t.true(unknown.includes('>1,000+</span>'));
+	t.true(unknown.includes('at least 1,000 matches · terminal scrollback'));
+	t.false(unknown.includes('0 of'));
+	t.false(unknown.includes('disabled'));
+});
+
 test('a host label is escaped, so a file name cannot break the markup', t => {
 	const html = render({hostLabel: "find in Bob's <notes> & co.md"});
 	t.true(

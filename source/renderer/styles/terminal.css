@@ -82,6 +82,12 @@
 .terminal-error {
 	color: var(--colors-error);
 }
+.terminal-find {
+	flex: none;
+	align-self: flex-end;
+	max-width: 100%;
+	margin-bottom: var(--spacing-xs);
+}
 .terminal-view {
 	flex: 1;
 	min-height: 0;
