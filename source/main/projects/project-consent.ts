@@ -16,7 +16,11 @@ export async function confirmProjectTrust(
 ): Promise<boolean> {
 	const {root, refusal, signal} = options;
 	signal.throwIfAborted();
-	const summary = await untilAborted(readTrustSummary(root), signal);
+	// With Nanocoder's own report, saving the trust re-checks the folder, so only the legacy path needs its own summary.
+	const {reviewed} = refusal;
+	const summary = reviewed
+		? undefined
+		: await untilAborted(readTrustSummary(root), signal);
 	signal.throwIfAborted();
 	const response = await untilAborted(
 		options.ask({
@@ -30,7 +34,9 @@ export async function confirmProjectTrust(
 			detail: [
 				`canonical root · resolved folder\n${root}`,
 				'trusting this folder allows project-defined code to run on this computer. Provider endpoints may receive prompts and code.',
-				summary.details,
+				summary?.details ??
+					reviewed?.summary ??
+					'this folder contains nothing that Nanocoder runs.',
 			].join('\n\n'),
 			buttons: ['trust folder and open', 'cancel'],
 			defaultId: 1,
@@ -41,6 +47,7 @@ export async function confirmProjectTrust(
 	);
 	signal.throwIfAborted();
 	if (response !== 0) return false;
+	if (!summary) return true;
 	const current = await untilAborted(readTrustSummary(root), signal);
 	signal.throwIfAborted();
 	if (current.fingerprint !== summary.fingerprint)

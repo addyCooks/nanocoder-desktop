@@ -3,6 +3,7 @@ import {
 	MCP_SERVERS_MIN_VERSION,
 	MIN_NANOCODER_VERSION,
 	supportsClientMcpServers,
+	supportsTrustCommand,
 	versionPolicy,
 } from '@/main/nanocoder/version-policy';
 
@@ -83,4 +84,18 @@ test('client mcpServers count only from the 1.32.0 release, which first honoured
 		'',
 	])
 		t.false(supportsClientMcpServers(version), String(version));
+});
+
+test('the trust commands count only from the 1.32.0 release, which first had them (ACP-20)', t => {
+	for (const version of ['1.32.0', '1.32.1', '1.33.0', '2.0.0'])
+		t.true(supportsTrustCommand(version), version);
+	for (const version of [
+		null,
+		'1.31.0',
+		'1.31.9',
+		'1.32.0-rc.1',
+		'v1.32.0',
+		'',
+	])
+		t.false(supportsTrustCommand(version), String(version));
 });

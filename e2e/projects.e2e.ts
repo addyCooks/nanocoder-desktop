@@ -3,6 +3,7 @@ import {
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
+	readFileSync,
 	realpathSync,
 	renameSync,
 	rmSync,
@@ -350,7 +351,7 @@ test('the saved active project gets the terminal and browser after a relaunch', 
 	);
 });
 
-test('workspace opening uses the native execution summary before granting trust (DEC-30)', async () => {
+test("workspace opening shows Nanocoder's own summary and saves exactly what was shown (DEC-30)", async () => {
 	const root = path.join(work, 'project');
 	mkdirSync(path.join(root, '.nanocoder/plugins'), {recursive: true});
 	writeFileSync(path.join(root, '.fake-nanocoder'), 'untrusted');
@@ -378,9 +379,14 @@ test('workspace opening uses the native execution summary before granting trust 
 	);
 	expect(prompts).toHaveLength(1);
 	expect(prompts[0].detail).toContain(root);
-	expect(prompts[0].detail).toContain('plugins: 1');
+	expect(prompts[0].detail).toContain(
+		'It will run 1 MCP server (fake-server).',
+	);
 	expect(prompts[0].defaultId).toBe(1);
 	expect(existsSync(path.join(root, '.fake-trusted'))).toBe(true);
+	expect(readFileSync(path.join(root, '.fake-trust-calls'), 'utf8')).toBe(
+		'--status --json\n--grant fingerprint-1\n',
+	);
 });
 
 test('native refusal leaves the project untrusted and renderer start remains denied (SEC-17)', async () => {
