@@ -134,19 +134,35 @@ test('text search keeps offsets right when lowercasing changes the length', t =>
 test('keys in the find box step, close, or select the query', t => {
 	const base = {
 		key: '',
+		altKey: false,
 		shiftKey: false,
 		metaKey: false,
 		ctrlKey: false,
-		composing: false,
+		isComposing: false,
 	};
-	t.is(findKeyAction({...base, key: 'Enter'}), 'next');
-	t.is(findKeyAction({...base, key: 'Enter', shiftKey: true}), 'previous');
-	t.is(findKeyAction({...base, key: 'Escape'}), 'close');
-	t.is(findKeyAction({...base, key: 'f', metaKey: true}), 'select-all');
-	t.is(findKeyAction({...base, key: 'F', ctrlKey: true}), 'select-all');
-	t.is(findKeyAction({...base, key: 'f'}), 'none');
-	t.is(findKeyAction({...base, key: 'a', metaKey: true}), 'none');
-	t.is(findKeyAction({...base, key: 'Enter', composing: true}), 'none');
+	t.is(findKeyAction({...base, key: 'Enter'}, false), 'next');
+	t.is(
+		findKeyAction({...base, key: 'Enter', shiftKey: true}, false),
+		'previous',
+	);
+	t.is(findKeyAction({...base, key: 'Escape'}, false), 'close');
+	t.is(findKeyAction({...base, key: 'f'}, false), 'none');
+	t.is(
+		findKeyAction({...base, key: 'Enter', isComposing: true}, false),
+		'none',
+	);
+});
+
+test('A11Y-01 issue 74 the find box yields chords outside its reserved bindings', t => {
+	for (const mac of [false, true]) {
+		const find = {key: 'f', ctrlKey: !mac, metaKey: mac};
+		t.is(findKeyAction(find, mac), 'select-all');
+		t.is(findKeyAction({...find, shiftKey: true}, mac), 'none');
+		t.is(findKeyAction({...find, altKey: true}, mac), 'none');
+		t.is(findKeyAction({...find, ctrlKey: mac, metaKey: !mac}, mac), 'none');
+		t.is(findKeyAction({...find, ctrlKey: true, metaKey: true}, mac), 'none');
+		t.is(findKeyAction({...find, key: 'Enter'}, mac), 'none');
+	}
 });
 
 test('status text counts results and names the scope', t => {

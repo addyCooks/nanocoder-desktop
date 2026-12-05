@@ -1,4 +1,14 @@
 import type {icons} from '@/renderer/icons';
+import type {KeyboardAction} from '@/shared/keyboard';
+
+export function workspaceBindingAvailable(
+	action: KeyboardAction,
+	{dialogOpen, terminalInput}: {dialogOpen: boolean; terminalInput: boolean},
+): boolean {
+	if (action === 'palette') return !terminalInput;
+	if (dialogOpen) return false;
+	return action !== 'newThread' || !terminalInput;
+}
 
 export interface PaletteAction {
 	id: string;

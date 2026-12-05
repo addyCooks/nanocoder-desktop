@@ -52,6 +52,7 @@ function fixture() {
 		service,
 	);
 	return {
+		accepts: (channel: string) => handlers.has(channel),
 		call: (
 			key: keyof typeof BROWSER_CHANNELS,
 			payload: unknown,
@@ -64,6 +65,23 @@ function fixture() {
 		calls: () => calls,
 	};
 }
+
+test('SEC-02 #74 native region focus is outbound only and browser requests reject key forwarding', async t => {
+	const f = fixture();
+	t.is(BROWSER_CHANNELS.regionFocus, 'browser:region-focus');
+	t.false(f.accepts(BROWSER_CHANNELS.regionFocus));
+	for (const request of [
+		{projectId, action: 'region-focus'},
+		{projectId, action: 'reload', key: 'F6'},
+		{projectId, action: 'reload', direction: 'forward'},
+		{projectId, action: 'reload', webContentsId: 22},
+	]) {
+		const result = await f.call('navigate', request);
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(f.calls(), 0);
+});
 
 test('SEC-02/SEC-12 browser schemas refuse extra fields, scripts, preloads and malformed input', async t => {
 	const f = fixture();

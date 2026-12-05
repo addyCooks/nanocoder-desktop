@@ -532,6 +532,17 @@ test('settings dialog passes contrast and responsive layout checks in dark and l
 		}
 		await dialog.getByRole('tab', {name: 'browser', exact: true}).click();
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
+		await dialog.getByRole('tab', {name: 'shortcuts', exact: true}).click();
+		const capture = dialog.getByRole('button', {
+			name: 'change shortcut for command palette',
+			exact: true,
+		});
+		await capture.press('Enter');
+		await page.keyboard.press('F6');
+		await expect(dialog.getByRole('alert')).toContainText(/region/i);
+		expect(await visibleTextContrast(page, theme)).toEqual([]);
+		await page.keyboard.press('Escape');
+		await expect(capture).toHaveAttribute('aria-pressed', 'false');
 	}
 	await dialog.getByRole('tab', {name: 'appearance', exact: true}).click();
 	await dialog.getByRole('radio', {name: 'dark', exact: true}).click();

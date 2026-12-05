@@ -45,13 +45,10 @@ export function FindBar({
 				spellCheck={false}
 				onChange={event => onQueryChange(event.currentTarget.value)}
 				onKeyDown={event => {
-					const action = findKeyAction({
-						key: event.key,
-						shiftKey: event.shiftKey,
-						metaKey: event.metaKey,
-						ctrlKey: event.ctrlKey,
-						composing: event.nativeEvent.isComposing,
-					});
+					const action = findKeyAction(
+						event.nativeEvent,
+						navigator.platform.startsWith('Mac'),
+					);
 					if (action === 'none') return;
 					event.preventDefault();
 					switch (action) {

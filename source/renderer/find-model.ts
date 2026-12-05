@@ -1,3 +1,9 @@
+import {
+	FIND_SHORTCUT,
+	matchesKeyboardChord,
+	type ShortcutEvent,
+} from '@/shared/keyboard';
+
 export interface FindMatch<T> {
 	id: string;
 	target: T;
@@ -211,14 +217,6 @@ export function findTextRanges(text: string, query: string): TextRange[] {
 	return findPreparedTextRanges(text, prepareFindQuery(query));
 }
 
-export interface FindKey {
-	key: string;
-	shiftKey: boolean;
-	metaKey: boolean;
-	ctrlKey: boolean;
-	composing: boolean;
-}
-
 export type FindKeyAction =
 	| 'next'
 	| 'previous'
@@ -226,12 +224,15 @@ export type FindKeyAction =
 	| 'select-all'
 	| 'none';
 
-// Enter steps, Escape closes, and Cmd or Ctrl+F selects the query.
-export function findKeyAction(key: FindKey): FindKeyAction {
-	if (key.composing) return 'none';
-	if (key.key === 'Escape') return 'close';
-	if (key.key === 'Enter') return key.shiftKey ? 'previous' : 'next';
-	if ((key.metaKey || key.ctrlKey) && key.key.toLowerCase() === 'f')
-		return 'select-all';
+export function findKeyAction(
+	event: ShortcutEvent,
+	mac: boolean,
+): FindKeyAction {
+	if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
+		return 'none';
+	if (event.key === 'Escape') return 'close';
+	if (matchesKeyboardChord('Enter', event, mac)) return 'next';
+	if (matchesKeyboardChord('Shift+Enter', event, mac)) return 'previous';
+	if (matchesKeyboardChord(FIND_SHORTCUT, event, mac)) return 'select-all';
 	return 'none';
 }

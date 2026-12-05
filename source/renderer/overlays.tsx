@@ -33,6 +33,7 @@ import {
 	type UndoAction,
 	type UndoToast,
 	undoToastQueue,
+	workspaceBindingAvailable,
 } from '@/renderer/overlay-model';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import {
@@ -42,6 +43,15 @@ import {
 	type ThemeChoice,
 } from '@/renderer/theme';
 import {Button, LoadingMark} from '@/renderer/ui';
+import {
+	ariaKeyboardChord,
+	defaultKeyboardBindings,
+	FIND_SHORTCUT,
+	formatKeyboardChord,
+	type KeyboardBindings,
+	matchesKeyboardChord,
+	matchKeyboardAction,
+} from '@/shared/keyboard';
 
 export interface OverlayHandle {
 	// The opener is the element focus returns to after the last dialog closes.
@@ -56,17 +66,40 @@ export interface OverlayHandle {
 const OverlayContext = createContext<{
 	open(request: OverlayRequest): void;
 	mac: boolean;
+	bindings: KeyboardBindings;
 } | null>(null);
+
+export function useTerminalShortcutPassthrough() {
+	const workspace = useContext(OverlayContext);
+	return (event: KeyboardEvent): boolean => {
+		if (!workspace) return false;
+		const action = matchKeyboardAction(
+			workspace.bindings,
+			event,
+			workspace.mac,
+		);
+		return (
+			action !== null &&
+			workspaceBindingAvailable(action, {
+				dialogOpen: false,
+				terminalInput: true,
+			})
+		);
+	};
+}
 
 export function PaletteButton({ref}: {ref?: Ref<HTMLButtonElement>}) {
 	const overlays = useContext(OverlayContext);
 	if (!overlays) return null;
+	const {mac, bindings} = overlays;
+	const shortcut = formatKeyboardChord(bindings.palette, mac);
 	return (
 		<Button
 			ref={ref}
 			className="workspace-tool-button"
-			title={`Command palette (${overlays.mac ? '⌘K' : 'Ctrl+K'})`}
-			aria-keyshortcuts={overlays.mac ? 'Meta+K' : 'Control+K'}
+			title={`Command palette (${shortcut})`}
+			keyHint={shortcut}
+			aria-keyshortcuts={ariaKeyboardChord(bindings.palette, mac)}
 			aria-label="command palette"
 			aria-haspopup="dialog"
 			onClick={() => overlays.open('palette')}
@@ -187,6 +220,7 @@ export function OverlayProvider({
 	pendingApprovalCount = 0,
 	themeChoice = 'dark',
 	effectiveTheme = 'dark',
+	bindings = defaultKeyboardBindings,
 	onSelectTheme,
 	canClose = () => true,
 	onClosed,
@@ -194,6 +228,7 @@ export function OverlayProvider({
 	onFind,
 	onQuickOpen,
 	onStashDraft,
+	onRegionFocus,
 	renderDialog,
 	children,
 }: {
@@ -206,6 +241,7 @@ export function OverlayProvider({
 	pendingApprovalCount?: number;
 	themeChoice?: ThemeChoice;
 	effectiveTheme?: EffectiveTheme;
+	bindings?: KeyboardBindings;
 	onSelectTheme?(theme: ThemeChoice): Promise<EffectiveTheme | null>;
 	// A dismissal or replacement is refused when this returns false; the dialog stays open.
 	canClose?(request: OverlayRequest): boolean;
@@ -217,6 +253,7 @@ export function OverlayProvider({
 	onQuickOpen?(event: KeyboardEvent, dialogOpen: boolean): boolean;
 	// Returns true when the composer handled the stash shortcut.
 	onStashDraft?(event: KeyboardEvent, dialogOpen: boolean): boolean;
+	onRegionFocus?(event: KeyboardEvent): boolean;
 	renderDialog(request: DialogRequest, api: DialogApi): React.ReactNode;
 	children: React.ReactNode;
 }) {
@@ -229,12 +266,14 @@ export function OverlayProvider({
 	const themeAttempt = useRef(0);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const latestHooks = useRef({
+		bindings,
 		canClose,
 		onClosed,
 		onOpenChange,
 		onFind,
 		onQuickOpen,
 		onStashDraft,
+		onRegionFocus,
 		onSelectTheme,
 	});
 	const returnFocus = useRef<(() => void) | null>(null);
@@ -370,8 +409,9 @@ export function OverlayProvider({
 		() => ({
 			open,
 			mac,
+			bindings,
 		}),
-		[open, mac],
+		[open, mac, bindings],
 	);
 	useImperativeHandle(
 		ref,
@@ -382,12 +422,14 @@ export function OverlayProvider({
 	useLayoutEffect(() => {
 		latestActions.current = actions;
 		latestHooks.current = {
+			bindings,
 			canClose,
 			onClosed,
 			onOpenChange,
 			onFind,
 			onQuickOpen,
 			onStashDraft,
+			onRegionFocus,
 			onSelectTheme,
 		};
 	});
@@ -408,12 +450,15 @@ export function OverlayProvider({
 		target?.focus();
 	}, [current]);
 
-	const runNewThread = useCallback(() => {
-		const action = latestActions.current.find(item => item.id === 'thread-new');
-		if (!action) return;
-		if (action.disabledReason) notify(action.disabledReason);
-		else runAction(action);
-	}, [notify]);
+	const runShortcut = useCallback(
+		(id: string) => {
+			const action = latestActions.current.find(item => item.id === id);
+			if (!action) return;
+			if (action.disabledReason) notify(action.disabledReason);
+			else runAction(action);
+		},
+		[notify],
+	);
 
 	useEffect(() => {
 		const isComposerInput = (target: EventTarget | null) =>
@@ -445,6 +490,28 @@ export function OverlayProvider({
 				return;
 			}
 			const target = event.target;
+			const terminalInput =
+				target instanceof Element && !!target.closest('.terminal-view');
+			const dialogOpen = dialog.current?.open === true;
+			if (!dialogOpen && latestHooks.current.onRegionFocus?.(event)) return;
+			const binding = matchKeyboardAction(
+				latestHooks.current.bindings,
+				event,
+				mac,
+			);
+			if (
+				binding &&
+				workspaceBindingAvailable(binding, {dialogOpen, terminalInput})
+			) {
+				event.preventDefault();
+				if (event.repeat) return;
+				if (binding === 'palette') open('palette');
+				else
+					runShortcut(
+						binding === 'newThread' ? 'thread-new' : `panel-${binding}`,
+					);
+				return;
+			}
 			const typing =
 				target instanceof HTMLElement &&
 				(target.isContentEditable ||
@@ -464,36 +531,14 @@ export function OverlayProvider({
 			) {
 				event.preventDefault();
 				void undoNotifications.current.undoLatest();
-			} else if (
-				modifier &&
-				!event.altKey &&
-				!event.shiftKey &&
-				key === 'k' &&
-				!(target instanceof Element && target.closest('.terminal-view'))
-			) {
-				event.preventDefault();
-				open('palette');
-			} else if (modifier && !event.altKey && !event.shiftKey && key === 'n') {
-				event.preventDefault();
-				if (!dialog.current?.open) runNewThread();
-			} else if (modifier && !event.altKey && !event.shiftKey && key === 'f') {
-				if (latestHooks.current.onFind?.(event, dialog.current?.open === true))
+			} else if (matchesKeyboardChord(FIND_SHORTCUT, event, mac)) {
+				if (latestHooks.current.onFind?.(event, dialogOpen))
 					event.preventDefault();
 			} else if (modifier && !event.altKey && !event.shiftKey && key === 'p') {
-				if (
-					latestHooks.current.onQuickOpen?.(
-						event,
-						dialog.current?.open === true,
-					)
-				)
+				if (latestHooks.current.onQuickOpen?.(event, dialogOpen))
 					event.preventDefault();
 			} else if (isStashShortcut(event)) {
-				if (
-					latestHooks.current.onStashDraft?.(
-						event,
-						dialog.current?.open === true,
-					)
-				)
+				if (latestHooks.current.onStashDraft?.(event, dialogOpen))
 					event.preventDefault();
 			} else if (
 				event.key === '?' &&
@@ -513,7 +558,7 @@ export function OverlayProvider({
 			document.removeEventListener('keydown', keydown);
 			document.removeEventListener('input', input);
 		};
-	}, [close, mac, open, runNewThread]);
+	}, [close, mac, open, runShortcut]);
 
 	const changeTheme = async (
 		theme: ThemeChoice,
@@ -791,7 +836,7 @@ export function OverlayProvider({
 						onClose={close}
 						footer={<Button onClick={close}>close</Button>}
 					>
-						<ShortcutsList mac={mac} />
+						<ShortcutsList mac={mac} bindings={bindings} />
 					</DialogShell>
 				)}
 				{current !== null &&

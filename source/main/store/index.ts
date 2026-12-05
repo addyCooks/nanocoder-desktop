@@ -28,6 +28,7 @@ import {
 	validate,
 } from '@/main/store/validation';
 import type {DesktopSettings, UiState} from '@/shared/ipc';
+import {defaultKeyboardBindings} from '@/shared/keyboard';
 
 const defaultSettings: DesktopSettings = {
 	publicBrowsingEnabled: false,
@@ -44,6 +45,7 @@ const defaultSettings: DesktopSettings = {
 	browserAllowedSites: [],
 	browserDefaultUrl: null,
 	terminalAutoStart: false,
+	keyboardBindings: defaultKeyboardBindings,
 };
 const defaultUiState: UiState = {
 	window: {width: 1020, height: 720, x: null, y: null, maximised: false},

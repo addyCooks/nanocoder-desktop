@@ -73,6 +73,7 @@ export interface BrowserViewHooks {
 	failed(): void;
 	popup(url: string): void;
 	download(item: BrowserDownloadItem): void;
+	keyboardProject(): string | null;
 }
 
 export interface BrowserViewHandle {
@@ -697,9 +698,20 @@ export class BrowserService {
 		return Promise.resolve();
 	}
 
-	private hooks(generation: number): BrowserViewHooks {
+	private hooks(generation: number, projectId: string): BrowserViewHooks {
 		const live = () => generation === this.generation && !this.closed;
 		return {
+			keyboardProject: () =>
+				live() &&
+				this.activeId === projectId &&
+				this.state.projectId === projectId &&
+				this.options.project(projectId) &&
+				this.view &&
+				this.bounds &&
+				this.bounds.width > 0 &&
+				this.bounds.height > 0
+					? projectId
+					: null,
 			allow: url => {
 				if (!live()) return false;
 				const acting = this.action?.hold ? this.action : null;
@@ -882,7 +894,7 @@ export class BrowserService {
 		const partition = browserPartition(projectId, profile);
 		const view = this.options.createView(
 			{partition, preferences: browserWebPreferences(partition)},
-			this.hooks(this.generation),
+			this.hooks(this.generation, projectId),
 		);
 		if (this.bounds !== undefined) view.setBounds(this.bounds);
 		this.view = view;

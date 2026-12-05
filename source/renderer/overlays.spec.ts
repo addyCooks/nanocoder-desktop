@@ -3,7 +3,8 @@ import {Children, createElement, isValidElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import type {OverlayRequest, UndoToast} from '@/renderer/overlay-model';
 import {overlayRules} from '@/renderer/overlay-model';
-import {OverlayProvider, UndoNotice} from '@/renderer/overlays';
+import {OverlayProvider, PaletteButton, UndoNotice} from '@/renderer/overlays';
+import {defaultKeyboardBindings} from '@/shared/keyboard';
 
 function rules(busy: OverlayRequest[] = []) {
 	const calls: string[] = [];
@@ -36,6 +37,19 @@ test('a closed overlay provider renders no dialog content and never asks for one
 	t.false(html.includes('palette-search'));
 	t.false(html.includes('shortcut-list'));
 	t.false(/<dialog[^>]* open/.test(html));
+});
+
+test('#74 the palette button exposes the configured shortcut in its hint and accessibility metadata', t => {
+	const html = renderToStaticMarkup(
+		createElement(OverlayProvider, {
+			actions: [],
+			bindings: {...defaultKeyboardBindings, palette: 'Shift+F8'},
+			renderDialog: () => null,
+			children: createElement(PaletteButton),
+		}),
+	);
+	t.true(html.includes('aria-keyshortcuts="Shift+F8"'));
+	t.regex(html, /<kbd[^>]*>(?:Shift\+|⇧)F8<\/kbd>/);
 });
 
 test('a busy dialog refuses replacement and close and keeps its request', t => {

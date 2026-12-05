@@ -105,6 +105,7 @@ These hold in every change:
 - Every Nanocoder session gets its mode with `session/set_mode` before its first prompt, checked against `availableModes`. A thread takes no prompt until that succeeds, and `yolo` is never restored (`DEC-31`).
 - Sensitive browser actions by the agent are approved only by the user, with a card in the chat whose turn asked; agent control of public sites needs the setting, `normal` mode and the user's answer for that site (`DEC-15`, `DEC-50`).
 - The desktop's browser tool server listens on `127.0.0.1` only, refuses any request that carries an `Origin` header, and accepts only a live secret issued for one session of one project. The secret travels in that session's ACP request, never in the environment, and is revoked when the session ends (`DEC-47`).
+- Main routes `Cmd/Ctrl+F6` from the active project's focused native browser view as a one-way focus event to the workspace. Main chooses the view from its own state. Browser IPC rejects request fields for arbitrary keys or `webContents` IDs (`DEC-53`, `BRW-01`, `SEC-02`).
 - Paths are canonicalised and checked to stay inside their root before use.
 - Chat messages, file contents, tool results and secrets are never written to disk or logs. Redacted stderr stays in memory unless the user reviews that exact captured snapshot in main and chooses an export destination.
 - The app renderer loads nothing remote and keeps its strict Content Security Policy.
@@ -125,6 +126,7 @@ These hold in every change:
 - Pure layout and styling may be tested after, with e2e tests, screenshots and accessibility checks.
 - Unit tests are AVA `.spec.ts` files beside the code, run in plain Node. Keep logic in modules that do not import Electron, so it can be tested.
 - A security rule needs a test that proves the refusal, not only the happy path.
+- For changes to workspace shortcuts or the region focus route, follow the [manual keyboard and screen-reader procedure](planning/screen-reader-protocol.md#workspace-shortcuts-and-region-focus) and record its results in the pull request (`A11Y-01` to `A11Y-03`).
 - Tests never sleep for a fixed time; they wait for an event.
 - On CI a failed end-to-end test is retried once. A pass on the retry is still reported as flaky, in the list output and as an annotation on the run, so fix the race instead of leaning on the retry.
 - End-to-end tests live in `e2e/`. ACP integration tests are `*.acp.ts`; they keep Nanocoder's config in a temporary folder, use a scripted model provider (no API key) and need a Nanocoder build with the ACP trust check.

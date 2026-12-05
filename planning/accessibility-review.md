@@ -1,7 +1,7 @@
 # Accessibility review (phase 4.9)
 
 - Status: Draft
-- Last updated: 2026-11-25
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 The keyboard and assistive technology review of chat, files, review, terminal and browser: what is proved by an automated test, what only a person with a screen reader can prove, and what the review found. The rules are `A11Y-01` to `A11Y-06` in [`testing-strategy.md`](testing-strategy.md#accessibility-targets), with `CHAT-18`, `FILE-11` and `TERM-11` for the areas.
@@ -38,6 +38,7 @@ Each check was shown to fail when it should. The sweep has failing examples (an 
 - **`A11Y-04` and `A11Y-05` as heard.** The tests prove what is sent to the live region and when, not that VoiceOver, NVDA or Orca read it at a sensible pace.
 - **`A11Y-06`.** The screen reader on each platform completing `SP-03`, `SP-04`, `SP-07` and `SP-08`, including reading a file or a diff past the first screen, since CodeMirror renders only the visible part. The protocol is in [`screen-reader-protocol.md`](screen-reader-protocol.md).
 - **Grouped palette results as heard.** The browser tests prove the combobox, labelled listbox groups, active descendant, selected and unavailable results, and focus destinations. Group labels are presentational text referenced by `aria-labelledby`, not live headings inside the listbox. A manual screen-reader pass should confirm that the active-thread, archived-thread and action group names are announced naturally, and that the current-thread and unavailable annotations are understandable without relying on colour.
+- **Workspace shortcuts and region focus ([#74](https://github.com/Nano-Collective/nanocoder-desktop/issues/74), `A11Y-01` to `A11Y-03`).** Manual results are pending. Run the [keyboard and screen-reader procedure](screen-reader-protocol.md#workspace-shortcuts-and-region-focus) to check usable focus and announcements in each region, chord capture and refusal in Settings, modal focus return, and the handoff from the native browser page.
 - **Linux virtualised review: automated Orca capture only, manual `SP-08` still unverified.** On 19 November 2026, Orca 48.1 with AT-SPI2 2.56.2 on Debian 13 x64 emitted the changed-file state, `removed line 6`, capped `added line 2490`, and the comment form. Native X11 input in sticky focus mode moved through the file list and diff, jumped beyond the first screen with End, added a single-line comment, preserved it through the narrow-workbench back-to-chat action, and sent it. The transcript contained `review comment: large.ts:2490-2490`. Speech Dispatcher used eSpeak NG and a null PulseAudio sink; speech audio and announcement logs were captured with fake fixtures. No human listening pass was performed, so this does not complete the manual protocol. Orca dropped some characters from the separate prompt body, but the short prompt and complete review attachment were sent.
 - **Still unrun.** `SP-03`, `SP-04` and `SP-07` on Linux, and every protocol item with VoiceOver on macOS and NVDA on Windows. The Linux review result does not prove those paths or platforms.
 

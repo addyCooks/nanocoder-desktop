@@ -209,7 +209,45 @@
 	margin-top: var(--spacing-xl);
 }
 
-.settings-body .shortcut-list kbd {
+.settings-shortcuts {
+	display: grid;
+	gap: var(--spacing-lg);
+}
+
+.overlay-dialog:has(.shortcut-scroll) .dialog-shell {
+	max-height: calc(100dvh - 48px);
+}
+
+.dialog-body:has(> .shortcut-scroll) {
+	display: flex;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.shortcut-scroll {
+	width: 100%;
+	overflow: auto;
+	scrollbar-gutter: stable;
+}
+
+.shortcut-scroll:focus-visible {
+	outline: 2px solid var(--colors-primary);
+	outline-offset: 1px;
+}
+
+.shortcut-scroll .shortcut-row,
+.settings-shortcuts .shortcut-row {
+	flex-wrap: wrap;
+	gap: var(--spacing-xs) var(--spacing-xl);
+}
+
+.shortcut-scroll .shortcut-list dd,
+.settings-shortcuts .shortcut-list dd {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.settings-shortcuts .shortcut-list kbd {
 	display: inline-block;
 	padding: 1px 6px;
 	border: 1px solid var(--colors-stroke);
@@ -218,6 +256,32 @@
 	color: var(--colors-on-surface);
 	font-family: var(--typography-code-sm-font-family);
 	font-size: var(--typography-meta-font-size);
+}
+
+.settings-shortcut-tools {
+	justify-content: space-between;
+}
+
+.settings-shortcut-tools > p {
+	margin: 0;
+}
+
+.settings-shortcuts .settings-shortcut-change {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--spacing-xs) var(--spacing-md);
+	padding-inline: var(--spacing-md);
+}
+
+.settings-shortcut-change[aria-pressed="true"] {
+	border-color: var(--colors-primary);
+	background: var(--colors-primary-soft);
+	color: var(--colors-on-surface);
+}
+
+.settings-shortcuts button[aria-disabled="true"] {
+	cursor: default;
 }
 
 .settings-note,

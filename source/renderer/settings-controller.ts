@@ -1,6 +1,7 @@
 import {addressToUrl} from '@/shared/browser-address';
 import type {DesktopApi} from '@/shared/desktop-api';
 import type {DesktopSettings, IpcResult, SettingsPatch} from '@/shared/ipc';
+import {defaultKeyboardBindings} from '@/shared/keyboard';
 
 export const defaultWorkspaceSettings: DesktopSettings = {
 	publicBrowsingEnabled: false,
@@ -16,6 +17,7 @@ export const defaultWorkspaceSettings: DesktopSettings = {
 	browserAllowedSites: [],
 	browserDefaultUrl: null,
 	terminalAutoStart: false,
+	keyboardBindings: defaultKeyboardBindings,
 };
 
 export type SettingsBridge = Pick<DesktopApi, 'getSettings' | 'updateSettings'>;

@@ -7,8 +7,14 @@ import {
 	type SettingsDialogProps,
 	type SettingsSection,
 } from '@/renderer/settings-dialog';
+import {readShortcutCapture} from '@/renderer/shortcut-capture';
 import type {BrowserSnapshot} from '@/shared/browser';
 import type {CapabilityGate, CapabilityGates, FeatureId} from '@/shared/ipc';
+import {
+	defaultKeyboardBindings,
+	keyboardActionLabels,
+	keyboardActions,
+} from '@/shared/keyboard';
 
 const PUBLIC_SCOPE =
 	"public browsing controls the desktop's in-app browser only.";
@@ -543,27 +549,89 @@ test('terminal auto-start is off by default and checked when enabled', t => {
 	t.true(checkbox(on, label)?.includes('checked'));
 });
 
-test('shortcuts starts with the shared bindings', t => {
-	const mac = render('shortcuts');
-	t.true(mac.includes('<h3>shortcuts</h3><dl class="shortcut-list">'));
-	t.is(count(mac, 'class="shortcut-row"'), 10);
-	for (const [label, keys] of [
-		['command palette', '⌘K'],
-		['new thread', '⌘N'],
-		['find in conversation or open diff', '⌘F'],
-		['go to file', '⌘P'],
-		['send message', 'Enter'],
-		['insert a newline', 'Shift+Enter'],
-		['stash or restore draft', '⌘S'],
-		['close a menu or dialog', 'Esc'],
-		['keyboard shortcuts', '?'],
-		['choose an option in the focused approval request', '1–9'],
-	])
-		t.true(mac.includes(`<dt>${label}</dt><dd><kbd>${keys}</kbd></dd>`), label);
-	const other = render('shortcuts', {mac: false});
-	for (const keys of ['Ctrl+K', 'Ctrl+N', 'Ctrl+F', 'Ctrl+P', 'Ctrl+S'])
-		t.true(other.includes(`<kbd>${keys}</kbd>`));
-	t.false(other.includes('⌘'));
+test('shortcuts exposes a capture control for each editable binding and offers reset', t => {
+	const html = render('shortcuts');
+	t.is(count(html, 'aria-label="change shortcut for '), 6);
+	for (const action of keyboardActions) {
+		const name = `change shortcut for ${keyboardActionLabels[action]}`;
+		const control = html.match(
+			new RegExp(`<button[^>]*aria-label="${name}"[^>]*>`),
+		)?.[0];
+		t.true(control?.includes('aria-pressed="false"'), name);
+		t.true(control?.includes('aria-describedby='), name);
+	}
+	t.true(html.includes('reset shortcuts to defaults'));
+	t.true(html.includes('Escape cancels'));
+});
+
+test('settings presents saved keyboard bindings for this platform', t => {
+	const settings = withSettings({
+		keyboardBindings: {...defaultKeyboardBindings, palette: 'Mod+F8'},
+	});
+	const mac = render('shortcuts', settings);
+	const other = render('shortcuts', {...settings, mac: false});
+	t.true(mac.includes('<kbd aria-hidden="true">⌘F8</kbd>'));
+	t.true(other.includes('<kbd aria-hidden="true">Ctrl+F8</kbd>'));
+	t.true(mac.includes('Current shortcut Meta+F8.'));
+	t.true(other.includes('Current shortcut Control+F8.'));
+	t.false(mac.includes('<kbd aria-hidden="true">⌘K</kbd>'));
+});
+
+test('capture returns a complete settings update and preserves other bindings', t => {
+	const result = readShortcutCapture(
+		{key: 'F8', metaKey: true},
+		true,
+		defaultKeyboardBindings,
+		'palette',
+	);
+	t.deepEqual(result, {
+		kind: 'save',
+		bindings: {...defaultKeyboardBindings, palette: 'Mod+F8'},
+	});
+	t.is(defaultKeyboardBindings.palette, 'Mod+K');
+});
+
+test('capture names the existing owner of duplicate and reserved shortcuts', t => {
+	for (const [event, label, chord] of [
+		[{key: 'n', ctrlKey: true}, 'new thread', 'Ctrl+N'],
+		[{key: 'f', ctrlKey: true}, 'find', 'Ctrl+F'],
+		[{key: 'Enter'}, 'send message', 'Enter'],
+		[{key: 'F6'}, 'move between workspace regions', 'F6'],
+		[
+			{key: 'Tab', ctrlKey: true, shiftKey: true},
+			'leave the terminal',
+			'Ctrl+Shift+Tab',
+		],
+	] as const) {
+		const result = readShortcutCapture(
+			event,
+			false,
+			defaultKeyboardBindings,
+			'palette',
+		);
+		t.is(result.kind, 'refused', chord);
+		if (result.kind === 'refused') {
+			t.true(result.message.includes(label), label);
+			t.true(result.message.includes(chord), chord);
+		}
+	}
+});
+
+test('capture leaves Tab navigation, cancels with Escape and ignores composing keys', t => {
+	for (const [event, kind] of [
+		[{key: 'Tab'}, 'tab'],
+		[{key: 'Tab', shiftKey: true}, 'tab'],
+		[{key: 'Escape'}, 'cancel'],
+		[{key: 'Escape', isComposing: true}, 'ignore'],
+		[{key: 'Escape', keyCode: 229}, 'ignore'],
+		[{key: 'Enter', repeat: true}, 'ignore'],
+		[{key: 'Control', ctrlKey: true}, 'ignore'],
+	] as const)
+		t.is(
+			readShortcutCapture(event, false, defaultKeyboardBindings, 'palette')
+				.kind,
+			kind,
+		);
 });
 
 test('no control is left without a name', t => {

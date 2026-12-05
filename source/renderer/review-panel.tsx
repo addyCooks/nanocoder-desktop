@@ -747,16 +747,6 @@ function DiffView({
 							onChange={event =>
 								onInteraction({...interaction, comment: event.target.value})
 							}
-							onKeyDown={event => {
-								if (
-									(event.metaKey || event.ctrlKey) &&
-									!event.altKey &&
-									!event.shiftKey &&
-									event.key.toLowerCase() === 'f'
-								)
-									return;
-								event.stopPropagation();
-							}}
 						/>
 					</label>
 					{commentReason && <p className="files-hint">{commentReason}</p>}

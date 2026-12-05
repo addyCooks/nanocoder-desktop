@@ -18,6 +18,7 @@ import {
 	type WorkspaceMethod,
 	type WorkspaceRequests,
 } from '@/shared/ipc';
+import {defaultKeyboardBindings} from '@/shared/keyboard';
 
 const projectId = '11111111-1111-4111-8111-111111111111';
 const threadId = '22222222-2222-4222-8222-222222222222';
@@ -468,6 +469,34 @@ test('issue 71 settings:update refuses other schemes, credentials, bad types and
 		if (!result.ok) t.is(result.error.code, 'VALIDATION');
 	}
 	t.is(calls, 0);
+});
+
+test('DATA-09 issue 74 settings:update only dispatches a complete, valid shortcut map', async t => {
+	const seen: unknown[] = [];
+	const request = registered({
+		store: {
+			updateSettings: (patch: unknown) => {
+				seen.push(patch);
+				return null;
+			},
+		},
+	} as unknown as WorkspaceServices);
+	for (const keyboardBindings of [
+		{palette: 'Mod+K'},
+		{...defaultKeyboardBindings, edit: 'Mod+Q'},
+		{...defaultKeyboardBindings, palette: 'Mod+Shift+O'},
+		{...defaultKeyboardBindings, palette: 'Control+Shift+Tab'},
+		{...defaultKeyboardBindings, palette: 'q'},
+	]) {
+		const result = await request('updateSettings', {patch: {keyboardBindings}});
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	const patch = {
+		keyboardBindings: {...defaultKeyboardBindings, palette: 'Mod+Q'},
+	};
+	t.true((await request('updateSettings', {patch})).ok);
+	t.deepEqual(seen, [patch]);
 });
 
 const chosen: ProjectInfo = {

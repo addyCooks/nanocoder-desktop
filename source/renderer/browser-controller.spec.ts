@@ -3,7 +3,10 @@ import {
 	BrowserController,
 	type BrowserState,
 } from '@/renderer/browser-controller';
-import {SettingsController} from '@/renderer/settings-controller';
+import {
+	defaultWorkspaceSettings,
+	SettingsController,
+} from '@/renderer/settings-controller';
 import type {
 	BrowserApi,
 	BrowserBounds,
@@ -63,6 +66,7 @@ function fixture(
 	const calls: string[] = [];
 	const boundsSent: Array<BrowserBounds | null> = [];
 	const settings = {
+		...defaultWorkspaceSettings,
 		publicBrowsingEnabled: overrides.publicSites ?? false,
 		nanocoderBrowserEnabled: overrides.nanocoderBrowser ?? false,
 	};
@@ -150,12 +154,13 @@ function fixture(
 					unsubscribed++;
 				};
 			},
+			onRegionFocus: () => () => {},
 		} satisfies BrowserApi,
-		getSettings: async () => ok(settings as DesktopSettings),
+		getSettings: async () => ok(settings),
 		updateSettings: async ({patch}: {patch: Partial<DesktopSettings>}) => {
 			calls.push(`settings ${JSON.stringify(patch)}`);
 			Object.assign(settings, patch);
-			return ok(settings as DesktopSettings);
+			return ok(settings);
 		},
 	};
 	const states: BrowserState[] = [];
@@ -415,18 +420,8 @@ test('browser controller routes writes through external settings and ignores del
 	const f = fixture();
 	let resolveProfiles: (() => void) | null = null;
 	let stored: DesktopSettings = {
-		publicBrowsingEnabled: false,
-		defaultMode: 'normal',
-		editor: 'system',
-		theme: 'dark',
-		bodyFont: 'SF Pro',
-		codeFont: 'Fira Code',
-		nanocoderOverridePath: null,
-		nanocoderBrowserEnabled: false,
-		browserDefaultUrl: null,
+		...defaultWorkspaceSettings,
 		terminalAutoStart: true,
-		browserAllowedSites: [],
-		browserProfiles: [],
 	};
 	const settingsController = new SettingsController({
 		getSettings: async () => ({ok: true, value: stored}),
@@ -478,20 +473,7 @@ test('browser controller routes writes through external settings and ignores del
 test('a delayed browser settings reply does not overwrite newer shared settings', async t => {
 	const f = fixture();
 	const pendingWrites: Array<() => void> = [];
-	let stored: DesktopSettings = {
-		publicBrowsingEnabled: false,
-		defaultMode: 'normal',
-		editor: 'system',
-		theme: 'dark',
-		bodyFont: 'SF Pro',
-		codeFont: 'Fira Code',
-		nanocoderOverridePath: null,
-		nanocoderBrowserEnabled: false,
-		browserDefaultUrl: null,
-		terminalAutoStart: false,
-		browserAllowedSites: [],
-		browserProfiles: [],
-	};
+	let stored = {...defaultWorkspaceSettings};
 	const settingsController = new SettingsController({
 		getSettings: async () => ({ok: true, value: stored}),
 		updateSettings: ({patch}) => {

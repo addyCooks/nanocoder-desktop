@@ -35,6 +35,15 @@ import {
 } from '@/main/threads/thread-history-observer';
 import type {ProjectInfo, ThreadInfo} from '@/shared/ipc';
 
+const defaultShortcuts = {
+	palette: 'Mod+K',
+	newThread: 'Mod+N',
+	files: 'Mod+Shift+O',
+	review: 'Mod+Shift+D',
+	browser: 'Mod+Shift+B',
+	terminal: 'Mod+Shift+J',
+};
+
 test('ACP-18 main-only session lookup finds its exact owner without changing archived/manual metadata', async t => {
 	const f = fixture(t);
 	const store = await f.open();
@@ -615,18 +624,18 @@ test('title metadata refuses cross-project targets and non-allowlisted fields (C
 	t.false(store.threads.getTitleManuallySet(owner.id, saved.id));
 });
 
-test('CHAT-08 current schema independently pins version thirteen, migration ids and the exact metadata tables', async t => {
+test('CHAT-08 current schema independently pins version fourteen, migration ids and the exact metadata tables', async t => {
 	const f = fixture(t);
 	(await f.open()).close();
 	const db = f.driver.open(f.filename);
 	t.teardown(() => db.close());
-	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 13);
+	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 14);
 	t.deepEqual(
 		db
 			.prepare('SELECT version FROM schema_migration ORDER BY version')
 			.all()
 			.map(row => row.version),
-		[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13],
+		[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14],
 	);
 	t.deepEqual(
 		db
@@ -1069,6 +1078,7 @@ test('settings and bounded UI state persist across close and reopen', async t =>
 		browserAllowedSites: [],
 		browserDefaultUrl: null,
 		terminalAutoStart: false,
+		keyboardBindings: defaultShortcuts,
 	});
 	const settings = store.updateSettings({
 		publicBrowsingEnabled: true,
@@ -2039,6 +2049,90 @@ test('issue 71 a stored default address that is not a web address is refused on 
 	database.close();
 	const store = await f.open();
 	t.throws(() => store.getSettings(), {code: 'VALIDATION'});
+});
+
+test('DATA-09 issue 74 upgrades existing settings and persists shortcuts and reset across reopen', async t => {
+	const f = fixture(t);
+	const previous = f.driver.open(f.filename);
+	try {
+		for (const migration of migrations.slice(0, 13))
+			transaction(previous, () => {
+				previous.exec(migration.sql);
+				previous
+					.prepare('INSERT INTO schema_migration VALUES (?, ?)')
+					.run(migration.version, '2026-11-20T12:00:00.000Z');
+				previous.exec(`PRAGMA user_version = ${migration.version}`);
+			});
+		const insert = previous.prepare('INSERT INTO setting VALUES (?, ?)');
+		insert.run('theme', '"light"');
+		insert.run('browserAllowedSites', '["https://docs.example.com"]');
+		t.throws(() => insert.run('keyboardBindings', '{}'));
+	} finally {
+		previous.close();
+	}
+	const store = await f.open();
+	t.like(store.getSettings(), {
+		theme: 'light',
+		browserAllowedSites: ['https://docs.example.com'],
+		keyboardBindings: defaultShortcuts,
+	});
+	const rebound = {...defaultShortcuts, palette: 'Mod+Shift+K'};
+	t.deepEqual(
+		store.updateSettings({keyboardBindings: rebound}).keyboardBindings,
+		rebound,
+	);
+	store.close();
+	const reopened = await f.open();
+	t.deepEqual(reopened.getSettings().keyboardBindings, rebound);
+	reopened.updateSettings({keyboardBindings: defaultShortcuts});
+	reopened.close();
+	t.deepEqual(
+		(await f.open()).getSettings().keyboardBindings,
+		defaultShortcuts,
+	);
+	const upgraded = f.driver.open(f.filename);
+	t.teardown(() => upgraded.close());
+	t.is(schemaVersion(upgraded), 14);
+	t.true(readdirSync(f.root).some(name => name.includes('.backup')));
+	t.throws(() =>
+		upgraded.prepare('INSERT INTO setting VALUES (?, ?)').run('apiKey', '""'),
+	);
+});
+
+test('DATA-09 issue 74 refuses invalid shortcut maps at IPC and store boundaries', async t => {
+	const f = fixture(t);
+	const store = await f.open();
+	t.true(settingsPatch.safeParse({keyboardBindings: defaultShortcuts}).success);
+	for (const keyboardBindings of [
+		null,
+		{palette: 'Mod+K'},
+		{...defaultShortcuts, extra: 'Mod+L'},
+		{...defaultShortcuts, palette: 'Modifier+K'},
+		{...defaultShortcuts, palette: 'Shift+Q'},
+		{...defaultShortcuts, palette: 'Control+Shift+Tab'},
+		{...defaultShortcuts, palette: 'Meta+N'},
+	]) {
+		const patch = {keyboardBindings};
+		t.false(settingsPatch.safeParse(patch).success, JSON.stringify(patch));
+		t.throws(() => store.updateSettings({...patch, theme: 'light'} as never), {
+			code: 'VALIDATION',
+		});
+	}
+	t.like(store.getSettings(), {
+		theme: 'dark',
+		keyboardBindings: defaultShortcuts,
+	});
+	store.close();
+	const database = f.driver.open(f.filename);
+	database
+		.prepare('INSERT INTO setting VALUES (?, ?)')
+		.run(
+			'keyboardBindings',
+			JSON.stringify({...defaultShortcuts, palette: 'F6'}),
+		);
+	database.close();
+	const reopened = await f.open();
+	t.throws(() => reopened.getSettings(), {code: 'VALIDATION'});
 });
 
 test('CHAT-23 a thread records whether its session is pinned, and only active threads with an unpinned saved session are listed for the retention warning', async t => {

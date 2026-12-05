@@ -153,6 +153,7 @@ export function FilePreview({
 		<section
 			className="file-preview"
 			tabIndex={-1}
+			data-region-focus-restore=""
 			aria-label={`preview of ${previewName(preview)}`}
 		>
 			{attachReason && value?.kind === 'text' && (

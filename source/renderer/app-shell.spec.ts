@@ -23,6 +23,10 @@ test('shell slots preserve plain child components without extra controls', t => 
 		t.true(html.includes(text));
 	t.true(html.includes('data-shell-slot="project-rail"'));
 	t.true(html.includes('data-shell-slot="stream-tools"'));
+	t.true(html.includes('data-focus-region="rail"'));
+	t.true(html.includes('data-focus-region="transcript"'));
+	t.regex(html, /data-region-focus-target=""[^>]*aria-label="conversation"/);
+	t.true(html.includes('data-focus-region="composer"'));
 	t.false(html.includes('project list not built yet'));
 	t.false(html.includes('thread list not built yet'));
 	t.false(html.includes('<button'));
@@ -124,9 +128,11 @@ test('later workbench and bottom slots preserve plain children with an explicit 
 		}),
 	);
 	t.true(html.includes('data-shell-slot="workbench"'));
+	t.true(html.includes('data-focus-region="workbench"'));
 	t.regex(html, /aria-label="(close panel|back to chat)"/);
 	t.true(html.includes('panel fixture'));
 	t.true(html.includes('data-shell-slot="bottom-panel"'));
+	t.true(html.includes('data-focus-region="terminal"'));
 	t.true(html.includes('terminal fixture'));
 });
 

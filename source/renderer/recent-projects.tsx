@@ -9,6 +9,7 @@ interface ProjectSwitchProps {
 	pending: boolean;
 	importReady: boolean;
 	shortcut: string;
+	ariaShortcut?: string;
 	onToggle(): void;
 	onNew(): void;
 	onFiles(): void;
@@ -72,6 +73,7 @@ export function ProjectSwitch(props: ProjectSwitchProps): React.ReactElement {
 				disabled={!props.selected || props.pending}
 				title={!props.selected ? 'select a project first' : undefined}
 				aria-label="new thread"
+				aria-keyshortcuts={props.ariaShortcut}
 				keyHint={props.shortcut}
 				onClick={props.onNew}
 			>
@@ -105,6 +107,7 @@ export function ProjectSwitch(props: ProjectSwitchProps): React.ReactElement {
 					type="button"
 					className="project-switch"
 					aria-label="switch project"
+					data-region-focus-target=""
 					aria-describedby={props.selected ? id + '-root' : undefined}
 					title={props.selected?.canonicalRoot ?? 'Choose a project'}
 					aria-haspopup="dialog"

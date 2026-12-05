@@ -565,6 +565,65 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 	}
 });
 
+test('#74 review comments retain editing and yield workspace shortcuts', async () => {
+	const session = await openSession('files', writeLargeRepo);
+	const {page} = session;
+	try {
+		await page.getByRole('button', {name: 'settings', exact: true}).click();
+		const settings = page.getByRole('dialog', {name: 'settings', exact: true});
+		await settings.getByRole('tab', {name: 'shortcuts', exact: true}).click();
+		await settings
+			.getByRole('button', {
+				name: 'change shortcut for toggle terminal',
+				exact: true,
+			})
+			.press('Enter');
+		await page.keyboard.press('F9');
+		const terminalToggle = page.getByRole('button', {name: 'open terminal'});
+		await expect(terminalToggle).toHaveAttribute('aria-keyshortcuts', 'F9');
+		await page.keyboard.press('Escape');
+		await page.getByRole('button', {name: 'Toggle workbench'}).click();
+		await page.getByRole('tab', {name: 'review'}).click();
+		await page
+			.getByRole('list', {name: 'changed files'})
+			.getByRole('button', {name: /README\.md/})
+			.click();
+		const row = page.getByRole('option', {name: /added line 2: edited/});
+		await row.click();
+		const comment = page
+			.getByRole('form', {name: 'review comment'})
+			.getByRole('textbox');
+		await comment.fill('draft');
+		await page.keyboard.press('ArrowLeft');
+		await page.keyboard.press('Enter');
+		await expect(comment).toHaveValue('draf\nt');
+		await expect(row).toHaveAttribute('aria-selected', 'true');
+
+		await page.keyboard.press('Shift+F6');
+		await expect(composer(page)).toBeFocused();
+		await page.keyboard.press('F6');
+		await expect(comment).toBeFocused();
+		await page.keyboard.press('F9');
+		const terminal = page.getByRole('region', {name: 'your project terminal'});
+		await expect(terminal).toBeVisible();
+		await expect(comment).toBeFocused();
+		await terminal.getByRole('button', {name: 'start terminal'}).click();
+		await expect(
+			terminal.getByRole('button', {name: 'stop', exact: true}),
+		).toBeEnabled();
+		await comment.focus();
+		await page.keyboard.press('F6');
+		await expect(
+			terminal.getByRole('textbox', {name: 'your terminal input'}),
+		).toBeFocused();
+		await page.keyboard.press('Shift+F6');
+		await expect(comment).toBeFocused();
+		await expect(comment).toHaveValue('draf\nt');
+	} finally {
+		await closeSession(session);
+	}
+});
+
 test('#105 transcript find keeps 300 streamed updates responsive (PERF-04, FIND_STREAM_PERFORMANCE)', async () => {
 	test.setTimeout(120_000);
 	const session = await openSession('streaming');

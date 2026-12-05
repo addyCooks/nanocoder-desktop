@@ -225,9 +225,28 @@
 }
 
 .shell-header-actions > .workspace-tool-button {
+	position: relative;
 	justify-content: center;
 	width: 36px;
 	padding: 0;
+}
+
+.workspace-tool-button > .ui-key-hint {
+	position: absolute;
+	z-index: 3;
+	inset-block-start: calc(100% + 4px);
+	inset-inline-end: 0;
+	visibility: hidden;
+	padding: 2px 5px;
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--components-button-rounded);
+	background: var(--colors-surface-elevated);
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.workspace-tool-button:focus-visible > .ui-key-hint {
+	visibility: visible;
 }
 
 .shell-header-actions .ui-badge {

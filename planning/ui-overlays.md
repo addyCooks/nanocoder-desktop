@@ -1,14 +1,14 @@
 # Workspace overlays
 
 - Status: implemented for U.12 in issue #17
-- Last updated: 2026-11-29
+- Last updated: 2026-12-04
 
 Visual design: see [`DESIGN.md`](../DESIGN.md).
 
 ## Behaviour
 
 The renderer owns the command palette, keyboard shortcut sheet and notification
-queue. They add no IPC channels or preload capabilities.
+queue. Main handles [focus leaving the native browser page](features/browser.md#keyboard-focus).
 
 - While another modal dialog is open, such as an ask_user question, the global
   shortcuts do nothing, even when focus has left that dialog, so the palette
@@ -24,7 +24,7 @@ queue. They add no IPC channels or preload capabilities.
   open diff`. Query text, matches and active indices stay in renderer memory
   only and are never written to disk or logs.
 
-- `⌘K` on macOS, or `Ctrl+K` elsewhere, opens the palette. Query words filter
+- The default palette binding is `⌘K` on macOS or `Ctrl+K` elsewhere. Query words filter
   labels and keywords, with exact labels before prefixes, label words and
   keywords. Equal matches keep their original order.
 - With an empty query, the palette lists only existing actions. Unavailable
@@ -108,6 +108,51 @@ light theme, and opens the keyboard shortcut sheet. Project commands use
 their open command visible with a locate-first reason. A pending project request
 disables every project command. Canonical roots distinguish projects with the
 same name and are searchable, without passing any new paths to main.
+
+## Keyboard shortcuts and region focus
+
+Issue [#74](https://github.com/Nano-Collective/nanocoder-desktop/issues/74) (`DEC-53`, `DATA-09`, `A11Y-01` to `A11Y-03`).
+
+### Settings
+
+Settings' Shortcuts section captures a chord by keyboard for each of these six
+commands, names the owner when a chord is already assigned or reserved, and
+offers a reset to the defaults. `Mod` is Command on macOS and Control elsewhere.
+
+| Command | Default |
+|---|---|
+| Command palette | `Mod+K` |
+| New thread | `Mod+N` |
+| Toggle files | `Mod+Shift+O` |
+| Toggle review | `Mod+Shift+D` |
+| Toggle browser | `Mod+Shift+B` |
+| Toggle terminal | `Mod+Shift+J` |
+
+The shared keyboard model parses chords and supplies the platform labels for
+Settings, the header and the shortcut sheet. Bindings save through the existing
+settings path as `keyboardBindings` and take effect after a successful save.
+Panel chords use the same actions and visibility rules as the panel buttons.
+
+Reserved keys retain their owners: `Enter` and `Shift+Enter` in the composer,
+`Escape` for dismissal, `1` to `9` for the focused approval request,
+`Ctrl+Shift+Tab` for terminal escape, and the region navigation keys below.
+Find (`Mod+F`), Go to file (`Mod+P`), Undo (`Mod+Z`), draft stash/restore
+(`Mod+S`) and the shortcut sheet (`?`) keep their current scopes. Capture and
+routing respect IME composition.
+
+### Region focus
+
+`F6` cycles forward through the thread rail, transcript, composer, visible
+workbench and visible terminal. `Shift+F6` reverses the cycle. Skip regions that
+are hidden, including content covered by a narrow workbench. Each region has an
+intentional focus target. Restore its last useful control if it can still take
+focus, otherwise use the first useful tabbable control or the region root.
+The terminal lands on its input when available. An open modal keeps focus and
+suspends the cycle. Escape retains the existing dismissal and focus return.
+
+In [native browser content](features/browser.md#keyboard-focus), ordinary `F6`
+stays with the page. `Cmd/Ctrl+F6` continues the shell cycle from the workbench.
+Add `Shift` to go in the other direction.
 
 ## Verification
 

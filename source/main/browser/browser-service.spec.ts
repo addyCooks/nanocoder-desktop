@@ -153,6 +153,33 @@ function fixture(
 
 const code = (error: unknown) => (error as {code?: string}).code;
 
+test('#74 only the current visible view may route a native browser shortcut', async t => {
+	const f = fixture(t);
+	const open = (projectId: string) =>
+		f.service.open({projectId, url: 'http://localhost:5173/'});
+	const bounds = {x: 5, y: 5, width: 300, height: 200};
+	f.service.activate(first);
+	await open(first);
+	const firstView = f.views[0].hooks;
+	t.is(firstView.keyboardProject(), null);
+	f.service.setBounds({projectId: first, bounds});
+	t.is(firstView.keyboardProject(), first);
+	f.service.setBounds({projectId: first, bounds: null});
+	t.is(firstView.keyboardProject(), null);
+	f.service.setBounds({projectId: first, bounds: {...bounds, width: 0}});
+	t.is(firstView.keyboardProject(), null);
+	f.service.activate(second);
+	await open(second);
+	f.service.setBounds({projectId: second, bounds});
+	t.is(firstView.keyboardProject(), null);
+	t.is(f.views[1].hooks.keyboardProject(), second);
+	f.service.activate(first);
+	await open(first);
+	f.service.setBounds({projectId: first, bounds});
+	t.is(firstView.keyboardProject(), null);
+	t.is(f.views[2].hooks.keyboardProject(), first);
+});
+
 test('BRW-01 a page loads in a view on the active project partition', async t => {
 	const f = fixture(t);
 	f.service.activate(first);

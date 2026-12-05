@@ -16,6 +16,7 @@ export const BROWSER_CHANNELS = {
 	interruptAgent: 'browser:interrupt-agent',
 	forgetSite: 'browser:forget-site',
 	event: 'browser:event',
+	regionFocus: 'browser:region-focus',
 } as const;
 
 export const BROWSER_BOUNDS_LIMIT = 16_384;
@@ -79,6 +80,13 @@ export type BrowserNavigation = 'back' | 'forward' | 'reload' | 'stop';
 
 export type BrowserEvent = {type: 'snapshot'; snapshot: BrowserSnapshot};
 
+export type RegionFocusDirection = 'forward' | 'backward';
+
+export interface BrowserRegionFocus {
+	projectId: string;
+	direction: RegionFocusDirection;
+}
+
 export interface BrowserRequests {
 	get: {projectId: string};
 	open: {projectId: string; url: string};
@@ -118,4 +126,7 @@ export type BrowserApi = {
 	[K in keyof BrowserRequests]: (
 		request: BrowserRequests[K],
 	) => Promise<IpcResult<BrowserResults[K]>>;
-} & {onEvent(listener: (event: BrowserEvent) => void): () => void};
+} & {
+	onEvent(listener: (event: BrowserEvent) => void): () => void;
+	onRegionFocus(listener: (event: BrowserRegionFocus) => void): () => void;
+};

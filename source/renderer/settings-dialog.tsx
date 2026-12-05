@@ -8,6 +8,7 @@ import {
 	type RuntimeDialogProps,
 } from '@/renderer/runtime-dialog';
 import {validateBrowserDefaultInput} from '@/renderer/settings-controller';
+import {readShortcutCapture} from '@/renderer/shortcut-capture';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import type {EffectiveTheme, ThemeChoice} from '@/renderer/theme';
 import {Button, Loading} from '@/renderer/ui';
@@ -18,6 +19,12 @@ import type {
 	DesktopSettings,
 	SettingsPatch,
 } from '@/shared/ipc';
+import {
+	ariaKeyboardChord,
+	defaultKeyboardBindings,
+	type KeyboardAction,
+	keyboardActionLabels,
+} from '@/shared/keyboard';
 import type {RetentionWarnings} from '@/shared/retention';
 
 export type SettingsSection =
@@ -622,6 +629,111 @@ function Terminal({
 	);
 }
 
+function Shortcuts({
+	settings: {keyboardBindings},
+	mac,
+	saving,
+	onUpdateSettings,
+}: Pick<
+	SettingsDialogProps,
+	'settings' | 'mac' | 'saving' | 'onUpdateSettings'
+>) {
+	const [active, setActive] = React.useState<KeyboardAction | null>(null);
+	const [message, setMessage] = React.useState('');
+	const instructionsId = React.useId();
+
+	const endCapture = () => {
+		setActive(null);
+		setMessage('');
+	};
+
+	const captureKeyDown = (
+		event: React.KeyboardEvent<HTMLButtonElement>,
+		action: KeyboardAction,
+	) => {
+		if (active !== action) return;
+		event.stopPropagation();
+		const result = readShortcutCapture(
+			event.nativeEvent,
+			mac,
+			keyboardBindings,
+			action,
+		);
+		if (result.kind === 'tab') return;
+		event.preventDefault();
+		if (result.kind === 'refused') setMessage(result.message);
+		if (result.kind === 'cancel') endCapture();
+		if (result.kind === 'save' && !saving) {
+			endCapture();
+			if (result.bindings[action] !== keyboardBindings[action])
+				void onUpdateSettings({keyboardBindings: result.bindings});
+		}
+	};
+
+	return (
+		<div className="settings-shortcuts">
+			<div>
+				<div className="settings-row settings-shortcut-tools">
+					<p id={instructionsId} className="settings-note">
+						Activate a change button, then press the new shortcut. Escape
+						cancels.
+					</p>
+					<Button
+						aria-disabled={saving || undefined}
+						onClick={() => {
+							if (saving) return;
+							endCapture();
+							void onUpdateSettings({
+								keyboardBindings: defaultKeyboardBindings,
+							});
+						}}
+					>
+						reset shortcuts to defaults
+					</Button>
+				</div>
+				<div role="alert">
+					{message && <p className="settings-alert">{message}</p>}
+				</div>
+			</div>
+			<ShortcutsList
+				mac={mac}
+				bindings={keyboardBindings}
+				renderBinding={(action, chord) => {
+					const capturing = active === action;
+					const chordId = `${instructionsId}-${action}`;
+					return (
+						<button
+							type="button"
+							className="settings-option settings-shortcut-change"
+							aria-label={`change shortcut for ${keyboardActionLabels[action]}`}
+							aria-describedby={`${chordId} ${instructionsId}`}
+							aria-pressed={capturing}
+							aria-disabled={saving || undefined}
+							onClick={event => {
+								if (saving) return;
+								event.currentTarget.focus();
+								setMessage('');
+								setActive(capturing ? null : action);
+							}}
+							onBlur={() => {
+								if (capturing) endCapture();
+							}}
+							onKeyDown={event => captureKeyDown(event, action)}
+						>
+							<kbd aria-hidden="true">{chord}</kbd>
+							<span className="overlay-sr-only" id={chordId}>
+								Current shortcut{' '}
+								{ariaKeyboardChord(keyboardBindings[action], mac)}.
+							</span>
+							<span>{capturing ? 'press keys' : 'change'}</span>
+						</button>
+					);
+				}}
+			/>
+		</div>
+	);
+}
+
 export function SettingsDialog(props: SettingsDialogProps) {
 	const {settings, browser, onUpdateSettings, onClose} = props;
 	const [section, setSection] = React.useState<SettingsSection>(
@@ -750,7 +862,14 @@ export function SettingsDialog(props: SettingsDialogProps) {
 						</div>
 					</>
 				)}
-				{section === 'shortcuts' && <ShortcutsList mac={props.mac} />}
+				{section === 'shortcuts' && (
+					<Shortcuts
+						settings={settings}
+						mac={props.mac}
+						saving={props.saving}
+						onUpdateSettings={onUpdateSettings}
+					/>
+				)}
 			</div>
 		</div>
 	);

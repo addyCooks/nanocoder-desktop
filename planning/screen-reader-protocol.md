@@ -1,7 +1,7 @@
 # Screen-reader protocol (A11Y-06)
 
 - Status: Draft
-- Last updated: 2026-11-12
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 Each release, the main screen reader on each platform completes four success items. This is the script and the results table. It is run by a person, and a run is recorded in the release pull request (`A11Y-06`). The automated checks in [`accessibility-review.md`](accessibility-review.md) do not replace it.
@@ -64,3 +64,40 @@ Copy this table into the release pull request.
 | Linux, Orca | | | | | | |
 
 Anything marked Partial or Fail is fixed in the release or filed with a milestone before the release is tagged. The roadmap item "issues found are fixed or filed" is ticked only when that is true for the run.
+
+## Workspace shortcuts and region focus
+
+Run this before merging [#74](https://github.com/Nano-Collective/nanocoder-desktop/issues/74)
+using a visible build, a temporary profile and a project with a populated
+conversation, a changed file, a working terminal and a localhost page with a
+focusable input and visible feedback for `F6`. Do one pass by keyboard alone,
+then repeat with the platform's screen reader enabled. Keep the mouse aside.
+
+1. From the composer, press `F6` and `Shift+F6` through a full cycle. With both
+   panels visible, check the order is rail, transcript, composer, workbench,
+   terminal and back to the rail. Check that focus is visible, that each
+   landing is announced with a useful name and role, and that Tab can continue
+   through its controls. Type in the terminal to confirm focus is on its input.
+2. Tab to a different control in the workbench, cycle away and back, and
+   check focus returns to it. Switch the workbench tab so the old control is
+   gone and check the fallback. Toggle each panel with its [default chord](ui-overlays.md#settings),
+   then check hidden regions are skipped, including behind a narrow workbench.
+3. Open the palette and a Settings modal by keyboard. Check `F6` and
+   `Shift+F6` leave focus inside each dialog. Check Escape dismisses the
+   dialog and returns focus to its opener.
+4. In Settings, change the palette or a panel chord using only the keyboard.
+   Try an assigned chord and a reserved chord. Listen for the owning command
+   and check that a refused entry leaves the current binding in place. Check
+   the header and shortcut sheet show the changed key, restart and try it
+   again, then reset to the defaults.
+5. Focus the input inside the native browser page by keyboard. Press `F6`
+   and check the page receives it. Press `Cmd+F6` on macOS or `Ctrl+F6`
+   elsewhere. Check focus leaves the page for the next visible shell region
+   and that the screen reader announces the destination. Repeat with `Shift`
+   added to check the previous visible region, and with the terminal closed
+   to check the forward cycle wraps to the rail.
+
+Record the build, platform and screen-reader versions, any screen-reader mode
+needed, and Pass, Partial or Fail for each step in the pull request. Include
+what was heard or where focus went on a Partial or Fail. The recording and
+screenshots requested by #74 accompany the run.

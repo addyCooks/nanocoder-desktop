@@ -1,3 +1,4 @@
+import type {KeyboardBindings} from '@/shared/keyboard';
 import type {ProjectsChangedEvent} from '@/shared/project-events';
 import type {RetentionWarnings} from '@/shared/retention';
 
@@ -302,6 +303,7 @@ export interface DesktopSettings {
 	// The address a new browser tab starts on; opening it still passes the origin policy.
 	browserDefaultUrl: string | null;
 	terminalAutoStart: boolean;
+	keyboardBindings: KeyboardBindings;
 }
 
 // Runtime paths are chosen in main, not supplied by a renderer.

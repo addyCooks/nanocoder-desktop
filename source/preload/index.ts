@@ -1,5 +1,9 @@
 import {contextBridge, ipcRenderer} from 'electron';
-import {BROWSER_CHANNELS, type BrowserEvent} from '@/shared/browser';
+import {
+	BROWSER_CHANNELS,
+	type BrowserEvent,
+	type BrowserRegionFocus,
+} from '@/shared/browser';
 import {COMPOSER_CHANNELS} from '@/shared/composer';
 import type {DesktopApi} from '@/shared/desktop-api';
 import {FILES_CHANNELS, type FilesEvent} from '@/shared/files';
@@ -88,6 +92,13 @@ const api: DesktopApi = {
 			const handler = (_event: unknown, event: BrowserEvent) => listener(event);
 			ipcRenderer.on(BROWSER_CHANNELS.event, handler);
 			return () => ipcRenderer.removeListener(BROWSER_CHANNELS.event, handler);
+		},
+		onRegionFocus: listener => {
+			const handler = (_event: unknown, focus: BrowserRegionFocus) =>
+				listener(focus);
+			ipcRenderer.on(BROWSER_CHANNELS.regionFocus, handler);
+			return () =>
+				ipcRenderer.removeListener(BROWSER_CHANNELS.regionFocus, handler);
 		},
 	},
 	getSettings: request => ipcRenderer.invoke(CHANNELS.getSettings, request),

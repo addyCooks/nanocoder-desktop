@@ -347,6 +347,7 @@ export function Composer(props: ComposerProps) {
 					<span className="sr-only">message</span>
 					<textarea
 						className="composer-inactive-control"
+						data-region-focus-target=""
 						ref={input}
 						value={props.draft}
 						onChange={event => {

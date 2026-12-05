@@ -50,7 +50,6 @@ import {
 import {Icon} from '@/renderer/icons';
 import {inspectorPersistence} from '@/renderer/inspector-persistence';
 import {
-	commandModifier,
 	focusReturn,
 	notifyImported,
 	type OverlayRequest,
@@ -118,6 +117,7 @@ import {
 } from '@/renderer/use-project-activity';
 import {useProjectControls} from '@/renderer/use-project-controls';
 import {useProjects} from '@/renderer/use-projects';
+import {useRegionFocus} from '@/renderer/use-region-focus';
 import {useRetentionWarnings} from '@/renderer/use-retention-warnings';
 import {useReview} from '@/renderer/use-review';
 import {useSessionImports} from '@/renderer/use-session-imports';
@@ -143,6 +143,7 @@ import type {
 	ProjectFileLocation,
 	ThreadInfo,
 } from '@/shared/ipc';
+import {ariaKeyboardChord, formatKeyboardChord} from '@/shared/keyboard';
 import {reviewedPageTitle} from '@/shared/page-title';
 import {REPLAY_FAILURE_REASON, REPLAY_REASON} from '@/shared/thread-replay';
 
@@ -178,6 +179,8 @@ export function App() {
 	const activeProjectRef = useRef<string | null>(projectId);
 	activeProjectRef.current = projectId;
 	const workspaceSettings = useSettings();
+	const mac = navigator.platform.startsWith('Mac');
+	const {keyboardBindings} = workspaceSettings.settings;
 	const {effectiveTheme, applyChoice} = useEffectiveTheme(
 		workspaceSettings.settings.theme,
 		workspaceSettings.loaded,
@@ -301,12 +304,22 @@ export function App() {
 	const inspectorOpen = browserTabOpen || filesTabOpen;
 	const [takeover, setTakeover] = useState(false);
 	const chatCovered = takeover && inspectorOpen;
+	const terminalVisible = terminalOpen && !chatCovered;
 	const revealChat = () => {
 		if (chatCovered) setInspector(null);
 	};
 	const openTerminal = () => {
 		revealChat();
 		setTerminalOpen(true);
+	};
+	const closeTerminal = () => {
+		if (document.activeElement?.closest('[data-focus-region="terminal"]'))
+			terminalTrigger.current?.focus();
+		setTerminalOpen(false);
+	};
+	const toggleTerminal = () => {
+		if (terminalVisible) closeTerminal();
+		else openTerminal();
 	};
 	const files = useFiles(projectId, filesTabOpen);
 	const reviewPanel = useReview(
@@ -319,6 +332,7 @@ export function App() {
 		updateSettings: workspaceSettings.update,
 	});
 	const modalOpen = useModalOpen();
+	const onRegionFocus = useRegionFocus({projectId, modalOpen});
 	const [attachments, setAttachments] = useState<AttachmentStore>({});
 	const attachKey =
 		projectId && thread ? attachmentKey(projectId, thread.id) : null;
@@ -956,6 +970,18 @@ export function App() {
 		setInspector(null);
 		workbenchTrigger.current?.focus();
 	};
+	const togglePanel = (tab: WorkbenchTab) => {
+		if (inspectorOpen && inspector === tab) hidePanel();
+		else showPanel(tab);
+	};
+	const workbenchToggleTab =
+		(inspectorOpen && inspector) ||
+		(projectTrusted ? lastWorkbenchTab.current : 'browser');
+	const workbenchShortcut = formatKeyboardChord(
+		keyboardBindings[workbenchToggleTab],
+		mac,
+	);
+	const terminalShortcut = formatKeyboardChord(keyboardBindings.terminal, mac);
 	useEffect(() => {
 		let live = true;
 		inspectorSaved.current = inspectorPersistence<WorkbenchTab>({
@@ -991,7 +1017,7 @@ export function App() {
 				row.nanocoderSessionId === processState?.activeThreadId,
 		)?.id ??
 		null;
-	const newShortcut = `${commandModifier(navigator.platform)}N`;
+	const newShortcut = formatKeyboardChord(keyboardBindings.newThread, mac);
 	const openThread = (id: string) => {
 		revealChat();
 		if (
@@ -1505,7 +1531,7 @@ export function App() {
 			},
 			gates: gates[projectId ?? ''] ?? null,
 			retention,
-			mac: navigator.platform.startsWith('Mac'),
+			mac,
 		},
 		browserController: browser.controller,
 	};
@@ -1517,6 +1543,7 @@ export function App() {
 			attachmentScope={attachKey}
 			composerVisible={composerShown}
 			pendingApprovalCount={transcript.permissions.length}
+			bindings={keyboardBindings}
 			themeChoice={workspaceSettings.settings.theme}
 			effectiveTheme={effectiveTheme}
 			onSelectTheme={async theme => {
@@ -1532,6 +1559,7 @@ export function App() {
 			onFind={onFind}
 			onQuickOpen={onQuickOpen}
 			onStashDraft={onStashDraft}
+			onRegionFocus={onRegionFocus}
 			renderDialog={(request, api) =>
 				typeof request === 'string' ? (
 					<WorkspaceDialogs
@@ -1573,7 +1601,7 @@ export function App() {
 					id: 'file-picker',
 					label: 'go to file',
 					icon: 'file',
-					shortcut: `${commandModifier(navigator.platform)}P`,
+					shortcut: formatKeyboardChord('Mod+P', mac),
 					keywords: 'open quick file search path preview',
 					disabledReason:
 						projectId && currentProject?.trusted
@@ -1588,6 +1616,7 @@ export function App() {
 							? `hide ${tab === 'files' ? 'project files' : 'review of changes'}`
 							: `show ${tab === 'files' ? 'project files' : 'review of changes'}`,
 					icon: tab,
+					shortcut: formatKeyboardChord(keyboardBindings[tab], mac),
 					keywords:
 						tab === 'files'
 							? 'browse tree folder preview'
@@ -1596,8 +1625,7 @@ export function App() {
 						projectId && currentProject?.trusted
 							? undefined
 							: 'open a trusted project first',
-					run: () =>
-						inspectorOpen && inspector === tab ? hidePanel() : showPanel(tab),
+					run: () => togglePanel(tab),
 				})),
 				{
 					id: 'panel-browser',
@@ -1605,15 +1633,16 @@ export function App() {
 						? 'hide the in-app browser'
 						: 'show the in-app browser',
 					icon: 'browser',
+					shortcut: formatKeyboardChord(keyboardBindings.browser, mac),
 					keywords: 'preview localhost web page url address',
 					disabledReason: projectId ? undefined : 'open a project first',
-					run: () => (browserTabOpen ? hidePanel() : showPanel('browser')),
+					run: () => togglePanel('browser'),
 				},
 				{
 					id: 'find-conversation',
 					label: 'find in conversation',
 					icon: 'search',
-					shortcut: `${commandModifier(navigator.platform)}F`,
+					shortcut: formatKeyboardChord('Mod+F', mac),
 					keywords: 'search text transcript messages tools output',
 					disabledReason:
 						thread && readingChat ? undefined : 'open a thread first',
@@ -1638,12 +1667,15 @@ export function App() {
 					pending: connecting || projectControls.pending,
 				}),
 				{
-					id: 'open-terminal',
-					label: 'open your project terminal',
+					id: 'panel-terminal',
+					label: terminalVisible
+						? 'hide your project terminal'
+						: 'open your project terminal',
 					icon: 'terminal',
+					shortcut: terminalShortcut,
 					keywords: 'shell pty',
 					disabledReason: projectId ? undefined : 'open a project first',
-					run: openTerminal,
+					run: toggleTerminal,
 				},
 				{
 					id: 'open-folder',
@@ -1720,14 +1752,15 @@ export function App() {
 							<Button
 								ref={terminalTrigger}
 								className="workspace-tool-button"
-								title="open terminal"
+								title={`Toggle terminal (${terminalShortcut})`}
+								keyHint={terminalShortcut}
 								aria-label="open terminal"
-								aria-expanded={terminalOpen && !chatCovered}
-								onClick={() =>
-									terminalOpen && !chatCovered
-										? setTerminalOpen(false)
-										: openTerminal()
-								}
+								aria-keyshortcuts={ariaKeyboardChord(
+									keyboardBindings.terminal,
+									mac,
+								)}
+								aria-expanded={terminalVisible}
+								onClick={toggleTerminal}
 							>
 								<Icon name="terminal" />
 							</Button>
@@ -1736,21 +1769,18 @@ export function App() {
 							<Button
 								ref={workbenchTrigger}
 								className="workspace-tool-button"
-								title="Toggle workbench"
+								title={`Toggle ${workbenchToggleTab} (${workbenchShortcut})`}
+								keyHint={workbenchShortcut}
 								aria-label="Toggle workbench"
+								aria-keyshortcuts={ariaKeyboardChord(
+									keyboardBindings[workbenchToggleTab],
+									mac,
+								)}
 								aria-expanded={inspectorOpen}
 								aria-controls={
 									inspectorOpen ? 'workspace-workbench' : undefined
 								}
-								onClick={() => {
-									if (inspectorOpen) hidePanel();
-									else
-										showPanel(
-											currentProject?.trusted
-												? lastWorkbenchTab.current
-												: 'browser',
-										);
-								}}
+								onClick={() => togglePanel(workbenchToggleTab)}
 							>
 								<Icon name="workbench" />
 							</Button>
@@ -1771,10 +1801,7 @@ export function App() {
 							onData={terminal.write}
 							onResize={terminal.resize}
 							onOpenUrl={openInBrowser}
-							onClose={() => {
-								setTerminalOpen(false);
-								terminalTrigger.current?.focus();
-							}}
+							onClose={closeTerminal}
 						/>
 					)
 				}
@@ -1786,6 +1813,8 @@ export function App() {
 								children: (
 									<Workbench
 										tab={inspector}
+										bindings={keyboardBindings}
+										mac={mac}
 										searchProjectId={currentProject?.trusted ? projectId : null}
 										searchInput={searchInput}
 										searchOrigin={searchReturn?.panel ?? null}
@@ -1849,6 +1878,7 @@ export function App() {
 						pending={pending}
 						importReady={sessionImports.ready}
 						shortcut={newShortcut}
+						ariaShortcut={ariaKeyboardChord(keyboardBindings.newThread, mac)}
 						onToggle={() =>
 							setCollapsedProject(
 								collapsedProject === projectId ? null : projectId,

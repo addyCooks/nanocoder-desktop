@@ -68,6 +68,7 @@ test('the preload bridge exposes typed methods only', async () => {
 			'interruptAgent',
 			'forgetSite',
 			'onEvent',
+			'onRegionFocus',
 		].sort(),
 	);
 	expect(terminalKeys.sort()).toEqual(

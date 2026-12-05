@@ -13,6 +13,7 @@ import {typographySql} from '@/main/store/migrations/010-typography';
 import {turnPromptProvenanceSql} from '@/main/store/migrations/011-turn-prompt-provenance';
 import {clearLegacyPromptTagsSql} from '@/main/store/migrations/012-clear-legacy-prompt-tags';
 import {scrubLegacyPromptPages} from '@/main/store/migrations/013-scrub-legacy-prompt-pages';
+import {keyboardBindingsSql} from '@/main/store/migrations/014-keyboard-bindings';
 
 export const migrations = [
 	{version: 1, sql: metadataSql},
@@ -28,6 +29,7 @@ export const migrations = [
 	{version: 11, sql: turnPromptProvenanceSql},
 	{version: 12, sql: clearLegacyPromptTagsSql},
 	{version: 13, sql: '', before: scrubLegacyPromptPages},
+	{version: 14, sql: keyboardBindingsSql},
 ] as const;
 
 export function transaction<T>(

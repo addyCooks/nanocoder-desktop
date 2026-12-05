@@ -214,7 +214,11 @@ export function AppShell({
 				lastFocus.current = event.target;
 			}}
 		>
-			<aside className="shell-project-rail" aria-label="project rail">
+			<aside
+				className="shell-project-rail"
+				aria-label="project rail"
+				data-focus-region="rail"
+			>
 				<ResizeHandle
 					label="resize sidebar"
 					axis="x"
@@ -278,6 +282,7 @@ export function AppShell({
 						<main
 							className="shell-stream"
 							aria-label="conversation workspace"
+							data-focus-region="transcript"
 							data-composer-placement={composerPlacement}
 						>
 							{findBar && <div className="shell-find-bar">{findBar}</div>}
@@ -285,6 +290,7 @@ export function AppShell({
 								ref={scroller}
 								className="shell-stream-scroll"
 								data-transcript={followKey !== undefined}
+								data-region-focus-target=""
 								role="region"
 								aria-label="conversation"
 								tabIndex={0}
@@ -388,7 +394,11 @@ export function AppShell({
 										{approvalShelf}
 									</div>
 								)}
-								{composer && <div className="shell-composer">{composer}</div>}
+								{composer && (
+									<div className="shell-composer" data-focus-region="composer">
+										{composer}
+									</div>
+								)}
 							</div>
 						</main>
 						{bottomPanel && (
@@ -396,6 +406,7 @@ export function AppShell({
 								className="shell-bottom-panel"
 								aria-label="project tools"
 								data-shell-slot="bottom-panel"
+								data-focus-region="terminal"
 							>
 								<ResizeHandle
 									label="resize bottom panel"
@@ -422,6 +433,7 @@ export function AppShell({
 							className="shell-workbench"
 							aria-label={workbench.title}
 							data-shell-slot="workbench"
+							data-focus-region="workbench"
 						>
 							<ResizeHandle
 								label="resize side panel"

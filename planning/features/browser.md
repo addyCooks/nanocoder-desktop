@@ -3,7 +3,7 @@
 The isolated, agent-controlled browser: navigation, agent control, approvals, downloads, settings, and annotations as a follow-up.
 
 - Status: Draft
-- Last updated: 2026-11-29
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 ## Purpose
@@ -87,6 +87,21 @@ Every result returned to Nanocoder is wrapped so the model and the reader can te
 ### Phase 3.4 behaviour
 
 The browser is the third tab of the right workbench. `BRW-03` is the user's own setting, `publicBrowsingEnabled`, read at every decision, so turning it off refuses at once. A typed address, a redirect, a clicked link and an embedded frame (`iframe`, `object`, `embed`, and a frame that redirects) all go through the same check in main; a refused frame stays blank and is not reported as a page block. During an agent action a frame must also pass the agent rules, and the agent cannot click an element that is or lands in a frame, since its scripts and input reach only the top page; the renderer only normalises what the user typed (`localhost:5173` gets `http://`, a bare site gets `https://`). A refused address is remembered in the snapshot so the panel can explain it: for a public site it asks, and "turn on public sites and open it" saves the setting and opens that address, while "stay on localhost" only dismisses the question. The per-site prompt for agent visits in `DEC-50` is separate and arrives with phases 3.8 and 3.9. Because the native view draws above the page, the panel reports its viewport rectangle and the view hides while any dialog is open. A toast can still be covered by the view.
+
+### Keyboard focus
+
+The browser controls in the renderer belong to the workbench region. When the
+native page owns focus, ordinary `F6` and `Shift+F6` stay with the page.
+`Cmd+F6` on macOS or `Ctrl+F6` elsewhere continues the [shell focus cycle](../ui-overlays.md#region-focus) from the workbench. Adding `Shift` reverses direction (`DEC-53`).
+
+Main handles this chord in the active view's `before-input-event`. It checks
+that the view belongs to the current project, is visible and owns native
+focus. Main returns focus to the workspace and sends only the project ID and
+direction in a one-way IPC event. The renderer uses the event only for its
+current project, while the workbench is visible and no modal is open. Existing
+browser request schemas refuse extra fields, including keys and `webContents`
+IDs. The native page keeps its sandbox and has no preload or desktop IPC
+(`BRW-01`, `SEC-02`).
 
 ### Phase 3.5 behaviour
 

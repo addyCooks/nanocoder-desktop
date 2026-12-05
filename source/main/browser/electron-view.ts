@@ -5,6 +5,7 @@ import {
 	session,
 	shell,
 	WebContentsView,
+	webContents,
 } from 'electron';
 import type {
 	BrowserViewHandle,
@@ -12,8 +13,10 @@ import type {
 	BrowserViewLaunch,
 } from '@/main/browser/browser-service';
 import {createExternalOpener} from '@/main/browser/external';
+import {nativeBrowserRegionDirection} from '@/main/browser/keyboard';
 import {denyBrowserPermissions} from '@/main/browser/profile';
 import {fromView} from '@/main/browser/request-owner';
+import {BROWSER_CHANNELS, type BrowserRegionFocus} from '@/shared/browser';
 
 const browserSessions = new WeakSet<Session>();
 const ERR_ABORTED = -3;
@@ -69,6 +72,29 @@ export function createElectronViewFactory(
 		denyBrowserPermissions(partition);
 		const view = new WebContentsView({webPreferences: launch.preferences});
 		const contents = view.webContents;
+		contents.on('before-input-event', (event, input) => {
+			const direction = nativeBrowserRegionDirection(input, process.platform);
+			if (
+				!direction ||
+				contents.isDestroyed() ||
+				webContents.getFocusedWebContents() !== contents ||
+				!view.getVisible() ||
+				window.isDestroyed() ||
+				!window.contentView.children.includes(view) ||
+				host() !== window ||
+				window.webContents.isDestroyed()
+			)
+				return;
+			const projectId = hooks.keyboardProject();
+			if (!projectId) return;
+			event.preventDefault();
+			const target = window.webContents;
+			target.focus();
+			target.send(BROWSER_CHANNELS.regionFocus, {
+				projectId,
+				direction,
+			} satisfies BrowserRegionFocus);
+		});
 		contents.setWindowOpenHandler(details => {
 			hooks.popup(details.url);
 			return {action: 'deny'};

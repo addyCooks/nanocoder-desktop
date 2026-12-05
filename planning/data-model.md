@@ -3,7 +3,7 @@
 What the desktop stores in SQLite, how it migrates, and what it never stores.
 
 - Status: Draft
-- Last updated: 2026-12-02
+- Last updated: 2026-12-04
 - Drafted by: @akramcodez
 
 ## Principle
@@ -133,6 +133,18 @@ Phase 1.1 implements this in [`source/main/store/`](../source/main/store/), behi
 - Project availability is derived on read, not persisted. Repositories check new or changed session paths, and refuse cross-project thread moves. Metadata-only updates to unchanged saved paths still work when a folder is missing. Granting trust rechecks the project root; execution services must always re-check roots before use. Saved timestamps use fixed millisecond precision; list ordering also handles older rows with mixed ISO precision. Repositories remove desktop rows only.
 
 Evidence: [`store.spec.ts`](../source/main/store/store.spec.ts) introspects every migrated table for prohibited content columns and covers migrations, backups, rollback, refusal, recovery and metadata round trips. [`store.e2e.ts`](../e2e/store.e2e.ts) exercises the built main process, persistence across restart and corrupt-file startup; [`connect.e2e.ts`](../e2e/connect.e2e.ts) scans SQLite after a fake conversation and tool call.
+
+### Keyboard bindings (`DATA-09`, `DEC-53`)
+
+`keyboardBindings` is one workspace-wide JSON setting for the six
+[rebindable commands](ui-overlays.md#settings). IPC and the store validate the
+whole map against the command allowlist, chord syntax, duplicates and reserved
+keys. Profiles without the setting use the defaults. A successful reset saves
+those same defaults. The setting stores chords only. Chord capture and the last
+focused control in each region stay in memory.
+
+`014-keyboard-bindings.ts` widens the `setting` table's key `CHECK` and copies
+the existing rows in one transaction.
 
 ### Structural replay foundation
 

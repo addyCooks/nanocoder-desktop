@@ -3,6 +3,7 @@ import {z} from 'zod';
 import {checkPage} from '@/main/browser/origin';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {bodyFonts, codeFonts} from '@/shared/fonts';
+import {keyboardActions, validateKeyboardBinding} from '@/shared/keyboard';
 import {subagentLabel} from '@/shared/subagents';
 
 // SQLite replaces unpaired surrogates instead of preserving opaque IDs.
@@ -45,6 +46,19 @@ const browserDefaultUrl = z
 	)
 	.nullable();
 
+const keyboardBindingsSchema = z
+	.record(z.enum(keyboardActions), z.string().max(32))
+	.superRefine((bindings, context) => {
+		for (const action of keyboardActions) {
+			const message = validateKeyboardBinding(
+				bindings,
+				action,
+				bindings[action],
+			);
+			if (message) context.addIssue({code: 'custom', path: [action], message});
+		}
+	});
+
 export const settingsPatch = z.strictObject({
 	bodyFont: z.enum(bodyFonts).optional(),
 	codeFont: z.enum(codeFonts).optional(),
@@ -55,6 +69,7 @@ export const settingsPatch = z.strictObject({
 	nanocoderBrowserEnabled: z.boolean().optional(),
 	browserDefaultUrl: browserDefaultUrl.optional(),
 	terminalAutoStart: z.boolean().optional(),
+	keyboardBindings: keyboardBindingsSchema.optional(),
 });
 
 const profileName = z

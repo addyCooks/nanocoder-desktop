@@ -15,7 +15,22 @@ import {
 	type Toast,
 	toastQueue,
 	undoToastQueue,
+	workspaceBindingAvailable,
 } from '@/renderer/overlay-model';
+
+test('#74 panel bindings work from terminal input while palette and new thread leave it to the shell', t => {
+	const terminal = {dialogOpen: false, terminalInput: true};
+	t.true(workspaceBindingAvailable('files', terminal));
+	t.true(workspaceBindingAvailable('terminal', terminal));
+	t.false(workspaceBindingAvailable('palette', terminal));
+	t.false(workspaceBindingAvailable('newThread', terminal));
+	t.false(
+		workspaceBindingAvailable('browser', {
+			dialogOpen: true,
+			terminalInput: false,
+		}),
+	);
+});
 
 function action(id: string, label: string, keywords = ''): PaletteAction {
 	return {id, label, icon: 'thread', keywords, run() {}};

@@ -10,6 +10,11 @@ import {Button, Loading} from '@/renderer/ui';
 import type {useFiles} from '@/renderer/use-files';
 import type {useReview} from '@/renderer/use-review';
 import type {PromptAttachment} from '@/shared/ipc';
+import {
+	ariaKeyboardChord,
+	formatKeyboardChord,
+	type KeyboardBindings,
+} from '@/shared/keyboard';
 
 export type WorkbenchTab = 'files' | 'review' | 'browser';
 
@@ -21,6 +26,8 @@ const TABS: Array<{id: WorkbenchTab; label: string; icon: LucideIcon}> = [
 
 export interface WorkbenchProps {
 	tab: WorkbenchTab;
+	bindings: KeyboardBindings;
+	mac: boolean;
 	searchProjectId: string | null;
 	searchInput: React.RefObject<HTMLInputElement | null>;
 	onSearchSelect(path: string): void;
@@ -44,6 +51,8 @@ export interface WorkbenchProps {
 
 export function Workbench({
 	tab,
+	bindings,
+	mac,
 	searchProjectId,
 	searchInput,
 	onSearchSelect,
@@ -111,8 +120,14 @@ export function Workbench({
 							aria-selected={tab === item.id}
 							aria-controls={`workbench-panel-${item.id}`}
 							tabIndex={tab === item.id ? 0 : -1}
+							data-region-focus-target={tab === item.id ? '' : undefined}
 							className="workbench-tab"
-							title={item.label}
+							title={`Toggle ${item.label} (${formatKeyboardChord(bindings[item.id], mac)})`}
+							aria-keyshortcuts={
+								tab === item.id
+									? undefined
+									: ariaKeyboardChord(bindings[item.id], mac)
+							}
 							onClick={() => onTab(item.id)}
 							onKeyDown={event => moveTab(event, item.id)}
 						>

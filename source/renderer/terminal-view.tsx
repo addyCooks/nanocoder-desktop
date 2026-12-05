@@ -1,5 +1,7 @@
 import type {Terminal} from '@xterm/xterm';
 import * as React from 'react';
+import {useTerminalShortcutPassthrough} from '@/renderer/overlays';
+import {isRegionFocusKey} from '@/renderer/region-focus';
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {terminalLinks} from '@/renderer/terminal-links';
 import {TerminalOutput} from '@/renderer/terminal-output';
@@ -38,8 +40,9 @@ export function TerminalView(props: {
 }) {
 	const host = React.useRef<HTMLDivElement>(null);
 	const instance = React.useRef<Terminal | null>(null);
-	const latest = React.useRef(props);
-	latest.current = props;
+	const passthrough = useTerminalShortcutPassthrough();
+	const latest = React.useRef({...props, passthrough});
+	latest.current = {...props, passthrough};
 	const focusPending = React.useRef<ReturnType<
 		typeof terminalFocusLease
 	> | null>(null);
@@ -150,7 +153,8 @@ export function TerminalView(props: {
 			terminal.textarea?.setAttribute('aria-describedby', 'terminal-help');
 			terminal.textarea?.setAttribute('aria-keyshortcuts', 'Control+Shift+Tab');
 			terminal.attachCustomKeyEventHandler(event => {
-				if (!leavesTerminal(event)) return true;
+				if (!leavesTerminal(event))
+					return !isRegionFocusKey(event) && !latest.current.passthrough(event);
 				if (event.type === 'keydown') {
 					event.preventDefault();
 					event.stopPropagation();
