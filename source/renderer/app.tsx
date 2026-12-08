@@ -5,6 +5,7 @@ import {
 	useMemo,
 	useRef,
 	useState,
+	useSyncExternalStore,
 } from 'react';
 import {AppShell} from '@/renderer/app-shell';
 import {ApprovalRequests} from '@/renderer/approval-requests';
@@ -25,7 +26,7 @@ import {
 } from '@/renderer/attachments';
 import {BackgroundProjects} from '@/renderer/background-projects';
 import {ConnectedBrowserPanel} from '@/renderer/browser-panel';
-import {Composer} from '@/renderer/composer';
+import {ConnectedComposer} from '@/renderer/composer';
 import {ConversationStream} from '@/renderer/conversation-stream';
 import {copyContent} from '@/renderer/copy-content';
 import {
@@ -214,7 +215,12 @@ export function App() {
 	const [importFocus, setImportFocus] = useState(0);
 	const thread =
 		workspace.threads.find(row => row.id === workspace.activeThreadId) ?? null;
-	const {transcript, draft, turn, cancellation} = conversation;
+	const {transcript, turn, cancellation} = conversation;
+	// The rail lists an untouched thread once it has a draft, so follow only whether the draft is empty.
+	const activeHasDraft = useSyncExternalStore(
+		controls.subscribeDraft,
+		() => controls.getDraft() !== '',
+	);
 	const agent = agents[projectId ?? ''];
 	const outcome =
 		opened?.ok && opened.value.status !== 'cancelled'
@@ -804,7 +810,7 @@ export function App() {
 			!rootBusy &&
 			!modelControls.pending &&
 			!configUncertain &&
-			draft.trim()
+			controls.getDraft().trim()
 		) {
 			const key = attachKey;
 			void controls
@@ -1081,7 +1087,7 @@ export function App() {
 		const reuse =
 			thread?.runState === 'new' &&
 			thread.archiveState === 'active' &&
-			!draft &&
+			!controls.getDraft() &&
 			!attached.length &&
 			followUp.loaded &&
 			followUp.stashes.length === 0 &&
@@ -1953,7 +1959,7 @@ export function App() {
 								defaultMode={currentProject?.defaultMode}
 								hasDraft={id =>
 									id === workspace.activeThreadId
-										? !!draft || attached.length > 0
+										? activeHasDraft || attached.length > 0
 										: !!projectId && !!controls.readDraft(projectId, id).text
 								}
 								retention={retentionView}
@@ -2067,7 +2073,7 @@ export function App() {
 				composer={
 					renderComposer &&
 					thread && (
-						<Composer
+						<ConnectedComposer
 							emptyThread={centredComposer}
 							onOpenFiles={() => showPanel('files')}
 							filesDisabledReason={
@@ -2075,7 +2081,8 @@ export function App() {
 									? undefined
 									: 'open a trusted project first'
 							}
-							draft={draft}
+							subscribeDraft={controls.subscribeDraft}
+							getDraft={controls.getDraft}
 							editable={editable}
 							sendReason={sendReason}
 							controlReason={
