@@ -1,7 +1,10 @@
 import test from 'ava';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {ConversationStream} from '@/renderer/conversation-stream';
+import {
+	ConnectedConversationStream,
+	ConversationStream,
+} from '@/renderer/conversation-stream';
 import {
 	applyEvents,
 	emptyTranscript,
@@ -539,4 +542,18 @@ test('an empty thread restoring its history shows a loading row', t => {
 		/<p role="status" class="ui-loading[^"]*">.*restoring saved history…<\/p>/,
 	);
 	t.notRegex(render([]), /restoring saved history/);
+});
+
+test('the connected stream shows the transcript it reads from its store (CHAT-03, PERF-04)', t => {
+	const html = renderToStaticMarkup(
+		createElement(ConnectedConversationStream, {
+			running: false,
+			subscribeTranscript: () => () => {},
+			getTranscript: () => ({
+				...emptyTranscript,
+				items: [{kind: 'user', text: 'question from the store'}],
+			}),
+		}),
+	);
+	t.true(html.includes('question from the store'));
 });

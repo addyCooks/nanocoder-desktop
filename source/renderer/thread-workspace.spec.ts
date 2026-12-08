@@ -1,9 +1,14 @@
 import test from 'ava';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {
 	createThreadWorkspace,
+	sameWithoutTranscript,
 	type ThreadWorkspaceState,
 	threadWorkspaceForProject,
 } from '@/renderer/thread-workspace';
+import {emptyTranscript, type Transcript} from '@/renderer/transcript';
+import {useTranscriptView} from '@/renderer/use-threads';
 import type {
 	IpcResult,
 	ProjectEvent,
@@ -508,4 +513,57 @@ test('an uninitialised renderer projects only empty loading state for its reques
 	t.is(initial.conversation.projectId, 'project-a');
 	t.deepEqual(initial.conversation.transcript.items, []);
 	t.is(initial.conversation.draft, '');
+});
+
+test('CHAT-03 PERF-04 the app skips a state that differs only in its transcript or draft', t => {
+	const {model} = fixture();
+	const before = model.getState();
+	const next = (conversation: Partial<typeof before.conversation>) => ({
+		...before,
+		conversation: {...before.conversation, ...conversation},
+	});
+	t.true(sameWithoutTranscript(before, before));
+	t.true(
+		sameWithoutTranscript(
+			before,
+			next({transcript: {...before.conversation.transcript}, draft: 'typed'}),
+		),
+	);
+	t.false(sameWithoutTranscript(before, next({activeThreadId: 'other'})));
+	t.false(
+		sameWithoutTranscript(
+			before,
+			next({cancellation: {ok: true, value: null}}),
+		),
+	);
+	t.false(
+		sameWithoutTranscript(before, {
+			...before,
+			workspace: {...before.workspace},
+		}),
+	);
+	t.is(model.getTranscript(), model.getState().conversation.transcript);
+});
+
+test('CHAT-03 PERF-04 a transcript view returns the selected part of the live transcript', t => {
+	const transcript: Transcript = {
+		...emptyTranscript,
+		items: [
+			{kind: 'user', text: 'one'},
+			{kind: 'agent', text: 'two'},
+		],
+	};
+	const store = {
+		subscribeTranscript: () => () => {},
+		getTranscript: () => transcript,
+	};
+	const users = ({items}: Transcript) =>
+		items.filter(item => item.kind === 'user');
+	let seen: unknown;
+	const View = () => {
+		seen = useTranscriptView(store, users);
+		return null;
+	};
+	renderToStaticMarkup(createElement(View));
+	t.deepEqual(seen, [{kind: 'user', text: 'one'}]);
 });

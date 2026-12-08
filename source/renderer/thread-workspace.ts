@@ -50,6 +50,19 @@ export function threadWorkspaceForProject(
 			};
 }
 
+// True when the states match apart from the transcript and the draft. Readers
+// follow those two on their own (subscribeTranscript, subscribeDraft), so the
+// app skips such a state instead of re-rendering for every streamed update.
+export const sameWithoutTranscript = (
+	previous: ThreadWorkspaceState,
+	next: ThreadWorkspaceState,
+) =>
+	previous.workspace === next.workspace &&
+	previous.conversation.projectId === next.conversation.projectId &&
+	previous.conversation.activeThreadId === next.conversation.activeThreadId &&
+	previous.conversation.turn === next.conversation.turn &&
+	previous.conversation.cancellation === next.conversation.cancellation;
+
 export function createThreadWorkspace(options: {
 	bridge: Parameters<typeof createThreadController>[0]['bridge'] &
 		Pick<DesktopApi, 'getUiState'>;
@@ -172,6 +185,8 @@ export function createThreadWorkspace(options: {
 		setDraft: conversations.setDraft,
 		getDraft: () => getConversation().draft,
 		subscribeDraft: conversations.subscribeDraft,
+		getTranscript: () => getConversation().transcript,
+		subscribeTranscript: conversations.subscribeTranscript,
 		readDraft: conversations.readDraft,
 		clearDraftIfMatch: conversations.clearDraftIfMatch,
 		setDraftIfMatch: conversations.setDraftIfMatch,

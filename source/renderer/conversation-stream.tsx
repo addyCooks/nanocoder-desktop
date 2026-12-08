@@ -881,3 +881,21 @@ export function ConversationStream({
 		</CopyContext.Provider>
 	);
 }
+
+// Reads the transcript itself, so a streamed reply re-renders the stream alone
+// and not the app that holds it.
+export function ConnectedConversationStream({
+	subscribeTranscript,
+	getTranscript,
+	...props
+}: Omit<React.ComponentProps<typeof ConversationStream>, 'transcript'> & {
+	subscribeTranscript(listener: () => void): () => void;
+	getTranscript(): Transcript;
+}) {
+	const transcript = React.useSyncExternalStore(
+		subscribeTranscript,
+		getTranscript,
+		getTranscript,
+	);
+	return <ConversationStream {...props} transcript={transcript} />;
+}

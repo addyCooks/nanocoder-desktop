@@ -5,6 +5,7 @@ import {shortRoot} from '@/renderer/recency';
 import type {Transcript} from '@/renderer/transcript';
 import {transcriptRowKeys} from '@/renderer/transcript-find';
 import {Button, Loading} from '@/renderer/ui';
+import {type TranscriptStore, useTranscriptView} from '@/renderer/use-threads';
 import type {ProjectInfo, ThreadInfo} from '@/shared/ipc';
 import type {ReviewStatus} from '@/shared/review';
 import {subagentLabel} from '@/shared/subagents';
@@ -112,24 +113,27 @@ function GitDetails({
 	);
 }
 
+const noAgentRuns = (): {key: string; label: string}[] => [];
+
 export function ThreadDetails({
 	project,
 	thread,
-	transcript,
+	transcripts,
 	onOpenReview,
 }: {
 	project: ProjectInfo;
 	thread: ThreadInfo;
-	transcript: Transcript;
+	transcripts: TranscriptStore;
 	onOpenReview(): void;
 }) {
 	const dialog = React.useRef<HTMLDialogElement>(null);
 	const id = React.useId();
 	const [open, setOpen] = React.useState(false);
 	const [openRevision, setOpenRevision] = React.useState(0);
-	const agents = React.useMemo(
-		() => (open ? previousAgentRuns(transcript) : []),
-		[open, transcript],
+	// Closed, it follows nothing, so a streamed reply does not re-render it.
+	const agents = useTranscriptView(
+		transcripts,
+		open ? previousAgentRuns : noAgentRuns,
 	);
 	if (project.id !== thread.projectId) return null;
 	return (

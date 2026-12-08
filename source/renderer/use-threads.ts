@@ -1,9 +1,17 @@
-import {useCallback, useEffect, useRef, useState} from 'react';
+import {
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react';
 import {
 	createThreadWorkspace,
+	sameWithoutTranscript,
 	type ThreadWorkspaceState,
 	threadWorkspaceForProject,
 } from '@/renderer/thread-workspace';
+import {emptyTranscript, type Transcript} from '@/renderer/transcript';
 import type {
 	IpcResult,
 	NanocoderMode,
@@ -11,16 +19,75 @@ import type {
 	ThreadUndoOffer,
 } from '@/shared/ipc';
 
+export interface TranscriptStore {
+	subscribeTranscript(listener: () => void): () => void;
+	getTranscript(): Transcript;
+}
+
+const sameItems = (a: unknown, b: unknown) =>
+	Object.is(a, b) ||
+	(Array.isArray(a) &&
+		Array.isArray(b) &&
+		a.length === b.length &&
+		a.every((value, index) => Object.is(value, b[index])));
+const sameSelection = (a: unknown, b: unknown) => {
+	if (sameItems(a, b)) return true;
+	if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+	const left = Object.entries(a);
+	return (
+		!Array.isArray(a) &&
+		!Array.isArray(b) &&
+		left.length === Object.keys(b).length &&
+		left.every(([name, value]) =>
+			sameItems(value, (b as Record<string, unknown>)[name]),
+		)
+	);
+};
+
+// Reads part of the live transcript. The component re-renders only when the
+// selection changes, so a streamed reply does not reach readers of other parts.
+// Keep `select` stable (module level or useCallback), or it runs on every render.
+export function useTranscriptView<T>(
+	{subscribeTranscript, getTranscript}: TranscriptStore,
+	select: (transcript: Transcript) => T,
+): T {
+	const held = useRef<{
+		transcript: Transcript;
+		select: typeof select;
+		value: T;
+	} | null>(null);
+	const read = () => {
+		const transcript = getTranscript();
+		const previous = held.current;
+		if (previous?.transcript === transcript && previous.select === select)
+			return previous.value;
+		const next = select(transcript);
+		const value =
+			previous && sameSelection(previous.value, next) ? previous.value : next;
+		held.current = {transcript, select, value};
+		return value;
+	};
+	return useSyncExternalStore(subscribeTranscript, read, read);
+}
+
 export function useThreads(projectId: string | null, ready: boolean) {
 	const [state, setState] = useState<ThreadWorkspaceState | null>(null);
 	const model = useRef<ReturnType<typeof createThreadWorkspace> | null>(null);
 	useEffect(() => {
+		// The last state the app received. Streamed updates change only the
+		// transcript, which its readers follow themselves, so they are not passed on.
+		let shown: ThreadWorkspaceState | null = null;
+		const show = (next: ThreadWorkspaceState) => {
+			if (shown && sameWithoutTranscript(shown, next)) return;
+			shown = next;
+			setState(next);
+		};
 		const current = createThreadWorkspace({
 			bridge: window.desktop,
-			onChange: setState,
+			onChange: show,
 		});
 		model.current = current;
-		setState(current.getState());
+		show(current.getState());
 		return () => {
 			current.dispose();
 			if (model.current === current) model.current = null;
@@ -74,12 +141,25 @@ export function useThreads(projectId: string | null, ready: boolean) {
 		[],
 	);
 	const getDraft = useCallback(() => model.current?.getDraft() ?? '', []);
+	// Likewise the transcript: read it with useTranscriptView, not from
+	// `conversation`, whose transcript is not refreshed while a reply streams.
+	const subscribeTranscript = useCallback(
+		(listener: () => void) =>
+			model.current?.subscribeTranscript(listener) ?? (() => {}),
+		[],
+	);
+	const getTranscript = useCallback(
+		() => model.current?.getTranscript() ?? emptyTranscript,
+		[],
+	);
 	return {
 		...scoped,
 		reload,
 		undo,
 		subscribeDraft,
 		getDraft,
+		subscribeTranscript,
+		getTranscript,
 		setDraft: (draft: string) => model.current?.setDraft(draft),
 		readDraft: (targetProjectId: string, threadId: string) =>
 			model.current?.readDraft(targetProjectId, threadId) ?? {

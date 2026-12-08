@@ -1381,3 +1381,25 @@ test('CHAT-03 a keystroke reaches draft subscribers without publishing a new sta
 	conversations.setDraft('later');
 	t.is(heard, 4);
 });
+
+test('CHAT-03 PERF-04 transcript subscribers hear every streamed update and read the live transcript', t => {
+	const {conversations, timers} = fixture();
+	let heard = 0;
+	const stop = conversations.subscribeTranscript(() => heard++);
+	t.is(conversations.getTranscript().items.length, 0);
+	conversations.receive(turn([{type: 'text', text: 'first '}]));
+	timers[0].callback();
+	t.is(heard, 1);
+	t.is(conversations.getTranscript(), conversations.getState().transcript);
+	conversations.receive(turn([{type: 'text', text: 'answer'}]));
+	timers.at(-1)?.callback();
+	t.is(heard, 2);
+	t.is(conversations.getTranscript().items.length, 1);
+	// A thread switch shows another transcript.
+	conversations.selectThread('b');
+	t.is(heard, 3);
+	t.is(conversations.getTranscript().items.length, 0);
+	stop();
+	conversations.selectThread('a');
+	t.is(heard, 3);
+});
