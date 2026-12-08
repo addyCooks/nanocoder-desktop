@@ -26,11 +26,13 @@ import {
 	SettingsDialog,
 	type SettingsDialogProps,
 } from '@/renderer/settings-dialog';
-import {type ThreadUsage, UsageBody} from '@/renderer/usage-body';
+import type {Transcript} from '@/renderer/transcript';
+import {UsageBody} from '@/renderer/usage-body';
 import {useBrowserView} from '@/renderer/use-browser';
+import {type TranscriptStore, useTranscriptView} from '@/renderer/use-threads';
 
 export interface WorkspaceDialogsProps {
-	usage: ThreadUsage | null;
+	usage: {title: string; transcripts: TranscriptStore} | null;
 	kind: WorkspaceDialog;
 	onClose(): void;
 	projects: ProjectsDialogProps;
@@ -67,6 +69,20 @@ function BrowserSettingsDialog({
 	);
 }
 
+// Follows the transcript while the dialog is open, so the counts stay current.
+function LiveUsage({
+	title,
+	transcripts,
+}: {
+	title: string;
+	transcripts: TranscriptStore;
+}) {
+	const transcript = useTranscriptView(transcripts, whole);
+	return <UsageBody thread={{title, transcript}} />;
+}
+
+const whole = (transcript: Transcript) => transcript;
+
 // Renders inside the shared overlay dialog, which owns focus return and Escape.
 export function WorkspaceDialogs({
 	kind,
@@ -89,7 +105,7 @@ export function WorkspaceDialogs({
 					closeLabel={closeLabel}
 					onClose={onClose}
 				>
-					<UsageBody thread={usage} />
+					{usage ? <LiveUsage {...usage} /> : <UsageBody thread={null} />}
 				</DialogShell>
 			);
 		case 'projects':
