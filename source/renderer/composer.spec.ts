@@ -1,7 +1,11 @@
 import test from 'ava';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {Composer, type ComposerProps} from '@/renderer/composer';
+import {
+	Composer,
+	type ComposerProps,
+	ConnectedComposer,
+} from '@/renderer/composer';
 import {keyHint} from '@/renderer/overlay-model';
 
 const props: ComposerProps = {
@@ -354,4 +358,17 @@ test('an open stash list is expanded and its listbox is not hidden (#73)', t => 
 		/<ul[^>]*aria-label="stashed drafts"[^>]*>/.exec(html)?.[0] ?? '';
 	t.true(list.includes('role="listbox"'));
 	t.false(list.includes('hidden'));
+});
+
+test('the connected composer shows the draft it reads from its store, not one passed in (CHAT-03)', t => {
+	const {draft: _unused, ...rest} = props;
+	const html = renderToStaticMarkup(
+		createElement(ConnectedComposer, {
+			...rest,
+			subscribeDraft: () => () => {},
+			getDraft: () => 'draft from the store',
+		}),
+	);
+	t.true(html.includes('draft from the store</textarea>'));
+	t.false(html.includes('retained fixture draft'));
 });

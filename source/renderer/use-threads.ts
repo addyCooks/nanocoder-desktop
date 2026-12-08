@@ -66,10 +66,20 @@ export function useThreads(projectId: string | null, ready: boolean) {
 			Promise.resolve(null),
 		[],
 	);
+	// The draft is read through these, not through the state, so typing does
+	// not re-render the app.
+	const subscribeDraft = useCallback(
+		(listener: () => void) =>
+			model.current?.subscribeDraft(listener) ?? (() => {}),
+		[],
+	);
+	const getDraft = useCallback(() => model.current?.getDraft() ?? '', []);
 	return {
 		...scoped,
 		reload,
 		undo,
+		subscribeDraft,
+		getDraft,
 		setDraft: (draft: string) => model.current?.setDraft(draft),
 		readDraft: (targetProjectId: string, threadId: string) =>
 			model.current?.readDraft(targetProjectId, threadId) ?? {

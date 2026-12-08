@@ -1359,3 +1359,25 @@ test('a refused queued send leaves the empty draft empty (#70)', t => {
 			.transcript.items.some(item => item.kind === 'user'),
 	);
 });
+
+test('CHAT-03 a keystroke reaches draft subscribers without publishing a new state, while other changes still do', t => {
+	const {conversations, changes} = fixture();
+	let heard = 0;
+	const stop = conversations.subscribeDraft(() => heard++);
+	const published = changes.length;
+	conversations.setDraft('h');
+	conversations.setDraft('hi');
+	t.is(conversations.getDraft(), 'hi');
+	t.is(heard, 2);
+	t.is(changes.length, published);
+	// A thread switch changes the shared state and the draft it shows.
+	conversations.selectThread('b');
+	t.true(changes.length > published);
+	t.is(heard, 3);
+	t.is(conversations.getDraft(), '');
+	conversations.setDraft('other');
+	t.is(conversations.getDraft(), 'other');
+	stop();
+	conversations.setDraft('later');
+	t.is(heard, 4);
+});

@@ -59,17 +59,17 @@ export function createThreadWorkspace(options: {
 	let workspace = emptyWorkspace(null);
 	let selection = 0;
 	let disposed = false;
-	const getState = (): ThreadWorkspaceState => {
+	const getConversation = (): ThreadConversationState => {
 		const current = conversations.getState();
-		return {
-			workspace,
-			conversation:
-				current.projectId === workspace.projectId &&
-				current.activeThreadId === workspace.activeThreadId
-					? current
-					: emptyConversation(workspace.projectId, workspace.activeThreadId),
-		};
+		return current.projectId === workspace.projectId &&
+			current.activeThreadId === workspace.activeThreadId
+			? current
+			: emptyConversation(workspace.projectId, workspace.activeThreadId);
 	};
+	const getState = (): ThreadWorkspaceState => ({
+		workspace,
+		conversation: getConversation(),
+	});
 	const emit = () => {
 		if (!disposed) options.onChange(getState());
 	};
@@ -170,6 +170,8 @@ export function createThreadWorkspace(options: {
 				: Promise.resolve(false);
 		},
 		setDraft: conversations.setDraft,
+		getDraft: () => getConversation().draft,
+		subscribeDraft: conversations.subscribeDraft,
 		readDraft: conversations.readDraft,
 		clearDraftIfMatch: conversations.clearDraftIfMatch,
 		setDraftIfMatch: conversations.setDraftIfMatch,
