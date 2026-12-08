@@ -714,3 +714,26 @@ test('FILE-13 a save sends the version that was read and shows a refusal', async
 	t.is(preview?.saveError, null);
 	t.is(preview?.value?.kind === 'text' && preview.value.text, 'mine');
 });
+
+test('FILE-01 a subscriber hears each change until it unsubscribes or the controller is disposed', async t => {
+	const f = fixture({'': listing('', [entry('a.ts'), entry('b.ts')])});
+	let heard = 0;
+	const stop = f.controller.subscribe(() => heard++);
+	f.controller.select('p');
+	await f.flush();
+	const afterSelect = heard;
+	t.true(afterSelect > 0);
+	f.controller.focus('a.ts');
+	t.is(heard, afterSelect + 1);
+	t.is(f.controller.getState().selected, 'a.ts');
+	f.controller.focus('a.ts');
+	t.is(heard, afterSelect + 1);
+	stop();
+	f.controller.focus('b.ts');
+	t.is(heard, afterSelect + 1);
+	let late = 0;
+	f.controller.subscribe(() => late++);
+	f.controller.dispose();
+	f.controller.focus('a.ts');
+	t.is(late, 0);
+});
