@@ -59,6 +59,7 @@ export class FilesController {
 	private previews = 0;
 	private disposed = false;
 	private readonly unsubscribe: () => void;
+	private readonly listeners = new Set<() => void>();
 
 	constructor(
 		private readonly bridge: FilesBridge,
@@ -67,9 +68,12 @@ export class FilesController {
 		this.unsubscribe = bridge.onEvent(event => this.receive(event));
 	}
 
-	getState(): FilesState {
-		return this.state;
-	}
+	getState = (): FilesState => this.state;
+
+	subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
 
 	select(projectId: string | null): void {
 		if (projectId === this.state.projectId) return;
@@ -186,6 +190,7 @@ export class FilesController {
 	dispose(): void {
 		this.disposed = true;
 		++this.epoch;
+		this.listeners.clear();
 		this.unsubscribe();
 	}
 
@@ -309,6 +314,7 @@ export class FilesController {
 		if (this.disposed) return;
 		this.state = next;
 		this.changed(next);
+		for (const listener of this.listeners) listener();
 	}
 }
 

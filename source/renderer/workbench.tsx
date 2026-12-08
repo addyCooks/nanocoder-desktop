@@ -7,8 +7,8 @@ import {Icon} from '@/renderer/icons';
 import {keyHint} from '@/renderer/overlay-model';
 import {ReviewPanel, type ReviewPanelHandle} from '@/renderer/review-panel';
 import {Button, Loading} from '@/renderer/ui';
-import type {useFiles} from '@/renderer/use-files';
-import type {useReview} from '@/renderer/use-review';
+import {type useFiles, useFilesView} from '@/renderer/use-files';
+import {type useReview, useReviewView} from '@/renderer/use-review';
 import type {PromptAttachment} from '@/shared/ipc';
 import {
 	ariaKeyboardChord,
@@ -70,6 +70,8 @@ export function Workbench({
 	reviewRef,
 	browser,
 }: WorkbenchProps): React.ReactElement {
+	const {state: filesState, rows} = useFilesView(files.controller);
+	const reviewState = useReviewView(review.controller);
 	const [message, setMessage] = React.useState<string | null>(null);
 	const filesLayout = React.useRef<HTMLDivElement>(null);
 	const tabs = React.useRef(new Map<WorkbenchTab, HTMLElement>());
@@ -137,7 +139,7 @@ export function Workbench({
 					))}
 				</div>
 				{(tab === 'files' ||
-					(tab === 'review' && !review.state.value?.available)) && (
+					(tab === 'review' && !reviewState.value?.available)) && (
 					<Button
 						onClick={() => {
 							files.refresh();
@@ -151,7 +153,7 @@ export function Workbench({
 					</Button>
 				)}
 			</div>
-			{files.state.watch === 'limited' && (
+			{filesState.watch === 'limited' && (
 				<p className="files-hint" role="status">
 					this system ran out of file watches, so changes outside the app do not
 					appear on their own. use refresh to update.
@@ -173,11 +175,11 @@ export function Workbench({
 					<div
 						ref={filesLayout}
 						className="files-layout"
-						data-preview={Boolean(files.state.preview)}
+						data-preview={Boolean(filesState.preview)}
 					>
-						{files.state.preview && (
+						{filesState.preview && (
 							<FilePreviewHeader
-								preview={files.state.preview}
+								preview={filesState.preview}
 								attachReason={attachReason}
 								onAttach={onAttachFile}
 								onOpenEditor={(path, line) => void editor(path, line)}
@@ -208,17 +210,17 @@ export function Workbench({
 									'↑↓ move · → expand · ← collapse · ↵ open · ⇧↵ attach to chat',
 								)}
 							</details>
-							{files.state.directories['']?.status === 'loading' &&
-								!files.state.directories[''].listing && (
+							{filesState.directories['']?.status === 'loading' &&
+								!filesState.directories[''].listing && (
 									<Loading>reading the project…</Loading>
 								)}
-							{files.state.directories['']?.status === 'error' &&
-								!files.state.directories[''].listing && (
-									<p role="alert">{files.state.directories[''].error}</p>
+							{filesState.directories['']?.status === 'error' &&
+								!filesState.directories[''].listing && (
+									<p role="alert">{filesState.directories[''].error}</p>
 								)}
 							<FileTree
-								rows={files.rows}
-								selected={files.state.selected}
+								rows={rows}
+								selected={filesState.selected}
 								attachable={attachReason === null}
 								onToggle={files.toggle}
 								onOpen={files.open}
@@ -226,9 +228,9 @@ export function Workbench({
 								onAttach={onAttachFile}
 							/>
 						</FileSearch>
-						{files.state.preview && (
+						{filesState.preview && (
 							<FilePreview
-								preview={files.state.preview}
+								preview={filesState.preview}
 								attachReason={attachReason}
 							/>
 						)}
@@ -245,7 +247,7 @@ export function Workbench({
 				{(tab === 'review' || searchOrigin === 'review') && (
 					<ReviewPanel
 						ref={reviewRef}
-						state={review.state}
+						state={reviewState}
 						scrollPositions={review.scrollPositions}
 						interactions={review.interactions}
 						onInteraction={review.setInteraction}

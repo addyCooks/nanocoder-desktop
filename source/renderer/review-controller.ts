@@ -138,6 +138,7 @@ export class ReviewController {
 	private open = true;
 	private selectOnRead = false;
 	private readonly unsubscribe: () => void;
+	private readonly listeners = new Set<() => void>();
 
 	constructor(
 		private readonly bridge: ReviewBridge,
@@ -153,9 +154,12 @@ export class ReviewController {
 		});
 	}
 
-	getState(): ReviewState {
-		return this.state;
-	}
+	getState = (): ReviewState => this.state;
+
+	subscribe = (listener: () => void): (() => void) => {
+		this.listeners.add(listener);
+		return () => this.listeners.delete(listener);
+	};
 
 	select(projectId: string | null, open = this.open): void {
 		const opening = open && !this.open;
@@ -373,6 +377,7 @@ export class ReviewController {
 	dispose(): void {
 		this.disposed = true;
 		++this.epoch;
+		this.listeners.clear();
 		this.unsubscribe();
 	}
 
@@ -380,6 +385,7 @@ export class ReviewController {
 		if (this.disposed) return;
 		this.state = next;
 		this.changed(next);
+		for (const listener of this.listeners) listener();
 	}
 }
 

@@ -119,7 +119,7 @@ import {useProjectControls} from '@/renderer/use-project-controls';
 import {useProjects} from '@/renderer/use-projects';
 import {useRegionFocus} from '@/renderer/use-region-focus';
 import {useRetentionWarnings} from '@/renderer/use-retention-warnings';
-import {useReview} from '@/renderer/use-review';
+import {useReview, useReviewTextDiff} from '@/renderer/use-review';
 import {useSessionImports} from '@/renderer/use-session-imports';
 import {useOncePerOpen, useSettings} from '@/renderer/use-settings';
 import {useTerminal} from '@/renderer/use-terminal';
@@ -426,10 +426,9 @@ export function App() {
 		liveFind.activeIndex >= 0
 			? liveFind.matches[liveFind.activeIndex]
 			: undefined;
+	const reviewTextDiff = useReviewTextDiff(reviewPanel.controller);
 	const reviewDiffOpen =
-		inspectorOpen &&
-		inspector === 'review' &&
-		reviewPanel.state.diff?.value?.kind === 'text';
+		inspectorOpen && inspector === 'review' && reviewTextDiff;
 	useLayoutEffect(() => {
 		if (!findFocus) return;
 		findInput.current?.focus();
