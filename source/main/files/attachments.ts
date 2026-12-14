@@ -55,6 +55,19 @@ export async function resolveAttachments(
 			summary.push(`browser page: ${new URL(current.url).host}`);
 			continue;
 		}
+		if (item.kind === 'citation') {
+			const quoted = item.quote
+				.split(/\r?\n/u)
+				.map(line => `> ${line}`)
+				.join('\n');
+			blocks.push({
+				type: 'text',
+				text: `Passage cited from an earlier reply:\n${quoted}${item.comment ? `\n\n${item.comment}` : ''}`,
+			});
+			// The passage is not repeated here: this line is saved with the message.
+			summary.push('cited passage');
+			continue;
+		}
 		if (item.kind === 'file') {
 			const preview = await files.preview({
 				projectId: project.id,

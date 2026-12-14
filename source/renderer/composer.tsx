@@ -16,7 +16,12 @@ import {
 import {SlashSuggestions} from '@/renderer/stream-commands';
 import type {Transcript} from '@/renderer/transcript';
 import {Button} from '@/renderer/ui';
-import type {DraftStash, QueuedFollowUp} from '@/shared/composer';
+import {
+	type Citation,
+	type DraftStash,
+	MAX_CITATION_COMMENT_LENGTH,
+	type QueuedFollowUp,
+} from '@/shared/composer';
 import {
 	type DefaultMode,
 	MAX_PROMPT_LENGTH,
@@ -47,6 +52,12 @@ export interface ComposerProps {
 	context?: Transcript['context'];
 	attachments?: readonly AttachmentChip[];
 	onRemoveAttachment?(id: string): void;
+	citations?: readonly Citation[];
+	// Called on every edit; the app keeps the latest text for the next send.
+	onCitationComment?(id: string, comment: string): void;
+	// Called when the comment field loses focus or Enter is pressed.
+	onCitationCommit?(): void;
+	onRemoveCitation?(id: string): void;
 	followUp?: QueuedFollowUp | null;
 	followUpPending?: boolean;
 	stashes?: readonly DraftStash[];
@@ -338,6 +349,49 @@ export function Composer(props: ComposerProps) {
 									className="composer-chip-remove"
 									aria-label={`remove ${chip.label}`}
 									onClick={() => props.onRemoveAttachment?.(chip.id)}
+								>
+									<Icon name="close" size={14} />
+								</button>
+							</li>
+						))}
+					</ul>
+				)}
+				{props.citations && props.citations.length > 0 && (
+					<ul
+						className="composer-attachments"
+						aria-label="cited passages for your next message"
+					>
+						{props.citations.map(citation => (
+							<li key={citation.id} className="composer-chip">
+								<Icon name="thread" size={14} />
+								<span
+									className="composer-chip-label composer-citation-quote"
+									title={citation.quote}
+								>
+									{citation.quote}
+								</span>
+								<input
+									className="composer-citation-comment"
+									aria-label="comment on the cited passage"
+									placeholder="add a comment (optional)"
+									maxLength={MAX_CITATION_COMMENT_LENGTH}
+									defaultValue={citation.comment}
+									onChange={event =>
+										props.onCitationComment?.(citation.id, event.target.value)
+									}
+									onBlur={() => props.onCitationCommit?.()}
+									onKeyDown={event => {
+										if (event.key !== 'Enter') return;
+										event.preventDefault();
+										props.onCitationCommit?.();
+										props.inputRef?.current?.focus();
+									}}
+								/>
+								<button
+									type="button"
+									className="composer-chip-remove"
+									aria-label="remove cited passage"
+									onClick={() => props.onRemoveCitation?.(citation.id)}
 								>
 									<Icon name="close" size={14} />
 								</button>

@@ -1,4 +1,5 @@
 import {
+	type Citation,
 	type ComposerApi,
 	type ComposerThreadState,
 	type DraftStash,
@@ -26,6 +27,7 @@ export type FollowUpBridge = Pick<
 	| 'stashDraft'
 	| 'claimStash'
 	| 'consumeStash'
+	| 'setCitations'
 >;
 
 export interface ComposerStatusInput {
@@ -103,6 +105,7 @@ export interface FollowUpViewState {
 	loaded: boolean;
 	followUp: QueuedFollowUp | null;
 	stashes: DraftStash[];
+	citations: Citation[];
 	pending: boolean;
 	claiming: FollowUpTrigger | null;
 	error: string | null;
@@ -114,6 +117,7 @@ const initialView = (): FollowUpViewState => ({
 	loaded: false,
 	followUp: null,
 	stashes: [],
+	citations: [],
 	pending: false,
 	claiming: null,
 	error: null,
@@ -148,6 +152,7 @@ export function createFollowUpController(options: {
 			update({
 				followUp: value.followUp,
 				stashes: value.stashes,
+				citations: value.citations,
 				loaded: true,
 				error: null,
 			});
@@ -196,6 +201,7 @@ export function createFollowUpController(options: {
 			loaded: false,
 			followUp: null,
 			stashes: [],
+			citations: [],
 			pending: false,
 			claiming: null,
 			error: null,
@@ -254,6 +260,23 @@ export function createFollowUpController(options: {
 		return writeState(
 			() => options.bridge.stashDraft({...target, text}),
 			STASH_WRITE_FAILED,
+		);
+	};
+
+	// Replaces the thread's whole citation list; an empty list forgets them.
+	const setCitations = async (
+		target: ThreadRequest,
+		citations: Citation[],
+	): Promise<boolean> => {
+		if (disposed) return false;
+		// After a thread switch only the old thread's list is written, not shown.
+		if (!matchesScope(target))
+			return options.bridge
+				.setCitations({...target, citations})
+				.then(result => result.ok)
+				.catch(() => false);
+		return writeState(() =>
+			options.bridge.setCitations({...target, citations}),
 		);
 	};
 
@@ -352,6 +375,7 @@ export function createFollowUpController(options: {
 		stashDraft,
 		claimStash,
 		consumeStash,
+		setCitations,
 		claimAuto: () => claim('auto'),
 		claimManual: () => claim('manual'),
 		dispose() {

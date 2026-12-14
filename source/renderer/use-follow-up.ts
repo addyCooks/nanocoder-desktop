@@ -5,7 +5,7 @@ import {
 	type FollowUpViewState,
 	type StashClaim,
 } from '@/renderer/composer-queue';
-import type {DraftStash} from '@/shared/composer';
+import type {Citation, DraftStash} from '@/shared/composer';
 import type {ThreadRequest} from '@/shared/ipc';
 
 const emptyFollowUp: FollowUpViewState = {
@@ -14,11 +14,13 @@ const emptyFollowUp: FollowUpViewState = {
 	loaded: false,
 	followUp: null,
 	stashes: [],
+	citations: [],
 	pending: false,
 	claiming: null,
 	error: null,
 };
 const noStashes: DraftStash[] = [];
+const noCitations: Citation[] = [];
 
 export function useFollowUp(projectId: string | null, threadId: string | null) {
 	const [state, setState] = useState<FollowUpViewState>(emptyFollowUp);
@@ -80,6 +82,11 @@ export function useFollowUp(projectId: string | null, threadId: string | null) {
 			Promise.resolve({status: 'unavailable'}),
 		[],
 	);
+	const setCitations = useCallback(
+		(target: ThreadRequest, citations: Citation[]) =>
+			model.current?.setCitations(target, citations) ?? Promise.resolve(false),
+		[],
+	);
 	const consumeStash = useCallback(
 		(target: ThreadRequest, stashId: string, claimToken: string) =>
 			model.current?.consumeStash(target, stashId, claimToken) ??
@@ -89,6 +96,7 @@ export function useFollowUp(projectId: string | null, threadId: string | null) {
 	return {
 		followUp: matches ? state.followUp : null,
 		stashes: matches ? state.stashes : noStashes,
+		citations: matches ? state.citations : noCitations,
 		loaded: matches && state.loaded,
 		pending: matches && state.pending,
 		error: matches ? state.error : null,
@@ -101,5 +109,6 @@ export function useFollowUp(projectId: string | null, threadId: string | null) {
 		stashDraft,
 		claimStash,
 		consumeStash,
+		setCitations,
 	};
 }

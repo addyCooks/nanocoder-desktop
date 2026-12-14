@@ -109,6 +109,7 @@ test('the preload bridge exposes typed methods only', async () => {
 		'get',
 		'holdFollowUp',
 		'queueFollowUp',
+		'setCitations',
 		'stashDraft',
 	]);
 	expect(nested.files).toEqual(

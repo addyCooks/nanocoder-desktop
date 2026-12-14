@@ -16,6 +16,8 @@ import {
 	addAttachment,
 	attachmentKey,
 	chips,
+	citeRefusal,
+	citationAttachments,
 	clearAttachments,
 	forgetProjectAttachments,
 	labelFor,
@@ -135,7 +137,7 @@ import {
 	WorkspaceDialogs,
 	type WorkspaceDialogsProps,
 } from '@/renderer/workspace-dialogs';
-import {MAX_STASH_LENGTH} from '@/shared/composer';
+import {type Citation, MAX_STASH_LENGTH} from '@/shared/composer';
 import {CONFIG_UNCERTAINTY_REASON} from '@/shared/control-reasons';
 import type {
 	AppInfo,
@@ -840,9 +842,15 @@ export function App() {
 			controls.getDraft().trim()
 		) {
 			const key = attachKey;
+			const cited = liveCitations();
+			const target = citationTarget;
+			const items = [
+				...promptAttachments(attached),
+				...citationAttachments(cited),
+			];
 			void controls
 				.send(
-					attached.length ? promptAttachments(attached) : undefined,
+					items.length ? items : undefined,
 					undefined,
 					undefined,
 					startModels.controls && workspace.activeThreadId
@@ -855,6 +863,10 @@ export function App() {
 					// Attached context goes with one message only, then it is forgotten.
 					if (result?.ok && key)
 						setAttachments(current => clearAttachments(current, key));
+					if (result?.ok && target && cited.length) {
+						citationComments.current = {};
+						void followUp.setCitations(target, []);
+					}
 				});
 		}
 	};
@@ -1118,6 +1130,7 @@ export function App() {
 			!attached.length &&
 			followUp.loaded &&
 			followUp.stashes.length === 0 &&
+			followUp.citations.length === 0 &&
 			transcript.empty;
 		const reuseId = reuse
 			? thread.id
@@ -1190,6 +1203,37 @@ export function App() {
 							? CONFIG_UNCERTAINTY_REASON
 							: null);
 	const followUp = useFollowUp(projectId, thread?.id ?? null);
+	// A comment is saved in main when its field loses focus; until then the
+	// latest text typed lives here, and the next send uses it.
+	const citationComments = useRef<Record<string, string>>({});
+	const liveCitations = (): Citation[] =>
+		followUp.citations.map(item => ({
+			...item,
+			comment: citationComments.current[item.id] ?? item.comment,
+		}));
+	const citationTarget =
+		projectId && thread ? {projectId, threadId: thread.id} : null;
+	const saveCitations = (list: Citation[]) =>
+		citationTarget
+			? followUp.setCitations(citationTarget, list)
+			: Promise.resolve(false);
+	const cite = (quote: string) => {
+		const refusal = citeRefusal(followUp.citations, quote);
+		if (refusal) {
+			overlays.current?.notify(refusal, attachKey ?? undefined);
+			return;
+		}
+		void saveCitations([
+			...liveCitations(),
+			{id: crypto.randomUUID(), quote, comment: ''},
+		]).then(saved => {
+			if (saved)
+				overlays.current?.notify(
+					'cited passage added to your next message',
+					attachKey ?? undefined,
+				);
+		});
+	};
 	const {promptHistory, userMessages} = transcript;
 	const userMessageCount = userMessages.length;
 	const followUpScopeRef = useRef({
@@ -1987,7 +2031,9 @@ export function App() {
 								defaultMode={currentProject?.defaultMode}
 								hasDraft={id =>
 									id === workspace.activeThreadId
-										? activeHasDraft || attached.length > 0
+									? activeHasDraft ||
+											attached.length > 0 ||
+											followUp.citations.length > 0
 										: !!projectId && !!controls.readDraft(projectId, id).text
 								}
 								retention={retentionView}
@@ -2152,6 +2198,18 @@ export function App() {
 									);
 								composerInput.current?.focus();
 							}}
+							citations={followUp.citations}
+							onCitationComment={(id, comment) => {
+								citationComments.current[id] = comment;
+							}}
+							onCitationCommit={() => void saveCitations(liveCitations())}
+							onRemoveCitation={id => {
+								delete citationComments.current[id];
+								void saveCitations(
+									liveCitations().filter(item => item.id !== id),
+								);
+								composerInput.current?.focus();
+							}}
 							followUp={followUp.followUp}
 							followUpPending={followUp.pending}
 							stashes={followUp.stashes}
@@ -2244,6 +2302,11 @@ export function App() {
 							projectId && currentProject?.trusted ? openProjectFile : undefined
 						}
 						onCopy={copy}
+						onCite={
+							currentProject?.trusted && composerState.editable
+								? cite
+								: undefined
+						}
 						showTokenUsage={workspaceSettings.settings.showTokenUsage}
 						find={
 							findShown

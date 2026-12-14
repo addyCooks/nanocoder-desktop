@@ -6,6 +6,9 @@ import {
 	COMPOSER_CHANNELS,
 	type ComposerRequests,
 	type ComposerResults,
+	MAX_CITATION_COMMENT_LENGTH,
+	MAX_CITATION_QUOTE_LENGTH,
+	MAX_CITATIONS,
 	MAX_FOLLOW_UP_LENGTH,
 	MAX_STASH_LENGTH,
 } from '@/shared/composer';
@@ -42,6 +45,18 @@ export function registerComposerHandlers(
 			stashId: z.uuid(),
 			claimToken: z.uuid(),
 		}),
+		setCitations: z.strictObject({
+			...thread,
+			citations: z
+				.array(
+					z.strictObject({
+						id: z.uuid(),
+						quote: z.string().min(1).max(MAX_CITATION_QUOTE_LENGTH),
+						comment: z.string().max(MAX_CITATION_COMMENT_LENGTH),
+					}),
+				)
+				.max(MAX_CITATIONS),
+		}),
 	};
 	const handle = <K extends keyof ComposerRequests>(
 		key: K,
@@ -77,4 +92,5 @@ export function registerComposerHandlers(
 	handle('stashDraft', (active, request) => active.stashDraft(request));
 	handle('claimStash', (active, request) => active.claimStash(request));
 	handle('consumeStash', (active, request) => active.consumeStash(request));
+	handle('setCitations', (active, request) => active.setCitations(request));
 }

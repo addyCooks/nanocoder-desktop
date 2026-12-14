@@ -10,6 +10,11 @@ import {
 	uiPatch,
 } from '@/main/store/validation';
 import {
+	MAX_CITATION_COMMENT_LENGTH,
+	MAX_CITATION_QUOTE_LENGTH,
+	MAX_CITATIONS,
+} from '@/shared/composer';
+import {
 	CHANNELS,
 	MAX_PROMPT_LENGTH,
 	MAX_REVIEW_EXCERPT,
@@ -36,6 +41,11 @@ const threadRequest = z.strictObject(thread);
 const relativePath = z.string().min(1).max(4096);
 const attachmentSchema = z.discriminatedUnion('kind', [
 	z.strictObject({kind: z.literal('file'), path: relativePath}),
+	z.strictObject({
+		kind: z.literal('citation'),
+		quote: z.string().min(1).max(MAX_CITATION_QUOTE_LENGTH),
+		comment: z.string().max(MAX_CITATION_COMMENT_LENGTH),
+	}),
 	z.strictObject({
 		kind: z.literal('browser-page'),
 		url: z.string().min(1).max(2_048),
@@ -108,7 +118,17 @@ const workspaceSchemas: {
 		start: z
 			.strictObject({provider: choice.optional(), model: choice.optional()})
 			.optional(),
-		attachments: z.array(attachmentSchema).max(20).optional(),
+		// Cited passages have their own limit on top of the 20 other attachments.
+		attachments: z
+			.array(attachmentSchema)
+			.max(20 + MAX_CITATIONS)
+			.refine(
+				list =>
+					list.filter(item => item.kind === 'citation').length <=
+						MAX_CITATIONS &&
+					list.filter(item => item.kind !== 'citation').length <= 20,
+			)
+			.optional(),
 		followUpClaim: z
 			.strictObject({
 				token: z.uuid(),

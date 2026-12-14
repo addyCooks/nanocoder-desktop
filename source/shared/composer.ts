@@ -10,6 +10,11 @@ export const MAX_COMPOSER_BYTES = 4 * 1024 * 1024;
 export const MAX_STASHES_PER_THREAD = 10;
 export const MAX_STASH_LENGTH = MAX_PROMPT_LENGTH;
 export const MAX_STASH_PREVIEW_LENGTH = 80;
+// A citation is one quoted assistant passage and an optional one-line comment.
+// Longer input is refused, never cut down.
+export const MAX_CITATIONS = 5;
+export const MAX_CITATION_QUOTE_LENGTH = 2_000;
+export const MAX_CITATION_COMMENT_LENGTH = 200;
 
 export const COMPOSER_CHANNELS = {
 	get: 'composer:get',
@@ -20,6 +25,7 @@ export const COMPOSER_CHANNELS = {
 	stashDraft: 'composer:stash-draft',
 	claimStash: 'composer:claim-stash',
 	consumeStash: 'composer:consume-stash',
+	setCitations: 'composer:set-citations',
 } as const;
 
 export type FollowUpClaimMode = 'auto' | 'manual';
@@ -41,9 +47,17 @@ export interface DraftStash {
 	preview: string;
 }
 
+// Quoted assistant text waiting for the next prompt. The renderer picks the id.
+export interface Citation {
+	id: string;
+	quote: string;
+	comment: string;
+}
+
 export interface ComposerThreadState {
 	followUp: QueuedFollowUp | null;
 	stashes: DraftStash[];
+	citations: Citation[];
 }
 
 export type ClaimFollowUpResult =
@@ -74,6 +88,7 @@ export interface ComposerRequests {
 	stashDraft: ThreadRequest & {text: string};
 	claimStash: ThreadRequest & {stashId?: string};
 	consumeStash: ThreadRequest & {stashId: string; claimToken: string};
+	setCitations: ThreadRequest & {citations: Citation[]};
 }
 
 export interface ComposerResults {
@@ -85,6 +100,7 @@ export interface ComposerResults {
 	stashDraft: ComposerThreadState;
 	claimStash: ClaimStashResult;
 	consumeStash: ComposerThreadState;
+	setCitations: ComposerThreadState;
 }
 
 export type ComposerApi = {

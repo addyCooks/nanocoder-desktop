@@ -657,6 +657,12 @@ const comment = {
 	excerpt: '+a\n+b',
 } as const;
 
+const citation = {
+	kind: 'citation',
+	quote: 'a passage',
+	comment: 'why',
+} as const;
+
 test('CHAT-16 attachments are bounded, strict and carry no authority', async t => {
 	const services: WorkspaceServices = {
 		threads: {
@@ -669,6 +675,12 @@ test('CHAT-16 attachments are bounded, strict and carry no authority', async t =
 		[comment],
 		[{kind: 'file', path: 'a.ts'}, comment],
 		[{kind: 'browser-page', url: 'http://localhost:5173/'}],
+		[citation],
+		[{...citation, comment: ''}],
+		[
+			...Array.from({length: 20}, () => ({kind: 'file', path: 'a.ts'})),
+			...Array.from({length: 5}, () => citation),
+		],
 		[],
 	])
 		t.true(
@@ -695,6 +707,16 @@ test('CHAT-16 attachments are bounded, strict and carry no authority', async t =
 		[{...comment, excerpt: 'x'.repeat(20_001)}],
 		[{...comment, side: 'both'}],
 		[{...comment, extra: 1}],
+		Array.from({length: 6}, () => citation),
+		[
+			...Array.from({length: 21}, () => ({kind: 'file', path: 'a.ts'})),
+			citation,
+		],
+		[{...citation, quote: ''}],
+		[{...citation, quote: 'x'.repeat(2_001)}],
+		[{...citation, comment: 'x'.repeat(201)}],
+		[{...citation, extra: 1}],
+		[{kind: 'citation', quote: 'only a quote'}],
 		'not-an-array',
 	]) {
 		const result = await request('promptThread', {

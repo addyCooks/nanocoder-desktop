@@ -12,6 +12,7 @@ import {
 import {
 	type ClaimFollowUpResult,
 	type ClaimStashResult,
+	type Citation,
 	type ComposerThreadState,
 	type DraftStash,
 	type QueuedFollowUp,
@@ -108,6 +109,9 @@ function fakeBridge() {
 				ComposerThreadState
 			>
 		>,
+		setCitations: [] as Array<
+			Waiting<FollowUpScope & {citations: Citation[]}, ComposerThreadState>
+		>,
 	};
 	const hold = <Input, Result>(
 		queue: Array<Waiting<Input, Result>>,
@@ -125,6 +129,7 @@ function fakeBridge() {
 		stashDraft: input => hold(waiting.stashDraft, input),
 		claimStash: input => hold(waiting.claimStash, input),
 		consumeStash: input => hold(waiting.consumeStash, input),
+		setCitations: input => hold(waiting.setCitations, input),
 	};
 	return {bridge, waiting};
 }
@@ -147,7 +152,8 @@ const followUp = (
 const composerState = (
 	value: QueuedFollowUp | null,
 	stashes: DraftStash[] = [],
-): ComposerThreadState => ({followUp: value, stashes});
+	citations: Citation[] = [],
+): ComposerThreadState => ({followUp: value, stashes, citations});
 const threadState = (
 	value: QueuedFollowUp | null,
 	stashes: DraftStash[] = [],
@@ -204,6 +210,7 @@ test('selecting a thread loads its queued follow-up', async t => {
 		loaded: true,
 		followUp: followUp('check the logs', 'armed'),
 		stashes: [],
+		citations: [],
 		pending: false,
 		claiming: null,
 		error: null,
@@ -385,6 +392,46 @@ test('stashing a draft stores it for the selected thread and lists it first', as
 		stash('s1', 'fix the login bug'),
 	]);
 	t.is(controller.getState().error, null);
+});
+
+const cited: Citation = {id: 'c1', quote: 'a quoted line', comment: ''};
+
+test('citations load with the thread and replace the whole list when set (#73)', async t => {
+	const {controller, waiting} = fixture();
+	const opening = controller.select('project', 'thread');
+	next(waiting.get).answer(ok(composerState(null, [], [cited])));
+	await opening;
+	t.deepEqual(controller.getState().citations, [cited]);
+	const writing = controller.setCitations(stashScope, []);
+	t.deepEqual(waiting.setCitations[0].input, {...stashScope, citations: []});
+	next(waiting.setCitations).answer(threadState(null));
+	t.true(await writing);
+	t.deepEqual(controller.getState().citations, []);
+});
+
+test('a refused citation list keeps the shown citations and says why (#73)', async t => {
+	const {controller, waiting} = fixture();
+	const opening = controller.select('project', 'thread');
+	next(waiting.get).answer(ok(composerState(null, [], [cited])));
+	await opening;
+	const writing = controller.setCitations(stashScope, []);
+	next(waiting.setCitations).answer(
+		refused('These citations are over the limits'),
+	);
+	t.false(await writing);
+	t.deepEqual(controller.getState().citations, [cited]);
+	t.is(controller.getState().error, 'These citations are over the limits');
+});
+
+test('clearing the citations of a thread that was left reaches main but is not shown (#73)', async t => {
+	const {controller, waiting} = fixture();
+	await openThread(controller, waiting, 'other', null);
+	const writing = controller.setCitations(stashScope, []);
+	t.deepEqual(waiting.setCitations[0].input, {...stashScope, citations: []});
+	next(waiting.setCitations).answer(threadState(null));
+	t.true(await writing);
+	t.is(controller.getState().threadId, 'other');
+	t.deepEqual(controller.getState().citations, []);
 });
 
 test('a refused stash keeps the existing stashes and shows why', async t => {

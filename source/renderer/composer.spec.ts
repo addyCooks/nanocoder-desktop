@@ -372,3 +372,17 @@ test('the connected composer shows the draft it reads from its store, not one pa
 	t.true(html.includes('draft from the store</textarea>'));
 	t.false(html.includes('retained fixture draft'));
 });
+
+test('#73 cited passages show as removable chips with an optional comment field', t => {
+	const quote = 'a quoted sentence from the reply';
+	const html = render({
+		citations: [{id: 'c1', quote, comment: 'is this still true?'}],
+	});
+	t.true(html.includes('aria-label="cited passages for your next message"'));
+	t.true(html.includes(`title="${quote}"`));
+	t.true(html.includes('aria-label="comment on the cited passage"'));
+	t.true(html.includes('maxLength="200"'));
+	t.true(html.includes('value="is this still true?"'));
+	t.true(html.includes('aria-label="remove cited passage"'));
+	t.false(render().includes('cited passages for your next message'));
+});

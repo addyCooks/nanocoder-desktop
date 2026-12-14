@@ -577,6 +577,24 @@
 	font-size: 13px;
 }
 
+.composer-citation-comment {
+	flex: 1;
+	min-width: 120px;
+	padding: 2px 6px;
+	border: 1px solid var(--colors-stroke);
+	border-radius: 6px;
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface);
+	font: inherit;
+}
+
+.composer-citation-quote {
+	overflow: hidden;
+	max-width: 32ch;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .composer-chip-remove {
 	display: grid;
 	place-items: center;

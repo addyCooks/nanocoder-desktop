@@ -512,6 +512,8 @@ export type PromptAttachment =
 	| {kind: 'file'; path: string}
 	// Main reads the real address and title; this only names the page that was shown.
 	| {kind: 'browser-page'; url: string; expectedTitle?: string}
+	// A passage of an earlier assistant reply, with the user's own comment on it.
+	| {kind: 'citation'; quote: string; comment: string}
 	| {
 			kind: 'review-comment';
 			path: string;

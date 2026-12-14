@@ -9,6 +9,9 @@ import {APP_ORIGIN} from '@/main/security';
 import {
 	COMPOSER_CHANNELS,
 	type ComposerThreadState,
+	MAX_CITATION_COMMENT_LENGTH,
+	MAX_CITATION_QUOTE_LENGTH,
+	MAX_CITATIONS,
 	MAX_FOLLOW_UP_LENGTH,
 	MAX_STASH_LENGTH,
 } from '@/shared/composer';
@@ -55,7 +58,11 @@ function fixture(service?: ComposerStateService) {
 // Records each call and answers with a fixed, empty state.
 function recorder() {
 	const calls: Array<{channel: Channel; request: unknown}> = [];
-	const empty: ComposerThreadState = {followUp: null, stashes: []};
+	const empty: ComposerThreadState = {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	};
 	const record = (channel: Channel, answer: unknown) => (request: unknown) => {
 		calls.push({channel, request});
 		return answer;
@@ -68,6 +75,7 @@ function recorder() {
 		stashDraft: record('stashDraft', empty),
 		claimStash: record('claimStash', {claimed: false, state: empty}),
 		consumeStash: record('consumeStash', empty),
+		setCitations: record('setCitations', empty),
 	} as unknown as ComposerStateService;
 	return {service, calls};
 }
@@ -204,6 +212,7 @@ test('queue, read, claim, hold and clear work through IPC with the real service'
 	const armed: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'armed'},
 		stashes: [],
+		citations: [],
 	};
 	running.add(threadId);
 	t.deepEqual(
@@ -245,11 +254,15 @@ test('queue, read, claim, hold and clear work through IPC with the real service'
 	}
 	t.deepEqual(await f.call('holdFollowUp', {projectId, threadId}), {
 		ok: true,
-		value: {followUp: {text: 'next step', status: 'held'}, stashes: []},
+		value: {
+			followUp: {text: 'next step', status: 'held'},
+			stashes: [],
+			citations: [],
+		},
 	});
 	t.deepEqual(await f.call('clearFollowUp', {projectId, threadId}), {
 		ok: true,
-		value: {followUp: null, stashes: []},
+		value: {followUp: null, stashes: [], citations: []},
 	});
 });
 
@@ -348,6 +361,71 @@ test('stash, claim and consume work through IPC with the real service', async t 
 			stashId: claim.stashId,
 			claimToken: claim.claimToken,
 		}),
-		{ok: true, value: {followUp: null, stashes: []}},
+		{ok: true, value: {followUp: null, stashes: [], citations: []}},
+	);
+});
+
+const citationId = '55555555-5555-4555-8555-555555555555';
+const aCitation = {id: citationId, quote: 'a passage', comment: 'why'};
+
+test('citation schemas refuse bad shapes and over-long text before the service runs (#73)', async t => {
+	const recorded = recorder();
+	const f = fixture(recorded.service);
+	const refusals: unknown[] = [
+		{projectId, threadId},
+		{projectId, threadId, citations: 'none'},
+		{projectId, threadId, citations: [], extra: true},
+		{projectId, threadId, citations: [{...aCitation, id: 'not-a-uuid'}]},
+		{projectId, threadId, citations: [{...aCitation, quote: ''}]},
+		{
+			projectId,
+			threadId,
+			citations: [
+				{...aCitation, quote: 'x'.repeat(MAX_CITATION_QUOTE_LENGTH + 1)},
+			],
+		},
+		{
+			projectId,
+			threadId,
+			citations: [
+				{...aCitation, comment: 'x'.repeat(MAX_CITATION_COMMENT_LENGTH + 1)},
+			],
+		},
+		{projectId, threadId, citations: [{...aCitation, secret: 'smuggled'}]},
+		{
+			projectId,
+			threadId,
+			citations: Array.from({length: MAX_CITATIONS + 1}, () => aCitation),
+		},
+	];
+	for (const payload of refusals) {
+		const result = await f.call('setCitations', payload);
+		t.false(result.ok);
+		if (!result.ok) t.is(result.error.code, 'VALIDATION');
+	}
+	t.is(recorded.calls.length, 0);
+});
+
+test('citations keep their exact text through IPC with the real service (#73)', async t => {
+	const service = createComposerStateService({
+		hasThread: (project, thread) =>
+			project === projectId && thread === threadId,
+		isThreadMutable: () => true,
+		activeTurnId: () => null,
+		isProjectBusy: () => false,
+	});
+	const f = fixture(service);
+	const exact = {...aCitation, quote: '  line one\nline two \r\n', comment: ''};
+	t.deepEqual(
+		await f.call('setCitations', {projectId, threadId, citations: [exact]}),
+		{ok: true, value: {followUp: null, stashes: [], citations: [exact]}},
+	);
+	t.deepEqual(await f.call('get', {projectId, threadId}), {
+		ok: true,
+		value: {followUp: null, stashes: [], citations: [exact]},
+	});
+	t.deepEqual(
+		await f.call('setCitations', {projectId, threadId, citations: []}),
+		{ok: true, value: {followUp: null, stashes: [], citations: []}},
 	);
 });

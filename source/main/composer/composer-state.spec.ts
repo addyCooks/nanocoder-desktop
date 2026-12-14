@@ -7,6 +7,9 @@ import {IpcFailure} from '@/main/ipc/handle-request';
 import {
 	type ClaimFollowUpResult,
 	type ComposerThreadState,
+	MAX_CITATION_COMMENT_LENGTH,
+	MAX_CITATION_QUOTE_LENGTH,
+	MAX_CITATIONS,
 	MAX_COMPOSER_BYTES,
 	MAX_COMPOSER_THREADS,
 	MAX_FOLLOW_UP_LENGTH,
@@ -139,6 +142,7 @@ test('queueFollowUp stores a held follow-up when no turn is running', t => {
 	t.deepEqual(service.queueFollowUp({...ref, text: 'next step'}), {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -149,6 +153,7 @@ test('a new follow-up replaces the previous one for the same thread', t => {
 	t.deepEqual(f.service.queueFollowUp({...ref, text: 'second'}), {
 		followUp: {text: 'second', status: 'armed'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -158,6 +163,7 @@ test('a view-only thread cannot release its follow-up, but the user can discard 
 	const kept: ComposerThreadState = {
 		followUp: {text: 'kept', status: 'armed'},
 		stashes: [],
+		citations: [],
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
 		claimed: false,
@@ -167,7 +173,11 @@ test('a view-only thread cannot release its follow-up, but the user can discard 
 		claimed: false,
 		state: kept,
 	});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.clearFollowUp(ref), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
 });
 
 test('a thread cannot queue while another thread in its project runs (CHAT-17)', t => {
@@ -176,7 +186,7 @@ test('a thread cannot queue while another thread in its project runs (CHAT-17)',
 	refused(t, 'BUSY', () =>
 		f.service.queueFollowUp({...ref, text: 'next step'}),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('a running turn in another project does not block a follow-up', t => {
@@ -186,6 +196,7 @@ test('a running turn in another project does not block a follow-up', t => {
 	t.deepEqual(f.service.queueFollowUp({...ref, text: 'next step'}), {
 		followUp: {text: 'next step', status: 'armed'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -199,6 +210,7 @@ test('follow-ups are keyed by project as well as thread', t => {
 	t.deepEqual(f.service.get({projectId: projectB, threadId: threadA}), {
 		followUp: null,
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -220,7 +232,11 @@ test('no more than 128 threads hold a follow-up at once', t => {
 	refused(t, 'LIMIT', () =>
 		f.service.queueFollowUp({...extra, text: 'next step'}),
 	);
-	t.deepEqual(f.service.get(extra), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(extra), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
 	// A thread that already holds a follow-up can still replace it at the limit.
 	t.is(
 		f.service.queueFollowUp({
@@ -254,7 +270,7 @@ test('the byte cap is inclusive, and a replacement counts only its size change',
 	refused(t, 'LIMIT', () => queue(fits + 2, 'w'));
 	t.deepEqual(
 		f.service.get({projectId: projectA, threadId: `thread-${fits + 2}`}),
-		{followUp: null, stashes: []},
+		{followUp: null, stashes: [], citations: []},
 	);
 });
 
@@ -265,7 +281,11 @@ test('an auto claim waits for a natural end even when the project looks idle', t
 	f.end(projectA, threadA);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
+		state: {
+			followUp: {text: 'next step', status: 'armed'},
+			stashes: [],
+			citations: [],
+		},
 	});
 });
 
@@ -275,7 +295,11 @@ test('a turn waiting for approval keeps its follow-up in both modes', t => {
 	f.service.queueFollowUp({...ref, text: 'next step'});
 	const kept: ClaimFollowUpResult = {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
+		state: {
+			followUp: {text: 'next step', status: 'armed'},
+			stashes: [],
+			citations: [],
+		},
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), kept);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'manual'}), kept);
@@ -287,7 +311,11 @@ test('claims wait while any thread in the project runs', t => {
 	f.start(projectA, threadB, 'turn-b');
 	const kept: ClaimFollowUpResult = {
 		claimed: false,
-		state: {followUp: {text: 'next step', status: 'armed'}, stashes: []},
+		state: {
+			followUp: {text: 'next step', status: 'armed'},
+			stashes: [],
+			citations: [],
+		},
 	};
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), kept);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'manual'}), kept);
@@ -304,7 +332,7 @@ test('claims wait while any thread in the project runs', t => {
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('an interrupted turn holds its follow-up, so only a manual claim releases it', t => {
@@ -316,6 +344,7 @@ test('an interrupted turn holds its follow-up, so only a manual claim releases i
 	const held: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	};
 	t.deepEqual(f.service.get(ref), held);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
@@ -334,7 +363,7 @@ test('an interrupted turn holds its follow-up, so only a manual claim releases i
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('a replacement follow-up is bound to the turn running when it was queued', t => {
@@ -359,7 +388,7 @@ test('a replacement follow-up is bound to the turn running when it was queued', 
 			'second',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('duplicate auto claim tokens can only be consumed once', t => {
@@ -395,6 +424,7 @@ test('holdFollowUp and onTurnStarted hold a stale armed follow-up so it cannot a
 	t.deepEqual(f.service.holdFollowUp(ref), {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 	t.false(
 		f.consumeClaim(
@@ -409,6 +439,7 @@ test('holdFollowUp and onTurnStarted hold a stale armed follow-up so it cannot a
 	t.deepEqual(g.service.get(ref), {
 		followUp: {text: 'from turn 1', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 	t.false(g.service.claimFollowUp({...ref, mode: 'auto'}).claimed);
 });
@@ -419,6 +450,7 @@ test('a reload after a natural end holds the follow-up for a manual claim only',
 	const held: ComposerThreadState = {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	};
 	t.deepEqual(f.service.get(ref), held);
 	t.deepEqual(f.service.claimFollowUp({...ref, mode: 'auto'}), {
@@ -437,7 +469,7 @@ test('a reload after a natural end holds the follow-up for a manual claim only',
 			'next step',
 		),
 	);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('a natural end reported after a reload does not arm a held follow-up', t => {
@@ -451,6 +483,7 @@ test('a natural end reported after a reload does not arm a held follow-up', t =>
 	t.deepEqual(f.service.get(ref), {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -458,9 +491,17 @@ test('clearFollowUp removes the follow-up and can be repeated', t => {
 	const f = fixture();
 	f.start(projectA, threadA, 'turn-1');
 	f.service.queueFollowUp({...ref, text: 'next step'});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
-	t.deepEqual(f.service.clearFollowUp(ref), {followUp: null, stashes: []});
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.clearFollowUp(ref), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
+	t.deepEqual(f.service.clearFollowUp(ref), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 });
 
 test('clearThread and clearProject remove only their own follow-ups', t => {
@@ -471,16 +512,22 @@ test('clearThread and clearProject remove only their own follow-ups', t => {
 		f.service.queueFollowUp({...target, text: 'next step'});
 	}
 	f.service.clearThread(projectA, threadA);
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 	t.deepEqual(f.service.get(sibling), {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 	f.service.clearProject(projectA);
-	t.deepEqual(f.service.get(sibling), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(sibling), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
 	t.deepEqual(f.service.get(other), {
 		followUp: {text: 'next step', status: 'held'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -493,10 +540,11 @@ test('dispose clears every follow-up', t => {
 		text: 'second',
 	});
 	f.service.dispose();
-	t.deepEqual(f.service.get(ref), {followUp: null, stashes: []});
+	t.deepEqual(f.service.get(ref), {followUp: null, stashes: [], citations: []});
 	t.deepEqual(f.service.get({projectId: projectB, threadId: threadC}), {
 		followUp: null,
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -521,7 +569,7 @@ test('a queue arriving for the previous turn cannot replace one for the active t
 const unknownId = '99999999-9999-4999-8999-999999999999';
 const fakeToken = '88888888-8888-4888-8888-888888888888';
 const emojiDraft = '😀'.repeat(MAX_STASH_LENGTH / 2);
-const emptyView = {followUp: null, stashes: []};
+const emptyView = {followUp: null, stashes: [], citations: []};
 
 function idAt(ids: readonly string[], index: number): string {
 	const id = ids[index];
@@ -847,6 +895,7 @@ test('stashing and restoring never queue or send a follow-up', t => {
 	t.deepEqual(f.service.get(ref), {
 		followUp: {text: 'armed text', status: 'armed'},
 		stashes: [],
+		citations: [],
 	});
 });
 
@@ -857,4 +906,124 @@ test('stash IDs are random, so identical drafts stay separate', t => {
 	t.is(second.stashes.length, 2);
 	t.not(second.stashes[0]?.id, second.stashes[1]?.id);
 	t.is(second.stashes[1]?.id, newestStashId(first));
+});
+
+const quoted = (id: number, quote = `quote ${id}`, comment = '') => ({
+	id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
+	quote,
+	comment,
+});
+
+test('citation limits are the ones set for issue #73', t => {
+	t.is(MAX_CITATIONS, 5);
+	t.is(MAX_CITATION_QUOTE_LENGTH, 2_000);
+	t.is(MAX_CITATION_COMMENT_LENGTH, 200);
+});
+
+test('setCitations replaces the thread list, keeps exact text and frees it when emptied (#73)', t => {
+	const {service} = fixture();
+	const first = [quoted(1, '  spaced\nquote  ', 'why')];
+	t.deepEqual(
+		service.setCitations({...ref, citations: first}).citations,
+		first,
+	);
+	t.deepEqual(service.get(ref).citations, first);
+	const second = [quoted(2), quoted(3, 'another', 'note')];
+	t.deepEqual(
+		service.setCitations({...ref, citations: second}).citations,
+		second,
+	);
+	t.deepEqual(service.setCitations({...ref, citations: []}), {
+		followUp: null,
+		stashes: [],
+		citations: [],
+	});
+	t.deepEqual(service.get(ref), emptyView);
+});
+
+test('citations over the limits are refused with LIMIT and never cut down (#73)', t => {
+	const {service} = fixture();
+	const kept = [quoted(1)];
+	service.setCitations({...ref, citations: kept});
+	const tooMany = Array.from({length: MAX_CITATIONS + 1}, (_, i) =>
+		quoted(i + 1),
+	);
+	refused(t, 'LIMIT', () => service.setCitations({...ref, citations: tooMany}));
+	refused(t, 'LIMIT', () =>
+		service.setCitations({
+			...ref,
+			citations: [quoted(2, 'x'.repeat(MAX_CITATION_QUOTE_LENGTH + 1))],
+		}),
+	);
+	refused(t, 'LIMIT', () =>
+		service.setCitations({
+			...ref,
+			citations: [quoted(2, 'ok', 'x'.repeat(MAX_CITATION_COMMENT_LENGTH + 1))],
+		}),
+	);
+	refused(t, 'LIMIT', () =>
+		service.setCitations({...ref, citations: [quoted(2, '')]}),
+	);
+	refused(t, 'LIMIT', () =>
+		service.setCitations({...ref, citations: [quoted(2), quoted(2)]}),
+	);
+	// Exactly at the limits is allowed.
+	const full = Array.from({length: MAX_CITATIONS}, (_, i) =>
+		quoted(
+			i + 1,
+			'x'.repeat(MAX_CITATION_QUOTE_LENGTH),
+			'y'.repeat(MAX_CITATION_COMMENT_LENGTH),
+		),
+	);
+	t.is(service.setCitations({...ref, citations: full}).citations.length, 5);
+	t.is(service.get(ref).citations.length, 5);
+});
+
+test('citations are kept per thread and survive holds, turns and follow-ups (#73)', t => {
+	const f = endedFollowUp('armed text');
+	const other = {projectId: projectA, threadId: threadB};
+	f.service.setCitations({...ref, citations: [quoted(1)]});
+	t.deepEqual(f.service.get(other).citations, []);
+	f.service.holdProject(projectA);
+	f.service.onTurnStarted(projectA, threadA, 'turn-2');
+	f.service.onTurnInterrupted(projectA, threadA);
+	t.deepEqual(f.service.get(ref).citations, [quoted(1)]);
+	// Setting citations never queues, claims or sends a follow-up.
+	t.is(f.service.get(ref).followUp?.text, 'armed text');
+});
+
+test('citations are refused for unknown or view-only threads (#73)', t => {
+	const f = fixture();
+	refused(t, 'NOT_FOUND', () =>
+		f.service.setCitations({
+			projectId: projectA,
+			threadId: 'not-a-thread',
+			citations: [quoted(1)],
+		}),
+	);
+	f.service.setCitations({...ref, citations: [quoted(1)]});
+	f.makeViewOnly(projectA, threadA);
+	refused(t, 'DENIED', () => f.service.setCitations({...ref, citations: []}));
+	t.deepEqual(f.service.get(ref).citations, [quoted(1)]);
+});
+
+test('clearThread, clearProject and dispose remove citations and free their bytes (#73)', t => {
+	const f = fixture();
+	const big = [quoted(1, 'x'.repeat(MAX_CITATION_QUOTE_LENGTH))];
+	f.service.setCitations({...ref, citations: big});
+	f.service.setCitations({
+		projectId: projectB,
+		threadId: threadC,
+		citations: [quoted(2)],
+	});
+	f.service.clearThread(projectA, threadA);
+	t.deepEqual(f.service.get(ref), emptyView);
+	f.service.clearProject(projectB);
+	t.deepEqual(
+		f.service.get({projectId: projectB, threadId: threadC}),
+		emptyView,
+	);
+	f.service.setCitations({...ref, citations: big});
+	f.service.dispose();
+	t.deepEqual(f.service.get(ref), emptyView);
 });

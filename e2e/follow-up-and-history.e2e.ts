@@ -747,3 +747,160 @@ test('CHAT-08 CHAT-16 Linux basic storage preserves replay and live recall witho
 		{edits: [savePrompts, replayPrompts], linuxPasswordStore: 'basic'},
 	);
 });
+
+const citeButton = (page: Page) =>
+	page.getByRole('button', {name: 'cite selected text', exact: true});
+const citedList = (page: Page) =>
+	page.getByRole('list', {name: 'cited passages for your next message'});
+const citeComment = (page: Page) =>
+	citedList(page).getByRole('textbox', {name: 'comment on the cited passage'});
+
+async function firstReply(page: Page) {
+	await enter(page, 'First fixture turn');
+	const reply = page.locator('[data-cite-body]').first();
+	await expect(reply).toContainText('files fixture done');
+	return reply;
+}
+
+test('#73 a cited passage is offered only inside one assistant reply, sent once with its comment, and never stored', async () => {
+	const quote = 'files fixture done';
+	const comment = 'CITE_73_COMMENT_NEVER_PERSIST';
+	await withProject(
+		'files',
+		async ({page}) => {
+			const reply = await firstReply(page);
+			await expect(citeButton(page)).toHaveCount(0);
+			// Not the user's own message, and not a selection across messages.
+			await userMessages(page, 'First fixture turn').selectText();
+			await expect(citeButton(page)).toHaveCount(0);
+			await page.getByRole('list', {name: 'conversation'}).selectText();
+			await expect(citeButton(page)).toHaveCount(0);
+
+			await reply.selectText();
+			await citeButton(page).click();
+			await expect(citedList(page).getByTitle(quote)).toBeVisible();
+			await expect(citeButton(page)).toHaveCount(0);
+			await citeComment(page).fill(comment);
+			await citeComment(page).press('Enter');
+			await expect(message(page)).toBeFocused();
+
+			await message(page).fill('please check this passage');
+			await message(page).press('Enter');
+			const received = page
+				.locator('.gate-message-agent')
+				.filter({hasText: 'Passage cited from an earlier reply'});
+			await expect(received).toHaveCount(1);
+			await expect(received).toContainText(quote);
+			await expect(received).toContainText(comment);
+			// It goes with one message only.
+			await expect(citedList(page)).toHaveCount(0);
+			await message(page).fill('and a second message');
+			await message(page).press('Enter');
+			await expect(userMessages(page, 'and a second message')).toBeVisible();
+			await expect(
+				page.getByText(/Passage cited from an earlier reply/),
+			).toHaveCount(1);
+		},
+		{privateText: comment},
+	);
+});
+
+test('#73 SEC-07 cited passages survive reload, can be removed, and are discarded on quit', async () => {
+	const quote = 'a quoted line from the reply';
+	await withProject('ok', async (capture, folder) => {
+		const {page} = capture;
+		const connected = await page.evaluate(() =>
+			(window as unknown as {desktop: DesktopApi}).desktop.connectNanocoder(),
+		);
+		expect(connected.ok && connected.value.status).toBe('connected');
+		await showDraftInRail(page);
+		const scope = await page.evaluate(async () => {
+			const {desktop} = window as unknown as {desktop: DesktopApi};
+			const ui = await desktop.getUiState({});
+			if (!ui.ok || !ui.value.activeProjectId || !ui.value.activeThreadId)
+				throw new Error('Missing active fixture thread');
+			return {
+				projectId: ui.value.activeProjectId,
+				threadId: ui.value.activeThreadId,
+			};
+		});
+		const held = (target: Page) =>
+			target.evaluate(async request => {
+				const {desktop} = window as unknown as {desktop: DesktopApi};
+				const state = await desktop.composer.get(request);
+				return state.ok ? state.value.citations.map(item => item.quote) : null;
+			}, scope);
+		const openThread = (target: Page) =>
+			target
+				.locator(`[data-thread-id="${scope.threadId}"] .thread-open`)
+				.click();
+		const stored = await page.evaluate(
+			async ([request, text]) => {
+				const {desktop} = window as unknown as {desktop: DesktopApi};
+				return desktop.composer.setCitations({
+					...(request as ThreadRequest),
+					citations: [
+						{id: crypto.randomUUID(), quote: text as string, comment: 'kept'},
+					],
+				});
+			},
+			[scope, quote],
+		);
+		expect(stored.ok).toBe(true);
+
+		await openSeededProject(page, folder);
+		await openThread(page);
+		await expect(citedList(page).getByTitle(quote)).toBeVisible();
+		await expect(citeComment(page)).toHaveValue('kept');
+
+		await citedList(page)
+			.getByRole('button', {name: 'remove cited passage', exact: true})
+			.click();
+		await expect(citedList(page)).toHaveCount(0);
+		await expect(message(page)).toBeFocused();
+		expect(await held(page)).toEqual([]);
+		await openSeededProject(page, folder);
+		await openThread(page);
+		await expect(message(page)).toBeEnabled();
+		await expect(citedList(page)).toHaveCount(0);
+
+		await page.evaluate(
+			async ([request, text]) => {
+				const {desktop} = window as unknown as {desktop: DesktopApi};
+				await desktop.composer.setCitations({
+					...(request as ThreadRequest),
+					citations: [
+						{id: crypto.randomUUID(), quote: text as string, comment: ''},
+					],
+				});
+			},
+			[scope, quote],
+		);
+		expect(await held(page)).toEqual([quote]);
+
+		await capture.restart();
+		await openSeededProject(capture.page, folder, async () => {});
+		expect(await held(capture.page)).toEqual([]);
+	});
+});
+
+test('#73 citations stop at five passages and a passage over the limit is refused', async () => {
+	test.setTimeout(90_000);
+	await withProject('files', async ({page}) => {
+		const reply = await firstReply(page);
+		for (let count = 1; count <= 5; count++) {
+			await reply.selectText();
+			await citeButton(page).click();
+			await expect(citedList(page).getByRole('listitem')).toHaveCount(count);
+		}
+		await reply.selectText();
+		await citeButton(page).click();
+		// Earlier notices are shown first, one after the other.
+		await expect(
+			page.getByRole('status', {name: 'notification'}),
+		).toContainText('you can cite up to 5 passages in one message', {
+			timeout: 30_000,
+		});
+		await expect(citedList(page).getByRole('listitem')).toHaveCount(5);
+	});
+});

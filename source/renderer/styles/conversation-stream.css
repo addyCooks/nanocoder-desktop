@@ -41,7 +41,8 @@
 	margin-bottom: var(--spacing-xs);
 }
 
-.stream-copy {
+.stream-copy,
+.stream-cite {
 	display: inline-flex;
 	align-items: center;
 	gap: var(--spacing-xs);
@@ -57,7 +58,9 @@
 }
 
 .stream-copy:hover,
-.stream-copy:focus-visible {
+.stream-copy:focus-visible,
+.stream-cite:hover,
+.stream-cite:focus-visible {
 	color: var(--colors-on-surface);
 	background: var(--colors-surface-elevated);
 }
@@ -412,7 +415,8 @@ details[open] > summary .stream-disclosure::before {
 	margin: 2px 0 0;
 	font-size: var(--typography-meta-font-size);
 }
-.stream-copy {
+.stream-copy,
+.stream-cite {
 	background: transparent;
 	border-color: transparent;
 }

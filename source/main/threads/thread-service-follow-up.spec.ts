@@ -220,7 +220,11 @@ test('natural end_turn allows one atomic auto-claim of an armed follow-up (#70)'
 	// While running, auto-claim must not release.
 	t.deepEqual(composer.claimFollowUp({...scope, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: correction, status: 'armed'}, stashes: []},
+		state: {
+			followUp: {text: correction, status: 'armed'},
+			stashes: [],
+			citations: [],
+		},
 	});
 
 	await service.answerThreadPermission({
@@ -396,7 +400,11 @@ test('cancelling a running turn holds the follow-up so only manual claim release
 	});
 	t.deepEqual(composer.claimFollowUp({...scope, mode: 'auto'}), {
 		claimed: false,
-		state: {followUp: {text: 'held after cancel', status: 'held'}, stashes: []},
+		state: {
+			followUp: {text: 'held after cancel', status: 'held'},
+			stashes: [],
+			citations: [],
+		},
 	});
 	const claim = composer.claimFollowUp({...scope, mode: 'manual'});
 	t.true(claim.claimed);
@@ -521,6 +529,7 @@ test('a non-end_turn stop reason holds the follow-up instead of auto-claiming it
 		claimed: false,
 		state: {
 			stashes: [],
+			citations: [],
 			followUp: {text: 'must stay held on max_tokens', status: 'held'},
 		},
 	});
