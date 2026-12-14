@@ -1504,7 +1504,8 @@ export function App() {
 		/>
 	);
 
-	const threadDialogData: ThreadDialogData = {
+	// Built only when a dialog is open, not on every render.
+	const threadDialogData = (): ThreadDialogData => ({
 		threads: workspace.threads,
 		projectName: currentProject?.displayName ?? 'selected project',
 		pending,
@@ -1528,8 +1529,11 @@ export function App() {
 			},
 			deleteHistory: controls.deleteHistory,
 		},
-	};
-	const workspaceDialogData: Omit<WorkspaceDialogsProps, 'kind' | 'onClose'> = {
+	});
+	const workspaceDialogData = (): Omit<
+		WorkspaceDialogsProps,
+		'kind' | 'onClose'
+	> => ({
 		usage: thread ? {title: thread.title, transcripts: controls} : null,
 		projects: {
 			projects: projectControls.projects,
@@ -1601,7 +1605,7 @@ export function App() {
 			mac,
 		},
 		browserController: browser.controller,
-	};
+	});
 
 	return (
 		<OverlayProvider
@@ -1632,10 +1636,14 @@ export function App() {
 					<WorkspaceDialogs
 						kind={request}
 						onClose={api.close}
-						{...workspaceDialogData}
+						{...workspaceDialogData()}
 					/>
 				) : (
-					<ThreadDialogs request={request} data={threadDialogData} api={api} />
+					<ThreadDialogs
+						request={request}
+						data={threadDialogData()}
+						api={api}
+					/>
 				)
 			}
 			threads={threadSearchPalette({

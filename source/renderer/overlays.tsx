@@ -609,7 +609,9 @@ export function OverlayProvider({
 			run: () => open('shortcuts'),
 		},
 	];
-	const groups = filterPalette(commands, threads, query);
+	// The results are only read while the palette is open.
+	const groups =
+		current === 'palette' ? filterPalette(commands, threads, query) : [];
 	const filtered = groups.flatMap(group => group.results);
 	const resultKey = (result: (typeof filtered)[number]) =>
 		`${result.kind}-${result.id}`;

@@ -39,6 +39,27 @@ test('a closed overlay provider renders no dialog content and never asks for one
 	t.false(/<dialog[^>]* open/.test(html));
 });
 
+test('a closed overlay provider does not build palette results', t => {
+	let reads = 0;
+	const action = {
+		id: 'probe',
+		get label() {
+			reads++;
+			return 'probe';
+		},
+		icon: 'search' as const,
+		run() {},
+	};
+	renderToStaticMarkup(
+		createElement(OverlayProvider, {
+			actions: [action],
+			renderDialog: () => null,
+			children: null,
+		}),
+	);
+	t.is(reads, 0);
+});
+
 test('#74 the palette button exposes the configured shortcut in its hint and accessibility metadata', t => {
 	const html = renderToStaticMarkup(
 		createElement(OverlayProvider, {
