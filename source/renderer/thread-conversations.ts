@@ -111,10 +111,12 @@ export function createThreadConversations(options: {
 	const emitDraft = () => {
 		if (!disposed) for (const listener of draftListeners) listener();
 	};
+	const transcriptListeners = new Set<() => void>();
 	const emit = () => {
 		if (disposed) return;
 		options.onChange(state());
 		emitDraft();
+		for (const listener of transcriptListeners) listener();
 	};
 	const allowed = (threadId: string) =>
 		!disposed && projectId !== null && !removed.has(key(threadId));
@@ -336,6 +338,13 @@ export function createThreadConversations(options: {
 			draftListeners.add(listener);
 			return () => {
 				draftListeners.delete(listener);
+			};
+		},
+		getTranscript: () => view(activeThreadId).transcript,
+		subscribeTranscript(listener: () => void) {
+			transcriptListeners.add(listener);
+			return () => {
+				transcriptListeners.delete(listener);
 			};
 		},
 		receive(event: Extract<ProjectEvent, {type: 'turn'}>) {
