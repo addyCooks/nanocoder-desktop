@@ -595,3 +595,17 @@ export function Composer(props: ComposerProps) {
 		</>
 	);
 }
+
+// Reads the draft itself, so typing re-renders the composer alone and not the
+// app that holds it.
+export function ConnectedComposer({
+	subscribeDraft,
+	getDraft,
+	...props
+}: Omit<ComposerProps, 'draft'> & {
+	subscribeDraft(listener: () => void): () => void;
+	getDraft(): string;
+}) {
+	const draft = React.useSyncExternalStore(subscribeDraft, getDraft, getDraft);
+	return <Composer {...props} draft={draft} />;
+}

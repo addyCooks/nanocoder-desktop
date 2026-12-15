@@ -57,6 +57,9 @@ const isPreDispatchResult = (
 	'preDispatch' in result.error &&
 	result.error.preDispatch === true;
 
+// A write that touches only these fields leaves the shared state unchanged.
+const DRAFT_ONLY = new Set(['draft', 'unconfirmedFailure']);
+
 export function createThreadConversations(options: {
 	onChange(state: ThreadConversationState): void;
 	clock?: StreamBatchClock;
@@ -104,8 +107,14 @@ export function createThreadConversations(options: {
 		const {transcript, draft, turn, cancellation} = view(activeThreadId);
 		return {projectId, activeThreadId, transcript, draft, turn, cancellation};
 	};
+	const draftListeners = new Set<() => void>();
+	const emitDraft = () => {
+		if (!disposed) for (const listener of draftListeners) listener();
+	};
 	const emit = () => {
-		if (!disposed) options.onChange(state());
+		if (disposed) return;
+		options.onChange(state());
+		emitDraft();
 	};
 	const allowed = (threadId: string) =>
 		!disposed && projectId !== null && !removed.has(key(threadId));
@@ -154,7 +163,10 @@ export function createThreadConversations(options: {
 		views.delete(viewKey);
 		views.set(viewKey, next);
 		trim(viewKey);
-		emit();
+		// Typing changes only the draft. Its readers follow it through
+		// subscribeDraft, so a keystroke does not push a new state to the app.
+		if (Object.keys(patch).every(name => DRAFT_ONLY.has(name))) emitDraft();
+		else emit();
 	};
 	const editDraft = (viewKey: string, draft: string) => {
 		const pending = views.get(viewKey)?.unconfirmedFailure;
@@ -318,6 +330,13 @@ export function createThreadConversations(options: {
 		setDraft(draft: string) {
 			if (!activeThreadId || !allowed(activeThreadId)) return;
 			editDraft(key(activeThreadId), draft);
+		},
+		getDraft: () => view(activeThreadId).draft,
+		subscribeDraft(listener: () => void) {
+			draftListeners.add(listener);
+			return () => {
+				draftListeners.delete(listener);
+			};
 		},
 		receive(event: Extract<ProjectEvent, {type: 'turn'}>) {
 			if (event.projectId !== projectId || !allowed(event.threadId)) return;
