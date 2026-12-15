@@ -526,3 +526,24 @@ test('FILE-03 openInProject opens a changed file in review with a target line an
 	f.controller.clearSelection();
 	t.is(f.controller.getState().targetLine, null);
 });
+
+test('GIT-06 a subscriber hears each change until it unsubscribes or the controller is disposed', async t => {
+	const f = fixture();
+	let heard = 0;
+	const stop = f.controller.subscribe(() => heard++);
+	f.controller.select('p');
+	await f.flush();
+	const afterSelect = heard;
+	t.true(afterSelect > 0);
+	f.controller.setFilter('staged');
+	t.is(heard, afterSelect + 1);
+	t.is(f.controller.getState().filter, 'staged');
+	stop();
+	f.controller.setFilter('touched');
+	t.is(heard, afterSelect + 1);
+	let late = 0;
+	f.controller.subscribe(() => late++);
+	f.controller.dispose();
+	f.controller.setFilter('all');
+	t.is(late, 0);
+});

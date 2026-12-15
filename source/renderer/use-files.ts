@@ -1,33 +1,47 @@
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import {
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+	useSyncExternalStore,
+} from 'react';
 import {
 	emptyFilesState,
 	FilesController,
-	type FilesState,
 	flattenTree,
 } from '@/renderer/files-controller';
 
+const noSubscription = () => () => {};
+const idle = emptyFilesState(null);
+
+// The app holds the controller and its actions but not the tree, so listing,
+// expanding and previewing re-render the workbench alone.
 export function useFiles(projectId: string | null, enabled: boolean) {
-	const [state, setState] = useState<FilesState>(() => emptyFilesState(null));
+	const [model, setModel] = useState<FilesController | null>(null);
 	const controller = useRef<FilesController | null>(null);
 	useEffect(() => {
-		const next = new FilesController(window.desktop.files, setState, path =>
-			window.confirm(
-				`${path.split('/').at(-1) ?? path} has unsaved changes. Discard them?`,
-			),
+		const next = new FilesController(
+			window.desktop.files,
+			() => {},
+			path =>
+				window.confirm(
+					`${path.split('/').at(-1) ?? path} has unsaved changes. Discard them?`,
+				),
 		);
 		controller.current = next;
+		setModel(next);
 		return () => {
 			next.dispose();
 			controller.current = null;
+			setModel(current => (current === next ? null : current));
 		};
 	}, []);
 	useEffect(() => {
 		controller.current?.select(enabled ? projectId : null);
 	}, [projectId, enabled]);
-	const rows = useMemo(() => flattenTree(state), [state]);
 	return {
-		state,
-		rows,
+		controller: model,
 		toggle: useCallback((path: string) => controller.current?.toggle(path), []),
 		focus: useCallback(
 			(path: string | null) => controller.current?.focus(path),
@@ -56,4 +70,21 @@ export function useFiles(projectId: string | null, enabled: boolean) {
 			void controller.current?.refresh();
 		}, []),
 	};
+}
+
+export function useFilesView(controller: FilesController | null) {
+	const state = useSyncExternalStore(
+		controller?.subscribe ?? noSubscription,
+		controller?.getState ?? (() => idle),
+	);
+	const rows = useMemo(() => flattenTree(state), [state]);
+	return {state, rows};
+}
+
+// The app follows only whether a preview is open, to give the editor the window.
+export function useFilesPreviewOpen(controller: FilesController | null) {
+	return useSyncExternalStore(
+		controller?.subscribe ?? noSubscription,
+		() => controller?.getState().preview !== null,
+	);
 }

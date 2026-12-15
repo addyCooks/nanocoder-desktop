@@ -109,7 +109,7 @@ import {TrustFeedback} from '@/renderer/trust-feedback';
 import {Button, Card, StatusBadge} from '@/renderer/ui';
 import {useBrowser} from '@/renderer/use-browser';
 import {useDiagnosticReview} from '@/renderer/use-diagnostic-review';
-import {useFiles} from '@/renderer/use-files';
+import {useFiles, useFilesPreviewOpen} from '@/renderer/use-files';
 import {useFollowUp} from '@/renderer/use-follow-up';
 import {useModalOpen} from '@/renderer/use-modal-open';
 import {
@@ -120,7 +120,7 @@ import {useProjectControls} from '@/renderer/use-project-controls';
 import {useProjects} from '@/renderer/use-projects';
 import {useRegionFocus} from '@/renderer/use-region-focus';
 import {useRetentionWarnings} from '@/renderer/use-retention-warnings';
-import {useReview} from '@/renderer/use-review';
+import {useReview, useReviewTextDiff} from '@/renderer/use-review';
 import {useSessionImports} from '@/renderer/use-session-imports';
 import {useOncePerOpen, useSettings} from '@/renderer/use-settings';
 import {useStartModels} from '@/renderer/use-start-models';
@@ -312,8 +312,8 @@ export function App() {
 		currentProject?.trusted === true;
 	const inspectorOpen = browserTabOpen || filesTabOpen;
 	const files = useFiles(projectId, filesTabOpen);
-	const editorOpen =
-		filesTabOpen && inspector === 'files' && files.state.preview !== null;
+	const filesPreviewOpen = useFilesPreviewOpen(files.controller);
+	const editorOpen = filesTabOpen && inspector === 'files' && filesPreviewOpen;
 	const [takeover, setTakeover] = useState(false);
 	const [panelFullRequested, setPanelFull] = useState(false);
 	const panelFull = panelFullRequested && inspectorOpen;
@@ -441,10 +441,9 @@ export function App() {
 		liveFind.activeIndex >= 0
 			? liveFind.matches[liveFind.activeIndex]
 			: undefined;
+	const reviewTextDiff = useReviewTextDiff(reviewPanel.controller);
 	const reviewDiffOpen =
-		inspectorOpen &&
-		inspector === 'review' &&
-		reviewPanel.state.diff?.value?.kind === 'text';
+		inspectorOpen && inspector === 'review' && reviewTextDiff;
 	useLayoutEffect(() => {
 		if (!findFocus) return;
 		findInput.current?.focus();

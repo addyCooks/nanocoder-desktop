@@ -2831,6 +2831,11 @@ for (const mode of [
 		t.is(supervisor.getConnection(project.id), connection);
 		const methods = (target: NanocoderConnection) =>
 			fakeEvents(target.stderr.lines()).map(event => event.method);
+		if (mode !== 'no-resume')
+			await waitForFakeEvent(
+				connection,
+				event => event.method === 'session/resume',
+			);
 		t.false(methods(connection).includes('session/new'));
 		t.false(methods(connection).includes('session/prompt'));
 		t.is(methods(connection).includes('session/resume'), mode !== 'no-resume');
