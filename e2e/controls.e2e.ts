@@ -520,6 +520,8 @@ test('an unprompted current config notification updates the mounted selection an
 	await input.fill('fixture session before unprompted config');
 	await input.press('Enter');
 	await expect(input).toHaveValue('');
+	// The supervisor start reloads controls once it is ready; wait for that to settle before reads are forbidden.
+	await expect(turnEnded(page)).toBeVisible();
 	const model = page.getByRole('combobox', {
 		name: 'model for every thread in project project',
 		exact: true,
