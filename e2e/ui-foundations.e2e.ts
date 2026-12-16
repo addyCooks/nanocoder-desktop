@@ -228,13 +228,10 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 		name: 'command palette',
 		exact: true,
 	});
-	const terminal = page.getByRole('button', {
-		name: 'open terminal',
-		exact: true,
-	});
-	await expect(terminal).toHaveAttribute('aria-expanded', 'false');
+	await expect(page.getByRole('button', {name: 'open terminal'})).toHaveCount(
+		0,
+	);
 	await expect(page.locator('.shell-bottom-panel')).toHaveCount(0);
-	const rail = page.getByRole('region', {name: 'project threads'});
 	const input = page.getByRole('textbox', {name: 'message'});
 	const send = page.getByRole('button', {name: 'send', exact: true});
 	const mode = page.getByRole('combobox', {
@@ -243,16 +240,17 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 	});
 	const focusOrder = [
 		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Manage projects', exact: true}),
 		page.getByRole('button', {name: 'Collapse project threads'}),
 		switcher,
 		page.getByRole('button', {name: 'Project actions'}),
-		rail.locator('.sidebar-link', {hasText: 'archived'}),
+		page.locator('.project-compose'),
+
 		page.getByRole('button', {name: 'usage and stats', exact: true}),
 		page.getByRole('button', {name: 'settings', exact: true}),
 		page.getByRole('button', {name: 'hide sidebar', exact: true}),
 		page.getByRole('button', {name: 'thread actions', exact: true}),
 		page.getByRole('button', {name: 'Thread details', exact: true}),
-		terminal,
 		page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 		palette,
 		page.getByRole('region', {name: 'conversation', exact: true}),
@@ -263,6 +261,7 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 			name: 'mode and project default details',
 			exact: true,
 		}),
+		page.getByRole('button', {name: /model and provider/}),
 		send,
 	];
 	await expect(
@@ -304,27 +303,26 @@ test('approval parts have named actions and no new contrast gaps in either theme
 		exact: true,
 	});
 	const rail = page.getByRole('region', {name: 'project threads'});
-	const terminal = page.getByRole('button', {
-		name: 'open terminal',
-		exact: true,
-	});
-	await expect(terminal).toHaveAttribute('aria-expanded', 'false');
+	await expect(page.getByRole('button', {name: 'open terminal'})).toHaveCount(
+		0,
+	);
 	await expect(page.locator('.shell-bottom-panel')).toHaveCount(0);
 	const allow = card.getByRole('radio', {name: 'Allow', exact: true});
 	const latest = page.getByRole('button', {name: 'latest', exact: true});
 	const focusOrder = [
 		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Manage projects', exact: true}),
 		page.getByRole('button', {name: 'Collapse project threads'}),
 		switcher,
 		page.getByRole('button', {name: 'Project actions'}),
+		page.locator('.project-compose'),
 		rail.locator('.thread-open'),
-		rail.locator('.sidebar-link', {hasText: 'archived'}),
+
 		page.getByRole('button', {name: 'usage and stats', exact: true}),
 		page.getByRole('button', {name: 'settings', exact: true}),
 		page.getByRole('button', {name: 'hide sidebar', exact: true}),
 		page.getByRole('button', {name: 'thread actions', exact: true}),
 		page.getByRole('button', {name: 'Thread details', exact: true}),
-		terminal,
 		page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 		page.getByRole('button', {name: 'command palette', exact: true}),
 		page.getByRole('region', {name: 'conversation', exact: true}),
@@ -382,7 +380,7 @@ test('reduce motion stops spinner, cursor, approval pulse and colour transitions
 		const fixture = document.createElement('div');
 		fixture.id = 'motion-fixture';
 		fixture.innerHTML =
-			'<span class="spinner">◐ running</span><span class="stream-cursor">▌ streaming</span><section class="ui-card ui-card--approval">approval required</section>';
+			'<span class="spinner">◐ running</span><div class="stream-cursor"><div class="stream-markdown"><p>streaming</p></div></div><section class="ui-card ui-card--approval">approval required</section>';
 		document.body.append(fixture);
 	});
 	try {
@@ -391,16 +389,18 @@ test('reduce motion stops spinner, cursor, approval pulse and colour transitions
 			'animation-duration',
 			'1.1s',
 		);
-		await expect(page.locator('#motion-fixture .stream-cursor')).toHaveCSS(
-			'animation-duration',
-			'1s',
-		);
+		const pulse = () =>
+			page
+				.locator('#motion-fixture .stream-cursor p')
+				.evaluate(el => getComputedStyle(el, '::after').animationDuration);
+		await expect.poll(pulse).toBe('1.25s');
 		await expect(page.locator('#motion-fixture .ui-card')).toHaveCSS(
 			'animation-duration',
 			'2.2s',
 		);
 		await page.emulateMedia({reducedMotion: 'reduce'});
-		for (const selector of ['.spinner', '.stream-cursor', '.ui-card']) {
+		await expect.poll(pulse).toBe('0s');
+		for (const selector of ['.spinner', '.ui-card']) {
 			await expect(page.locator(`#motion-fixture ${selector}`)).toHaveCSS(
 				'animation-name',
 				'none',

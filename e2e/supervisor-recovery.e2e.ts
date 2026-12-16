@@ -435,8 +435,8 @@ test('ordinary reopen preserves the existing conversation when no replay is prod
 		/execute_bash: echo hi\s+failed$/,
 		/^Tool denied\.\s+\d{1,2}:\d{2} [AP]M$/,
 	];
-	const before = await conversation.innerText();
 	await expect(messages).toHaveText(expected, {useInnerText: true});
+	const before = await conversation.innerText();
 	await page.evaluate(async projectId => {
 		await (window as unknown as {desktop: DesktopApi}).desktop.stopProject({
 			projectId,
@@ -785,7 +785,9 @@ test('runtime details reviews diagnostics with computed presentation in both the
 		for (const width of [1240, 1020, 840]) {
 			await page.setViewportSize({width, height: 900});
 			const details = await openRuntimeSettings(page);
-			await expect(details).toHaveCSS('border-radius', '10px');
+			await expect(
+				page.locator('.dialog-shell--settings .shell-main-area'),
+			).toHaveCSS('border-top-left-radius', '10px');
 			await expect(
 				details.getByRole('button', {name: 'review diagnostics', exact: true}),
 			).toBeVisible();

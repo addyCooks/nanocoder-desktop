@@ -120,7 +120,7 @@ export class GitService {
 		return work;
 	}
 
-	// Only Review needs line counts. Reuse one pair of bounded numstat reads for
+	// Only Review needs line counts. Reuse bounded numstat reads for
 	// the lifetime of this status snapshot, independently of tree decorations.
 	async reviewStatus(projectId: string): Promise<GitStatus> {
 		const status = await this.status(projectId);
@@ -128,9 +128,18 @@ export class GitService {
 		const cwd = await authorisedRoot(this.options.project(projectId));
 		const cached = this.reviewCache.get(status);
 		if (cached) return cached;
-		const counts = async (side: 'staged' | 'unstaged') => {
+		const counts = async (side: 'staged' | 'unstaged' | 'net') => {
 			const paths = new Map<string, LineCounts>();
-			if (!status.entries.some(entry => entry[side] !== 'none')) return paths;
+			if (side === 'net') {
+				if (
+					!status.head ||
+					!status.entries.some(
+						entry => entry.staged !== 'none' && entry.unstaged !== 'none',
+					)
+				)
+					return paths;
+			} else if (!status.entries.some(entry => entry[side] !== 'none'))
+				return paths;
 			const result = await this.run()(
 				{
 					git: status.git.path,
@@ -147,7 +156,11 @@ export class GitService {
 					'--no-ext-diff',
 					'--no-textconv',
 					'--ignore-submodules=all',
-					...(side === 'staged' ? ['--cached'] : []),
+					...(side === 'staged'
+						? ['--cached']
+						: side === 'net'
+							? ['HEAD']
+							: []),
 					'--',
 					'.',
 				],
@@ -171,16 +184,19 @@ export class GitService {
 			}
 			return paths;
 		};
-		const work = Promise.all([counts('staged'), counts('unstaged')]).then(
-			([staged, unstaged]) => ({
-				...status,
-				entries: status.entries.map(entry => ({
-					...entry,
-					stagedCounts: staged.get(entry.path),
-					unstagedCounts: unstaged.get(entry.path),
-				})),
-			}),
-		);
+		const work = Promise.all([
+			counts('staged'),
+			counts('unstaged'),
+			counts('net'),
+		]).then(([staged, unstaged, net]) => ({
+			...status,
+			entries: status.entries.map(entry => ({
+				...entry,
+				netCounts: net.get(entry.path),
+				stagedCounts: staged.get(entry.path),
+				unstagedCounts: unstaged.get(entry.path),
+			})),
+		}));
 		this.reviewCache.set(status, work);
 		return work;
 	}

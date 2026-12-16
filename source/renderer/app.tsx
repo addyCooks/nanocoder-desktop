@@ -1,11 +1,11 @@
 import {
 	useCallback,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
-	useSyncExternalStore,
 } from 'react';
 import {AppShell} from '@/renderer/app-shell';
 import {ApprovalRequests} from '@/renderer/approval-requests';
@@ -79,10 +79,7 @@ import {stepRetryFocus} from '@/renderer/retry-focus';
 import {defaultSide, visibleEntries} from '@/renderer/review-controller';
 import {type ReviewPanelHandle} from '@/renderer/review-panel';
 import {SessionImportList} from '@/renderer/session-import-list';
-import {
-	shouldAutoStartTerminal,
-	shouldOpenBrowserDefault,
-} from '@/renderer/settings-controller';
+import {shouldOpenBrowserDefault} from '@/renderer/settings-controller';
 import {SidebarFooter} from '@/renderer/sidebar-footer';
 import {SidebarRecents} from '@/renderer/sidebar-recents';
 import {
@@ -128,9 +125,17 @@ import {useOncePerOpen, useSettings} from '@/renderer/use-settings';
 import {useStartModels} from '@/renderer/use-start-models';
 import {useTerminal} from '@/renderer/use-terminal';
 import {useEffectiveTheme} from '@/renderer/use-theme';
+import {useThreadBranches} from '@/renderer/use-thread-branches';
 import {useThreads, useTranscriptView} from '@/renderer/use-threads';
 import {WelcomePage} from '@/renderer/welcome-page';
-import {Workbench, type WorkbenchTab} from '@/renderer/workbench';
+import {Workbench} from '@/renderer/workbench';
+import {
+	closeTab,
+	isTool,
+	openTab,
+	type TabState,
+	type WorkbenchTab,
+} from '@/renderer/workbench-tabs';
 import {
 	WorkspaceDialogs,
 	type WorkspaceDialogsProps,
@@ -209,8 +214,8 @@ export function App() {
 		workspaceSettings.loaded,
 	);
 	const terminal = useTerminal(projectId);
-	const [terminalOpen, setTerminalOpen] = useState(false);
-	const terminalTrigger = useRef<HTMLButtonElement>(null);
+	const branches = useThreadBranches(projectId);
+
 	const selected = supervisors[projectId ?? ''];
 	const processState = selected?.state ?? null;
 	const controls = useThreads(projectId, processState?.status === 'ready');
@@ -236,11 +241,6 @@ export function App() {
 	const thread =
 		workspace.threads.find(row => row.id === workspace.activeThreadId) ?? null;
 	const {turn, cancellation} = conversation;
-	// The rail lists an untouched thread once it has a draft, so follow only whether the draft is empty.
-	const activeHasDraft = useSyncExternalStore(
-		controls.subscribeDraft,
-		() => controls.getDraft() !== '',
-	);
 	const transcript = useTranscriptView(controls, summarizeTranscript);
 	const followContent = useMemo(
 		() => ({
@@ -287,10 +287,7 @@ export function App() {
 		replay: activeReplay,
 		pending: workspace.loading || workspace.pending,
 	});
-	const renderComposer =
-		readingChat &&
-		composerState.visible &&
-		(outcome?.status === 'connected' || thread?.runState === 'new');
+	const renderComposer = readingChat && composerState.visible;
 	const approvalThread =
 		readingChat && transcript.permissions.length > 0 ? thread?.id : undefined;
 	const [expandedDraftThread, setExpandedDraftThread] = useState<string>();
@@ -317,6 +314,7 @@ export function App() {
 		projectId,
 		rootControlReason,
 		processState?.status === 'ready',
+		workspace.activeThreadId ?? undefined,
 	);
 	const startModels = useStartModels(
 		projectId,
@@ -330,52 +328,76 @@ export function App() {
 	);
 	const configUncertain =
 		modelControls.controls?.modelGate.reason === CONFIG_UNCERTAINTY_REASON;
-	const [inspector, setInspector] = useState<WorkbenchTab | null>(null);
+	const [tabs, setTabs] = useState<TabState>({tabs: [], active: null});
+	const inspector = tabs.active;
+	const currentTabs = useRef(tabs);
+	currentTabs.current = tabs;
+	const setInspector = useCallback((tab: WorkbenchTab | null) => {
+		const state = currentTabs.current;
+		if (tab && state.active !== tab && openTab(state, tab) === state) {
+			overlays.current?.notify('Close a tab to open another.');
+			return false;
+		}
+		setTabs(state => openTab(state, tab));
+		return true;
+	}, []);
+	const previousProject = useRef(projectId);
 	const inspectorSaved = useRef<ReturnType<
 		typeof inspectorPersistence<WorkbenchTab>
 	> | null>(null);
 	const inspectorSeen = useRef<WorkbenchTab | null>(null);
 	const workbenchTrigger = useRef<HTMLButtonElement>(null);
-	const lastWorkbenchTab = useRef<WorkbenchTab>('files');
+	const lastWorkbenchTab = useRef<WorkbenchTab>('new');
+	if (previousProject.current !== projectId) {
+		previousProject.current = projectId;
+		const active = inspector && isTool(inspector) ? inspector : null;
+		lastWorkbenchTab.current = active ?? 'new';
+		setTabs({tabs: active ? [active] : [], active});
+	}
 	const browserTabOpen = inspector === 'browser' && projectId !== null;
 	const filesTabOpen =
-		inspector !== null &&
-		inspector !== 'browser' &&
+		(inspector === 'files' || inspector === 'review') &&
 		projectId !== null &&
 		!projectControls.pending &&
 		currentProject?.trusted === true;
-	const inspectorOpen = browserTabOpen || filesTabOpen;
-	const files = useFiles(projectId, filesTabOpen);
+	const terminalOpen = inspector === 'terminal' && projectId !== null;
+	const keepTerminal =
+		terminal.snapshot?.status === 'running' && currentProject?.trusted === true;
+	const extraOpen =
+		inspector !== null &&
+		!isTool(inspector) &&
+		!!projectId &&
+		(inspector === 'new' || !!currentProject?.trusted);
+	const inspectorOpen =
+		browserTabOpen || filesTabOpen || terminalOpen || extraOpen;
+	const files = useFiles(
+		projectId,
+		filesTabOpen ||
+			(!!currentProject?.trusted &&
+				tabs.tabs.includes('files') &&
+				inspectorOpen),
+	);
 	const filesPreviewOpen = useFilesPreviewOpen(files.controller);
-	const editorOpen = filesTabOpen && inspector === 'files' && filesPreviewOpen;
-	const [takeover, setTakeover] = useState(false);
-	const [panelFullRequested, setPanelFull] = useState(false);
-	const panelFull = panelFullRequested && inspectorOpen;
-	const chatCovered = (takeover || editorOpen || panelFull) && inspectorOpen;
-	const terminalVisible = terminalOpen && !chatCovered;
-	const revealChat = () => {
-		if (editorOpen) files.closePreview();
-		else if (panelFull) setPanelFull(false);
-		else if (chatCovered) setInspector(null);
-	};
-	const openTerminal = () => {
-		revealChat();
-		setTerminalOpen(true);
-	};
-	const closeTerminal = () => {
-		if (document.activeElement?.closest('[data-focus-region="terminal"]'))
-			terminalTrigger.current?.focus();
-		setTerminalOpen(false);
-	};
-	const toggleTerminal = () => {
-		if (terminalVisible) closeTerminal();
-		else openTerminal();
-	};
 	const reviewPanel = useReview(
 		projectId,
 		filesTabOpen,
 		inspector === 'review',
 	);
+	const editorOpen =
+		reviewPanel.expanded ||
+		(filesTabOpen && inspector === 'files' && filesPreviewOpen);
+	const closeEditor = () =>
+		reviewPanel.expanded ? reviewPanel.collapse() : files.closePreview();
+	const [takeover, setTakeover] = useState(false);
+	const [panelFullRequested, setPanelFull] = useState(false);
+	const panelFull = panelFullRequested && inspectorOpen;
+	const chatCovered = (takeover || editorOpen || panelFull) && inspectorOpen;
+
+	const revealChat = () => {
+		if (editorOpen) closeEditor();
+		else if (panelFull) setPanelFull(false);
+		else if (chatCovered) setInspector(null);
+	};
 	const browser = useBrowser(projectId, {
 		settings: workspaceSettings.settings,
 		updateSettings: workspaceSettings.update,
@@ -901,33 +923,7 @@ export function App() {
 				void browser.open(targetUrl);
 		},
 	});
-	const terminalOpenCycle = useOncePerOpen({
-		open: terminalOpen,
-		ready:
-			!chatCovered &&
-			workspaceSettings.loaded &&
-			!terminal.loading &&
-			terminal.snapshot !== null &&
-			terminal.snapshot.projectId === projectId,
-		run: () => {
-			if (
-				shouldAutoStartTerminal({
-					terminalOpen,
-					autoStart: workspaceSettings.settings.terminalAutoStart,
-					projectId,
-					disabledReason: terminalDisabledReason ?? undefined,
-					snapshot: terminal.snapshot,
-					pending: terminal.pending,
-					loading: terminal.loading,
-				})
-			)
-				terminal.action('start');
-		},
-	});
-	const onTerminalAction = (action: Parameters<typeof terminal.action>[0]) => {
-		terminalOpenCycle.consume();
-		return terminal.action(action);
-	};
+
 	const onBrowserSetProfile = (profile: string) => {
 		browserOpen.consume();
 		browser.setProfile(profile);
@@ -940,18 +936,21 @@ export function App() {
 		browserOpen.consume();
 		return browser.clearData(profile);
 	};
-	const showPanel = useCallback((tab: WorkbenchTab) => {
-		setSearchReturn(null);
-		setInspector(tab);
-	}, []);
+	const showPanel = useCallback(
+		(tab: WorkbenchTab) => {
+			setSearchReturn(null);
+			return setInspector(tab);
+		},
+		[setInspector],
+	);
 	const {open: openBrowserAddress} = browser;
 	const {openInProject: openReviewFile} = reviewPanel;
 	const {openInProject: openFilePreview} = files;
 	const projectTrusted = currentProject?.trusted === true;
 	const openInBrowser = useCallback(
 		(url: string) => {
+			if (!showPanel('browser')) return;
 			browserOpen.consumeNextOpen();
-			showPanel('browser');
 			requestAnimationFrame(() =>
 				document.querySelector<HTMLInputElement>('.browser-address')?.focus(),
 			);
@@ -980,17 +979,17 @@ export function App() {
 								)
 							: undefined;
 					if (changed) {
+						if (!showPanel('review')) return;
 						openReviewFile(
 							targetProject,
 							changed.path,
 							defaultSide(changed, 'all'),
 							location.line,
 						);
-						showPanel('review');
 						return;
 					}
-					openFilePreview(targetProject, location.path, location.line);
-					showPanel('files');
+					if (showPanel('files'))
+						openFilePreview(targetProject, location.path, location.line);
 				});
 		},
 		[projectId, projectTrusted, openReviewFile, openFilePreview, showPanel],
@@ -1001,7 +1000,9 @@ export function App() {
 		++fileOpenToken.current;
 		files.openInProject(projectId, filePath);
 		requestAnimationFrame(() =>
-			document.querySelector<HTMLElement>('.file-preview')?.focus(),
+			document
+				.querySelector<HTMLElement>('#workbench-panel-files .file-preview')
+				?.focus(),
 		);
 		showPanel('files');
 	};
@@ -1027,25 +1028,31 @@ export function App() {
 			? editorFailure(window.desktop.files.reveal({projectId, path}))
 			: Promise.resolve('open a project first');
 	const showChat = () => {
-		files.closePreview();
+		closeEditor();
 		requestAnimationFrame(() => composerInput.current?.focus());
 	};
 	const hidePanel = () => {
+		if (files.controller?.getState().preview?.dirty && !files.closePreview())
+			return;
 		setSearchReturn(null);
 		setInspector(null);
 		workbenchTrigger.current?.focus();
+		setPanelFull(false);
 	};
 	const togglePanel = (tab: WorkbenchTab) => {
 		if (inspectorOpen && inspector === tab) hidePanel();
 		else showPanel(tab);
 	};
+	const toggleTerminal = () => togglePanel('terminal');
 	const workbenchToggleTab =
 		(inspectorOpen && inspector) ||
 		(projectTrusted ? lastWorkbenchTab.current : 'browser');
-	const workbenchShortcut = formatKeyboardChord(
-		keyboardBindings[workbenchToggleTab],
-		mac,
-	);
+	const workbenchBinding = isTool(workbenchToggleTab)
+		? keyboardBindings[workbenchToggleTab]
+		: undefined;
+	const workbenchShortcut = workbenchBinding
+		? formatKeyboardChord(workbenchBinding, mac)
+		: undefined;
 	const terminalShortcut = formatKeyboardChord(keyboardBindings.terminal, mac);
 	useEffect(() => {
 		let live = true;
@@ -1056,14 +1063,21 @@ export function App() {
 			},
 			save: value =>
 				void window.desktop
-					.updateUiState({patch: {inspector: value}})
+					.updateUiState({
+						patch: {
+							inspector:
+								value === 'files' || value === 'review' || value === 'browser'
+									? value
+									: null,
+						},
+					})
 					.catch(() => {}),
-			restore: value => live && setInspector(value),
+			restore: value => live && setInspector(value === 'files' ? 'new' : value),
 		});
 		return () => {
 			live = false;
 		};
-	}, []);
+	}, [setInspector]);
 	useEffect(() => {
 		if (inspector) lastWorkbenchTab.current = inspector;
 		if (inspector === inspectorSeen.current) return;
@@ -1107,6 +1121,7 @@ export function App() {
 		});
 	};
 	const onNew = () => {
+		setCollapsedProject(null);
 		setArchiveFor(null);
 		setImportFor(null);
 		if (!projectId || workspace.pending || workspace.loading) return;
@@ -1119,6 +1134,15 @@ export function App() {
 			followUp.loaded &&
 			followUp.stashes.length === 0 &&
 			transcript.empty;
+		if (
+			reuse &&
+			thread.nanocoderSessionId &&
+			thread.title === 'new thread' &&
+			thread.mode === currentProject?.defaultMode
+		) {
+			composerInput.current?.focus();
+			return;
+		}
 		const reuseId = reuse
 			? thread.id
 			: workspace.threads.find(
@@ -1136,6 +1160,41 @@ export function App() {
 			else setSettledPaletteFocus({request, projectId, threadId: id});
 		});
 	};
+	const [destination, setDestination] = useState<{
+		projectId: string;
+		action: string;
+	} | null>(null);
+	const goToChat = useEffectEvent((action: string) => {
+		if (action === 'new') onNew();
+		else if (action === 'archives') {
+			archiveOpener.current = document.querySelector<HTMLButtonElement>(
+				'.project-switch ~ .project-actions',
+			);
+			setImportFor(null);
+			setArchiveFor(projectId);
+			revealChat();
+		} else if (workspace.threads.some(row => row.id === action))
+			openPaletteThread(action);
+	});
+	useEffect(() => {
+		if (
+			!destination ||
+			projectControls.pending ||
+			workspace.loading ||
+			workspace.pending
+		)
+			return;
+		setDestination(null);
+		if (destination.projectId === projectId && !workspace.error)
+			goToChat(destination.action);
+	}, [
+		destination,
+		projectId,
+		projectControls.pending,
+		workspace.loading,
+		workspace.pending,
+		workspace.error,
+	]);
 	const onRename = (threadId: string) =>
 		openOverlay({kind: 'rename', threadId});
 	const onArchive = (threadId: string, archived: boolean) => {
@@ -1173,9 +1232,18 @@ export function App() {
 	const waitingForDecision = transcript.permissions.length > 0;
 	const processFailed =
 		processState !== null && FAILED_STATUSES.includes(processState.status);
+	const reconnect =
+		projectId &&
+		!projectControls.pending &&
+		!connecting &&
+		(!processState || processState.status === 'stopped')
+			? () => projectControls.onOpen(projectId)
+			: undefined;
 	const notReadyReason = processFailed
 		? 'retry this thread before sending'
-		: 'Nanocoder is not ready. retry before sending.';
+		: reconnect
+			? 'Nanocoder is disconnected.'
+			: 'Connecting to Nanocoder…';
 	const sendReason =
 		replayReason ??
 		(!accepting
@@ -1743,7 +1811,7 @@ export function App() {
 				}),
 				{
 					id: 'panel-terminal',
-					label: terminalVisible
+					label: terminalOpen
 						? 'hide your project terminal'
 						: 'open your project terminal',
 					icon: 'terminal',
@@ -1824,32 +1892,18 @@ export function App() {
 							)}
 						{projectId && (
 							<Button
-								ref={terminalTrigger}
-								className="workspace-tool-button"
-								title={`Toggle terminal (${terminalShortcut})`}
-								keyHint={terminalShortcut}
-								aria-label="open terminal"
-								aria-keyshortcuts={ariaKeyboardChord(
-									keyboardBindings.terminal,
-									mac,
-								)}
-								aria-expanded={terminalVisible}
-								onClick={toggleTerminal}
-							>
-								<Icon name="terminal" />
-							</Button>
-						)}
-						{projectId && (
-							<Button
 								ref={workbenchTrigger}
 								className="workspace-tool-button"
-								title={`Toggle ${workbenchToggleTab} (${workbenchShortcut})`}
+								title={
+									workbenchShortcut
+										? `Toggle ${workbenchToggleTab} (${workbenchShortcut})`
+										: 'Toggle workbench'
+								}
 								keyHint={workbenchShortcut}
 								aria-label="Toggle workbench"
-								aria-keyshortcuts={ariaKeyboardChord(
-									keyboardBindings[workbenchToggleTab],
-									mac,
-								)}
+								aria-keyshortcuts={
+									workbenchBinding && ariaKeyboardChord(workbenchBinding, mac)
+								}
 								aria-expanded={inspectorOpen}
 								aria-controls={
 									inspectorOpen ? 'workspace-workbench' : undefined
@@ -1862,27 +1916,22 @@ export function App() {
 						<PaletteButton ref={paletteTrigger} />
 					</>
 				}
-				bottomPanel={
-					terminalOpen &&
-					projectId && (
-						<LiveTerminalPanel
-							key={projectId}
-							controller={terminal.controller}
-							projectId={projectId}
-							projectName={currentProject?.displayName ?? 'selected project'}
-							disabledReason={terminalDisabledReason}
-							onAction={onTerminalAction}
-							onData={terminal.write}
-							onResize={terminal.resize}
-							onOpenUrl={openInBrowser}
-							onClose={closeTerminal}
-						/>
-					)
-				}
 				workbench={
-					inspectorOpen && inspector
+					inspectorOpen ||
+					keepTerminal ||
+					(projectId &&
+						currentProject?.trusted &&
+						tabs.tabs.some(
+							id => id.startsWith('chat:') || id.startsWith('file:'),
+						))
 						? {
-								title: inspector === 'browser' ? 'browser' : 'files and review',
+								hidden: !inspectorOpen,
+								title: terminalOpen
+									? 'terminal'
+									: inspector === 'browser'
+										? 'browser'
+										: 'files and review',
+								terminal: terminalOpen,
 								onClose: hidePanel,
 								expanded: editorOpen || panelFull,
 								onShowChat: editorOpen ? showChat : undefined,
@@ -1892,7 +1941,54 @@ export function App() {
 									: () => setPanelFull(!panelFull),
 								children: (
 									<Workbench
-										tab={inspector}
+										key={projectId}
+										openTabs={tabs.tabs}
+										chatSettings={{
+											defaultMode: currentProject?.defaultMode ?? 'normal',
+											locked: !!rootControlReason,
+											start:
+												processState?.gates?.features.startModels.enabled ===
+												true,
+										}}
+										parentId={workspace.activeThreadId}
+										onBranch={branches.link}
+										onCloseTab={id => {
+											if (id === 'files' && !files.closePreview()) return;
+											const next = closeTab(tabs, id);
+											if (!next.active) {
+												lastWorkbenchTab.current = 'new';
+												hidePanel();
+											}
+											setTabs(next);
+										}}
+										onOpenUrl={openInBrowser}
+										projectRoot={currentProject?.canonicalRoot}
+										onCopy={copy}
+										terminal={
+											(terminalOpen || keepTerminal) &&
+											projectId && (
+												<LiveTerminalPanel
+													active={terminalOpen}
+													key={projectId}
+													controller={terminal.controller}
+													projectId={projectId}
+													projectName={
+														currentProject?.displayName ?? 'selected project'
+													}
+													disabledReason={terminalDisabledReason}
+													autoStart={
+														workspaceSettings.loaded
+															? workspaceSettings.settings.terminalAutoStart
+															: undefined
+													}
+													onAction={terminal.action}
+													onData={terminal.write}
+													onResize={terminal.resize}
+													onOpenUrl={openInBrowser}
+												/>
+											)
+										}
+										tab={inspector ?? lastWorkbenchTab.current}
 										bindings={keyboardBindings}
 										mac={mac}
 										searchProjectId={currentProject?.trusted ? projectId : null}
@@ -1954,57 +2050,66 @@ export function App() {
 							}
 						: undefined
 				}
-				projectRail={
-					<ProjectSwitch
-						key={projectId}
-						selected={currentProject}
-						expanded={collapsedProject !== projectId}
-						pending={pending}
-						importReady={sessionImports.ready}
-						shortcut={newShortcut}
-						ariaShortcut={ariaKeyboardChord(keyboardBindings.newThread, mac)}
-						onToggle={() =>
-							setCollapsedProject(
-								collapsedProject === projectId ? null : projectId,
-							)
-						}
-						onNew={onNew}
-						onFiles={() => showPanel('files')}
-						onImport={openImportPage}
-						onOpen={opener => openDialog('projects', opener)}
-					/>
-				}
 				threadRail={
 					<>
-						{collapsedProject !== projectId && (
+						<ProjectSwitch
+							hidden={projectControls.hidden}
+							onHide={projectControls.hide}
+							projects={projectControls.projects}
+							onChoose={(project, action) => {
+								if (project.availability === 'missing') {
+									projectControls.onLocate(project.id);
+									return;
+								}
+								setCollapsedProject(null);
+								projectControls.onOpen(project.id, () => {
+									if (action) setDestination({projectId: project.id, action});
+								});
+							}}
+							selected={currentProject}
+							expanded={collapsedProject !== projectId}
+							pending={pending}
+							importReady={sessionImports.ready}
+							shortcut={newShortcut}
+							ariaShortcut={ariaKeyboardChord(keyboardBindings.newThread, mac)}
+							onToggle={() =>
+								setCollapsedProject(
+									collapsedProject === projectId ? null : projectId,
+								)
+							}
+							onNew={onNew}
+							onFiles={() => showPanel('files')}
+							onArchives={opener => {
+								archiveOpener.current = opener;
+								setImportFor(null);
+								setArchiveFor(projectId);
+								revealChat();
+							}}
+							onImport={openImportPage}
+							onOpen={opener => openDialog('projects', opener)}
+						>
 							<ThreadRail
+								parents={branches.parents}
+								onActions={(threadId, opener) =>
+									openOverlay({kind: 'thread-menu', threadId}, opener)
+								}
 								key={`threads:${projectId}`}
 								projectId={projectId}
 								threads={workspace.threads}
 								activeThreadId={workspace.activeThreadId}
 								pending={pending}
 								now={new Date()}
-								defaultMode={currentProject?.defaultMode}
-								hasDraft={id =>
-									id === workspace.activeThreadId
-										? activeHasDraft || attached.length > 0
-										: !!projectId && !!controls.readDraft(projectId, id).text
-								}
 								retention={retentionView}
 								onOpen={id => {
 									void openThread(id);
 								}}
-								onOpenArchives={opener => {
-									archiveOpener.current = opener;
-									setImportFor(null);
-									setArchiveFor(projectId);
-									revealChat();
-								}}
 							/>
-						)}
+						</ProjectSwitch>
 						{projectId && (
 							<BackgroundProjects
-								items={background}
+								items={background.filter(
+									item => !projectControls.hidden.includes(item.projectId),
+								)}
 								pending={connecting || projectControls.pending}
 								onOpen={projectControls.onOpen}
 							/>
@@ -2113,6 +2218,28 @@ export function App() {
 							getDraft={controls.getDraft}
 							editable={editable}
 							sendReason={sendReason}
+							onPrepareModels={
+								projectId &&
+								!thread.nanocoderSessionId &&
+								!rootControlReason &&
+								!startModels.loading
+									? async () => {
+											const result = await window.desktop.openThread({
+												projectId,
+												threadId: thread.id,
+												prepareModels: true,
+											});
+											if (!result.ok) {
+												overlays.current?.notify(result.error.message);
+												return;
+											}
+											await modelControls.reload();
+										}
+									: undefined
+							}
+							onReconnect={
+								sendReason === notReadyReason ? reconnect : undefined
+							}
 							controlReason={
 								rootControlReason ??
 								(modelControls.pending

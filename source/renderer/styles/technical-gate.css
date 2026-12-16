@@ -27,12 +27,8 @@ dt,
 	background: var(--components-composer-background-color);
 }
 
-.gate-composer:focus-within {
+:root[data-keyboard-focus] .gate-composer:has(textarea:focus-visible) {
 	border-color: var(--colors-primary);
-}
-
-.gate-composer:has(:focus-visible:not(textarea)) {
-	border-color: var(--colors-stroke);
 }
 
 .gate-composer label {

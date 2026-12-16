@@ -85,18 +85,6 @@
 	overflow-wrap: anywhere;
 }
 
-@media (max-height: 620px) {
-	.app-shell:has(.shell-bottom-panel) .composer-followup-text {
-		max-height: 1.5em;
-	}
-	.app-shell:has(.shell-bottom-panel)
-		.composer:has(.composer-followup)
-		textarea {
-		min-height: 32px;
-		max-height: 32px;
-	}
-}
-
 .composer-followup-text:focus-visible {
 	outline-offset: -2px;
 }
@@ -170,22 +158,21 @@
 	line-height: 1.5;
 }
 
-.app-shell:has(.shell-bottom-panel) .composer textarea {
-	/* Grow the draft only into space above the dock's 300px chat reserve. */
-	max-height: clamp(
-		48px,
-		calc(48px + 100dvh - var(--shell-bottom-height) - 300px),
-		160px
-	);
-}
-
 .composer textarea::placeholder {
 	color: var(--colors-on-surface-muted);
 	opacity: 1;
 }
 
-.composer textarea:focus-visible {
-	outline: none;
+@media (forced-colors: none) {
+	:root .composer textarea:focus {
+		outline: none;
+	}
+}
+.composer-alert {
+	margin: 0 12px 6px;
+	font-size: 13px;
+	color: var(--colors-error);
+	overflow-wrap: anywhere;
 }
 
 .composer-control-rail {
@@ -390,7 +377,7 @@
 	color: var(--colors-on-surface);
 }
 .composer-options-toggle:focus-visible {
-	outline: 2px solid var(--colors-primary);
+	outline: 2px solid var(--focus-ring);
 	outline-offset: 0;
 }
 .composer-options .ui-button {
@@ -472,4 +459,22 @@
 .shell-stream[data-composer-placement="centred"]
 	.technical-gate:has(> .conversation-stream[data-empty]) {
 	padding-block: 0;
+}
+.composer-hint-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+.composer-reconnect {
+	background: transparent;
+	border: 0;
+	color: var(--colors-primary);
+	font: inherit;
+	font-size: 13px;
+	padding: 2px;
+	cursor: pointer;
+}
+.composer-reconnect:hover {
+	text-decoration: underline;
 }

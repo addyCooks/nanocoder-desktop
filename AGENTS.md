@@ -49,6 +49,7 @@ Directories first, then the few files whose role is not clear from their name. E
 | `source/preload/index.ts` | The `window.desktop` bridge |
 | `source/shared/` | IPC channels, error codes, result and data types, and the few strict schemas both sides share |
 | `source/renderer/` | The React UI: `app.tsx` and `app-shell.tsx` compose it; `*-controller.ts` and `use-*.ts` hold scoped state with stale-result guards; components take plain props |
+| `source/renderer/workbench.tsx`, `workbench-tabs.ts` | Project tools, editor and side chat tabs, with a shared new tab launcher and a bounded tab list |
 | `source/renderer/transcript.ts`, `stream-batcher.ts` | Ordered immutable transcript patches and 16ms render batching |
 | `source/renderer/code-editor.ts`, `terminal-styles.ts` | CodeMirror in a shadow root, and xterm styles as adopted sheets, so both work under the strict style policy |
 | `source/renderer/styles/` | Stylesheets; `tokens.css` is generated from `DESIGN.md` by `scripts/generate-design-tokens.mjs`, never edited |

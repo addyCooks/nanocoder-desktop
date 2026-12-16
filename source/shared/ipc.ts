@@ -547,8 +547,9 @@ export interface WorkspaceRequests {
 	locateProject: ProjectRequest;
 	removeProject: ProjectRequest;
 	setProjectDefaultMode: ProjectRequest & {mode: DefaultMode};
-	getProjectControls: ProjectRequest;
+	getProjectControls: ProjectRequest & {threadId?: string};
 	setProjectConfigOption: ProjectRequest & {
+		threadId?: string;
 		revision: string;
 		configId: ProjectConfigSelect['id'];
 		value: string;
@@ -564,7 +565,7 @@ export interface WorkspaceRequests {
 	listThreads: ProjectRequest & {archiveState: 'active' | 'archived'};
 	getRetentionWarnings: Record<string, never>;
 	createThread: ProjectRequest & {reuseDraftId?: string};
-	openThread: ThreadRequest;
+	openThread: ThreadRequest & {prepareModels?: boolean};
 	getThreadSnapshot: ThreadRequest;
 	renameThread: ThreadRequest & {title: string};
 	archiveThread: ThreadRequest & {archived: boolean};

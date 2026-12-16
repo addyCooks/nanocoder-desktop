@@ -641,32 +641,36 @@ for (const width of [1240, 1020, 840]) {
 	});
 }
 
-test('UI-12 browser stays beside the running terminal during dock and rail resizing', async () => {
+test('UI-12 browser replaces the terminal and follows panel and rail resizing', async () => {
 	await app.evaluate(({BrowserWindow}) =>
 		BrowserWindow.getAllWindows()[0].setContentSize(1280, 800),
 	);
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
-	await expect(
-		page.getByRole('button', {name: 'stop', exact: true}),
-	).toBeEnabled({timeout: 10_000});
+	await openWorkbenchTab(page, 'terminal');
+	await expect(page.locator('.terminal-state')).toContainText('running');
 	await openBrowserTab();
 	await openAddress(`127.0.0.1:${port}/a`);
-	const dock = page.locator('.shell-bottom-panel');
+	await expect(page.locator('.terminal-panel')).toBeHidden();
+	const panel = page.locator('.shell-workbench');
 	const guest = page.getByRole('region', {name: 'web page'});
 	for (const [name, key] of [
-		['resize bottom panel', 'ArrowUp'],
+		['resize side panel', 'ArrowLeft'],
 		['resize sidebar', 'ArrowRight'],
 	]) {
 		await page.getByRole('separator', {name}).press(key);
 		await expectPagePlaced(`${origin}/a`);
-		const term = await dock.boundingBox();
+		const pane = await panel.boundingBox();
 		const web = await guest.boundingBox();
-		expect(term && web && term.x + term.width <= web.x).toBe(true);
+		expect(
+			pane &&
+				web &&
+				pane.x <= web.x &&
+				pane.x + pane.width >= web.x + web.width,
+		).toBe(true);
 	}
 	const message = page.getByRole('textbox', {name: 'message', exact: true});
 	await message.fill('Keep this draft while resizing.');
 	// Sample during native resize, before React commits the new viewport size.
-	const resize = await dock.evaluateHandle(panel => ({
+	const resize = await panel.evaluateHandle(panel => ({
 		firstLayout: new Promise(resolve => {
 			window.addEventListener(
 				'resize',
@@ -702,7 +706,7 @@ test('UI-12 browser stays beside the running terminal during dock and rail resiz
 		BrowserWindow.getAllWindows()[0].setContentSize(1280, 480),
 	);
 	expect(await resize.evaluate(result => result.firstLayout)).toEqual({
-		height: 180,
+		height: 480,
 		misses: [],
 	});
 	await expectPagePlaced(`${origin}/a`);
@@ -728,6 +732,35 @@ test('BRW-01 the native view steps aside for an open dialog and returns after it
 	await page.keyboard.press('Escape');
 	await expect(details).toBeFocused();
 	await expectPagePlaced(`${origin}/a`);
+});
+
+test('BRW-01 browser options fit the panel and respect reduced motion', async () => {
+	await openBrowserTab();
+	const toggle = page.getByRole('button', {name: 'browser options'});
+	const options = page.locator('.browser-options');
+	for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+		await page.emulateMedia({reducedMotion});
+		await toggle.click();
+		await expect(options).toBeVisible();
+		const duration = await options.evaluate(
+			el => getComputedStyle(el).transitionDuration,
+		);
+		expect(duration.split(', ')[0]).toBe(
+			reducedMotion === 'reduce' ? '0s' : '0.2s',
+		);
+		await expect(
+			options.getByRole('group', {name: 'Site access'}),
+		).toBeVisible();
+		await expect(
+			options.getByRole('group', {name: 'Browser profile'}),
+		).toBeVisible();
+		await options.getByText('manage profiles and data').click();
+		expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+			true,
+		);
+		await toggle.click();
+		await expect(options).toBeHidden();
+	}
 });
 
 test('BRW-01 browser options reposition the page and the profile menu covers it', async () => {

@@ -192,7 +192,7 @@
 }
 
 .stream-file-link:focus-visible {
-	outline: 2px solid var(--colors-primary);
+	outline: 2px solid var(--focus-ring);
 	outline-offset: 1px;
 }
 
@@ -323,6 +323,33 @@
 }
 .gate-message-user > .stream-plain {
 	grid-column: 1 / -1;
+	overflow-wrap: anywhere;
+}
+@keyframes stream-pulse {
+	50% {
+		opacity: 0.5;
+	}
+}
+.stream-cursor
+	.stream-markdown
+	> :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.stream-cursor .stream-markdown > :is(ol, ul):last-child > li:last-child::after,
+.stream-cursor .stream-markdown > blockquote:last-child > p:last-child::after {
+	content: "";
+	display: inline-block;
+	width: 0.52em;
+	height: 0.52em;
+	margin-inline-start: 0.34em;
+	vertical-align: 0.07em;
+	border-radius: 50%;
+	background: currentColor;
+	animation: stream-pulse 1.25s ease-in-out infinite;
+}
+.gate-message-agent .stream-markdown :is(p, li) > code {
+	background: var(--colors-surface-elevated);
+	padding: 1px 4px;
+	border-radius: 4px;
+	font-size: 0.91em;
 	overflow-wrap: anywhere;
 }
 .gate-message-agent {

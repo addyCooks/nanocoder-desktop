@@ -657,3 +657,24 @@ test('DEC-51 reports a failed list as unavailable and drops an answer for a repl
 	);
 	t.is((stale as {code?: string}).code, 'DENIED');
 });
+
+test('ACP-14 refuses a model revision issued for a different chat', async t => {
+	const f = fixture(true);
+	const second = otherThread(f);
+	f.sessionOffers('other-session', offersWithModel(f, 'second-model'));
+	await f.observe();
+	await f.observe(second);
+	const first = f.controls.getProjectControls({
+		projectId: f.project.id,
+		threadId: 'thread',
+	});
+	await t.throwsAsync(
+		f.controls.setProjectConfigOption({
+			...f.request('b'),
+			threadId: 'other',
+			revision: first.revision,
+		}),
+		{code: 'DENIED'},
+	);
+	t.deepEqual(f.calls, []);
+});

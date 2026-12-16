@@ -42,6 +42,7 @@ export function FileTree({
 	onOpen,
 	onFocus,
 	onAttach,
+	onNewTab,
 }: {
 	rows: readonly TreeRow[];
 	selected: string | null;
@@ -50,6 +51,7 @@ export function FileTree({
 	onOpen(path: string): void;
 	onFocus(path: string): void;
 	onAttach(path: string): void;
+	onNewTab?(path: string): void;
 }): React.ReactElement {
 	const nodes = React.useRef(new Map<string, HTMLElement>());
 	const pending = React.useRef<string | null>(null);
@@ -115,6 +117,8 @@ export function FileTree({
 						}}
 						role="treeitem"
 						data-path={row.path}
+						data-file-path={row.path}
+						data-file-kind={row.kind}
 						aria-level={row.depth + 1}
 						aria-posinset={row.index}
 						aria-setsize={row.count}
@@ -131,7 +135,15 @@ export function FileTree({
 							.filter(Boolean)
 							.join(' ')}
 						style={{paddingInlineStart: `${row.depth * 14 + 8}px`}}
-						onClick={() => {
+						onClick={event => {
+							if (
+								row.kind === 'file' &&
+								onNewTab &&
+								(event.metaKey || event.ctrlKey)
+							) {
+								onNewTab(row.path);
+								return;
+							}
 							onFocus(row.path);
 							if (row.expandable) onToggle(row.path);
 							else if (row.kind === 'file') onOpen(row.path);

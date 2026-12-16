@@ -46,6 +46,7 @@ test('project switch escapes the selected name and root and opens a dialog', t =
 			onNew() {},
 			onFiles() {},
 			onImport() {},
+			onArchives() {},
 			onOpen() {},
 		}),
 	);
@@ -54,7 +55,8 @@ test('project switch escapes the selected name and root and opens a dialog', t =
 	t.true(html.includes('aria-label="switch project"'));
 	t.true(html.includes('aria-haspopup="dialog"'));
 	t.true(html.includes('aria-label="Project actions"'));
-	t.is(html.match(/role="menuitem"/g)?.length, 4);
+	t.is(html.match(/role="menuitem"/g)?.length, 6);
+	t.true(html.includes('Archived threads'));
 	t.regex(
 		html,
 		/role="menuitem"[^>]*disabled[^>]*>[\s\S]*?Import saved sessions…/,

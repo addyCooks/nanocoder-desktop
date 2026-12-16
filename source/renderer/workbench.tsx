@@ -1,14 +1,29 @@
-import {FileDiff, Folder, Globe, type LucideIcon} from 'lucide-react';
+import {
+	FileDiff,
+	FileText,
+	Folder,
+	Globe,
+	type LucideIcon,
+	MessageSquarePlus,
+	Plus,
+	SquareTerminal,
+	X,
+} from 'lucide-react';
 import * as React from 'react';
+import {EditorTab} from '@/renderer/editor-tab';
+import {useFileMenu} from '@/renderer/file-menu';
 import {FilePreview, FilePreviewHeader} from '@/renderer/file-preview';
 import {FileSearch} from '@/renderer/file-search';
 import {FileTree} from '@/renderer/file-tree';
 import {Icon} from '@/renderer/icons';
 import {keyHint} from '@/renderer/overlay-model';
 import {ReviewPanel, type ReviewPanelHandle} from '@/renderer/review-panel';
+import {type ChatSettings, SideChat} from '@/renderer/side-chat';
+import {TabLauncher} from '@/renderer/tab-launcher';
 import {Button, Loading} from '@/renderer/ui';
 import {type useFiles, useFilesView} from '@/renderer/use-files';
 import {type useReview, useReviewView} from '@/renderer/use-review';
+import {isTool, tabLimit, type WorkbenchTab} from '@/renderer/workbench-tabs';
 import type {PromptAttachment} from '@/shared/ipc';
 import {
 	ariaKeyboardChord,
@@ -16,15 +31,39 @@ import {
 	type KeyboardBindings,
 } from '@/shared/keyboard';
 
-export type WorkbenchTab = 'files' | 'review' | 'browser';
+function describeTab(id: WorkbenchTab) {
+	const tool = TABS.find(item => item.id === id);
+	if (tool) return tool;
+	if (id === 'new') return {id, label: 'New tab', icon: Plus};
+	if (id.startsWith('chat:'))
+		return {id, label: 'Side chat ' + id.slice(5), icon: MessageSquarePlus};
+	return {
+		id,
+		label:
+			id
+				.split('/')
+				.at(-1)
+				?.replace(/^file:/, '') ?? id,
+		icon: FileText,
+	};
+}
 
 const TABS: Array<{id: WorkbenchTab; label: string; icon: LucideIcon}> = [
 	{id: 'files', label: 'files', icon: Folder},
 	{id: 'review', label: 'review', icon: FileDiff},
 	{id: 'browser', label: 'browser', icon: Globe},
+	{id: 'terminal', label: 'terminal', icon: SquareTerminal},
 ];
 
 export interface WorkbenchProps {
+	chatSettings: ChatSettings;
+	openTabs: WorkbenchTab[];
+	parentId: string | null;
+	onBranch(child: string, parent: string): void;
+	onCloseTab(id: WorkbenchTab): void;
+	onOpenUrl(url: string): void;
+	projectRoot?: string;
+	onCopy(text: string): void;
 	tab: WorkbenchTab;
 	bindings: KeyboardBindings;
 	mac: boolean;
@@ -47,9 +86,18 @@ export interface WorkbenchProps {
 	// Lets the host search the open diff.
 	reviewRef?: React.Ref<ReviewPanelHandle>;
 	browser: React.ReactNode;
+	terminal: React.ReactNode;
 }
 
 export function Workbench({
+	chatSettings,
+	parentId,
+	onBranch,
+	openTabs,
+	onCloseTab,
+	onOpenUrl,
+	projectRoot,
+	onCopy,
 	tab,
 	bindings,
 	mac,
@@ -68,17 +116,54 @@ export function Workbench({
 	onOpenEditor,
 	onReveal,
 	reviewRef,
+	terminal,
 	browser,
 }: WorkbenchProps): React.ReactElement {
 	const {state: filesState, rows} = useFilesView(files.controller);
 	const reviewState = useReviewView(review.controller);
 	const [message, setMessage] = React.useState<string | null>(null);
+	const fileMenu = useFileMenu(projectRoot, onCopy, path =>
+		onTab(`file:${path}`),
+	);
+	const editorRef = React.useRef<{save(): void}>(null);
+	const [wrap, setWrap] = React.useState(false);
 	const filesLayout = React.useRef<HTMLDivElement>(null);
+	const previewOpen = Boolean(filesState.preview);
+	React.useLayoutEffect(() => {
+		if (previewOpen) {
+			filesLayout.current
+				?.querySelector('[role="treeitem"][aria-selected="true"]')
+				?.scrollIntoView({block: 'nearest', inline: 'nearest'});
+		}
+	}, [previewOpen]);
 	const tabs = React.useRef(new Map<WorkbenchTab, HTMLElement>());
-	const availableTabs = searchProjectId
-		? TABS
-		: TABS.filter(item => item.id === 'browser');
+	const availableTabs = openTabs.map(describeTab);
+	const guards = React.useRef(new Map<string, () => boolean>());
+	const close = (id: WorkbenchTab) => {
+		if (id.startsWith('file:') && guards.current.get(id.slice(5))?.() === false)
+			return;
+		const restoreFocus =
+			id === tab &&
+			tabs.current.get(id)?.parentElement?.contains(document.activeElement);
+		onCloseTab(id);
+		if (restoreFocus)
+			requestAnimationFrame(() =>
+				document
+					.querySelector<HTMLElement>('.workbench-tab[aria-selected="true"]')
+					?.focus(),
+			);
+	};
+	React.useLayoutEffect(() => {
+		tabs.current
+			.get(tab)
+			?.parentElement?.scrollIntoView({inline: 'nearest', block: 'nearest'});
+	}, [tab]);
 	const moveTab = (event: React.KeyboardEvent, current: WorkbenchTab) => {
+		if (event.key === 'Delete') {
+			event.preventDefault();
+			close(current);
+			return;
+		}
 		const at = availableTabs.findIndex(item => item.id === current);
 		const rtl = getComputedStyle(event.currentTarget).direction === 'rtl';
 		const next =
@@ -102,7 +187,11 @@ export function Workbench({
 		setMessage(await onOpenEditor(path, line));
 	const reveal = async (path: string) => setMessage(await onReveal(path));
 	return (
-		<div className="workbench">
+		<div
+			className="workbench"
+			onContextMenu={fileMenu.onContextMenu}
+			onKeyDown={fileMenu.onKeyDown}
+		>
 			<div className="workbench-bar">
 				<div
 					className="workbench-tabs"
@@ -110,34 +199,74 @@ export function Workbench({
 					aria-label="project panels"
 				>
 					{availableTabs.map(item => (
-						<button
+						<div
+							className="workbench-tab-wrap"
 							key={item.id}
-							ref={node => {
-								if (node) tabs.current.set(item.id, node);
-								else tabs.current.delete(item.id);
-							}}
-							type="button"
-							role="tab"
-							id={`workbench-tab-${item.id}`}
-							aria-selected={tab === item.id}
-							aria-controls={`workbench-panel-${item.id}`}
-							tabIndex={tab === item.id ? 0 : -1}
-							data-region-focus-target={tab === item.id ? '' : undefined}
-							className="workbench-tab"
-							title={`Toggle ${item.label} (${formatKeyboardChord(bindings[item.id], mac)})`}
-							aria-keyshortcuts={
-								tab === item.id
-									? undefined
-									: ariaKeyboardChord(bindings[item.id], mac)
-							}
-							onClick={() => onTab(item.id)}
-							onKeyDown={event => moveTab(event, item.id)}
+							data-active={tab === item.id}
+							role="presentation"
 						>
-							<item.icon size={15} aria-hidden="true" />
-							{item.label}
-						</button>
+							<button
+								ref={node => {
+									if (node) tabs.current.set(item.id, node);
+									else tabs.current.delete(item.id);
+								}}
+								type="button"
+								role="tab"
+								id={`workbench-tab-${encodeURIComponent(item.id)}`}
+								aria-selected={tab === item.id}
+								aria-controls={`workbench-panel-${encodeURIComponent(item.id)}`}
+								tabIndex={tab === item.id ? 0 : -1}
+								data-region-focus-target={tab === item.id ? '' : undefined}
+								className="workbench-tab"
+								aria-label={item.label}
+								data-file-path={
+									item.id.startsWith('file:') ? item.id.slice(5) : undefined
+								}
+								title={
+									isTool(item.id)
+										? `Toggle ${item.label} (${formatKeyboardChord(bindings[item.id], mac)})`
+										: item.id.startsWith('file:')
+											? item.id.slice(5)
+											: item.label
+								}
+								aria-keyshortcuts={
+									tab === item.id || !isTool(item.id)
+										? undefined
+										: ariaKeyboardChord(bindings[item.id], mac)
+								}
+								onAuxClick={event => {
+									if (event.button === 1) close(item.id);
+								}}
+								onClick={() => onTab(item.id)}
+								onKeyDown={event => moveTab(event, item.id)}
+							>
+								<item.icon size={15} aria-hidden="true" />
+								<span>{item.label}</span>
+							</button>
+							<button
+								type="button"
+								className="tab-close"
+								tabIndex={-1}
+								aria-label={`Close ${item.label} tab`}
+								onClick={() => close(item.id)}
+							>
+								<X size={13} />
+							</button>
+						</div>
 					))}
 				</div>
+				{tab !== 'new' && (
+					<button
+						type="button"
+						className="tab-add"
+						aria-label="New tab"
+						title="New tab"
+						disabled={openTabs.length >= tabLimit}
+						onClick={() => onTab('new')}
+					>
+						<Plus size={17} />
+					</button>
+				)}
 				{(tab === 'files' ||
 					(tab === 'review' && !reviewState.value?.available)) && (
 					<Button
@@ -153,6 +282,65 @@ export function Workbench({
 					</Button>
 				)}
 			</div>
+			{fileMenu.menu}
+			{tab === 'new' && (
+				<div
+					className="workbench-panel launcher-panel"
+					id="workbench-panel-new"
+					role="tabpanel"
+					aria-labelledby="workbench-tab-new"
+				>
+					<TabLauncher
+						projectId={searchProjectId}
+						onTab={onTab}
+						onOpenUrl={onOpenUrl}
+						chatNumber={
+							1 +
+							Math.max(
+								0,
+								...openTabs
+									.filter(id => id.startsWith('chat:'))
+									.map(id => Number(id.slice(5))),
+							)
+						}
+					/>
+				</div>
+			)}
+			{searchProjectId &&
+				openTabs
+					.filter(id => id.startsWith('file:') || id.startsWith('chat:'))
+					.map(id => (
+						<div
+							key={id}
+							className="workbench-panel extra-panel"
+							id={`workbench-panel-${encodeURIComponent(id)}`}
+							role="tabpanel"
+							aria-labelledby={`workbench-tab-${encodeURIComponent(id)}`}
+							hidden={tab !== id}
+						>
+							{id.startsWith('chat:') ? (
+								<SideChat
+									settings={chatSettings}
+									parentId={parentId}
+									onBranch={onBranch}
+									projectId={searchProjectId}
+									active={tab === id}
+									onCopy={onCopy}
+								/>
+							) : (
+								<EditorTab
+									projectId={searchProjectId}
+									path={id.slice(5)}
+									guards={guards.current}
+									attachReason={attachReason}
+									onAttach={onAttachFile}
+									onOpenEditor={editor}
+									onReveal={reveal}
+									onClose={() => close(id)}
+								/>
+							)}
+						</div>
+					))}
 			{filesState.watch === 'limited' && (
 				<p className="files-hint" role="status">
 					this system ran out of file watches, so changes outside the app do not
@@ -171,14 +359,17 @@ export function Workbench({
 				hidden={tab !== 'files'}
 				className="workbench-panel"
 			>
-				{tab === 'files' && (
+				{openTabs.includes('files') && (
 					<div
 						ref={filesLayout}
 						className="files-layout"
-						data-preview={Boolean(filesState.preview)}
+						data-preview={previewOpen}
 					>
 						{filesState.preview && (
 							<FilePreviewHeader
+								wrap={wrap}
+								onWrap={() => setWrap(value => !value)}
+								onSave={() => editorRef.current?.save()}
 								preview={filesState.preview}
 								attachReason={attachReason}
 								onAttach={onAttachFile}
@@ -196,6 +387,7 @@ export function Workbench({
 								}}
 							/>
 						)}
+
 						<FileSearch
 							key={searchProjectId}
 							projectId={searchProjectId}
@@ -224,12 +416,15 @@ export function Workbench({
 								attachable={attachReason === null}
 								onToggle={files.toggle}
 								onOpen={files.open}
+								onNewTab={path => onTab(`file:${path}`)}
 								onFocus={files.focus}
 								onAttach={onAttachFile}
 							/>
 						</FileSearch>
 						{filesState.preview && (
 							<FilePreview
+								editorRef={editorRef}
+								wrap={wrap}
 								preview={filesState.preview}
 								attachReason={attachReason}
 								onDirty={files.edit}
@@ -272,6 +467,15 @@ export function Workbench({
 				className="workbench-panel workbench-panel--browser"
 			>
 				{(tab === 'browser' || searchOrigin === 'browser') && browser}
+			</div>
+			<div
+				role="tabpanel"
+				id="workbench-panel-terminal"
+				aria-labelledby="workbench-tab-terminal"
+				hidden={tab !== 'terminal'}
+				className="workbench-panel workbench-panel--terminal"
+			>
+				{terminal}
 			</div>
 		</div>
 	);

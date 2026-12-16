@@ -12,6 +12,7 @@ import path from 'node:path';
 import {expect, test} from '@playwright/test';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
+import {openWorkbenchTab} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 
@@ -92,7 +93,7 @@ test('GIT-04 measure first render and keyboard scrolling on the 5,000-row fixtur
 			page.getByRole('textbox', {name: 'message', exact: true}),
 		).toBeEnabled();
 		await page.getByRole('button', {name: 'Toggle workbench'}).click();
-		await page.getByRole('tab', {name: 'review'}).click();
+		await openWorkbenchTab(page, 'review');
 		const largeFile = page
 			.getByRole('list', {name: 'changed files'})
 			.getByRole('button', {name: /large\.ts/});

@@ -87,6 +87,7 @@ test('SEC-05 inherited loader and trust variables never reach the terminal', t =
 			SHELL: '/bin/sh',
 			LANG: 'en_GB.UTF-8',
 			TERM: 'xterm-256color',
+			COLORTERM: 'truecolor',
 		},
 	);
 });

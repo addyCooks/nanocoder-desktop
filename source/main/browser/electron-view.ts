@@ -180,7 +180,7 @@ export function createElectronViewFactory(
 		});
 		let retire: (() => void) | undefined;
 		view.setVisible(false);
-		view.setBorderRadius(9);
+		view.setBorderRadius(0);
 		window.contentView.addChildView(view);
 		return {
 			load: url => {

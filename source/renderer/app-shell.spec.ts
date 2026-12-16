@@ -113,7 +113,7 @@ test('sidebar footer renders only when it has content', t => {
 	t.false(without.includes('shell-sidebar-footer'));
 });
 
-test('later workbench and bottom slots preserve plain children with an explicit return action', t => {
+test('the workbench preserves plain children with an explicit return action', t => {
 	const html = renderToStaticMarkup(
 		createElement(AppShell, {
 			title: 'Nanocoder',
@@ -124,16 +124,12 @@ test('later workbench and bottom slots preserve plain children with an explicit 
 				children: 'panel fixture',
 				onClose() {},
 			},
-			bottomPanel: 'terminal fixture',
 		}),
 	);
 	t.true(html.includes('data-shell-slot="workbench"'));
 	t.true(html.includes('data-focus-region="workbench"'));
 	t.regex(html, /aria-label="(close panel|back to chat)"/);
 	t.true(html.includes('panel fixture'));
-	t.true(html.includes('data-shell-slot="bottom-panel"'));
-	t.true(html.includes('data-focus-region="terminal"'));
-	t.true(html.includes('terminal fixture'));
 });
 
 test('an expanded workbench covers the chat at any width and offers show chat', t => {
@@ -180,24 +176,24 @@ test.serial(
 		};
 		try {
 			// A 1280 by 800 viewport reserves the pane gutters before clamping each handle.
-			const small = render({rail: 1, workbench: 1, bottom: 1});
-			t.true(small.includes('--shell-rail-width:180px'));
+			const small = render({rail: 1, workbench: 1});
+			t.true(small.includes('--shell-rail-width:260px'));
 			t.true(small.includes('--shell-workbench-width:440px'));
-			t.true(small.includes('--shell-bottom-height:160px'));
-			t.regex(small, /aria-label="resize sidebar"[^>]*aria-valuenow="180"/);
-			const large = render({rail: 99999, workbench: 99999, bottom: 99999});
+			t.regex(
+				small,
+				/aria-label="resize sidebar"[^>]*aria-valuenow="260" aria-valuemin="260"/,
+			);
+			const large = render({rail: 99999, workbench: 99999});
 			t.true(large.includes('--shell-rail-width:420px'));
 			t.true(large.includes('--shell-workbench-width:440px'));
-			t.true(large.includes('--shell-bottom-height:490px'));
-			const ordinary = render({rail: 300, workbench: 500, bottom: 400});
+			const ordinary = render({rail: 300, workbench: 500});
 			t.true(ordinary.includes('--shell-rail-width:300px'));
 			t.true(ordinary.includes('--shell-workbench-width:500px'));
-			t.true(ordinary.includes('--shell-bottom-height:400px'));
 			t.true(render({}).includes('--shell-rail-width:260px'));
 			Object.assign(globalThis, {innerWidth: 841});
 			t.regex(
 				render({}),
-				/aria-label="resize sidebar"[^>]*aria-valuenow="232"/,
+				/aria-label="resize sidebar"[^>]*aria-valuenow="260"/,
 			);
 		} finally {
 			Reflect.deleteProperty(globalThis, 'innerWidth');

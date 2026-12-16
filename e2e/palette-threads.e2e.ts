@@ -217,7 +217,10 @@ test('project pages hide the selected thread approval and return focus to it wit
 		exact: true,
 	});
 	await expect(approval).toBeFocused();
-	await page.getByRole('button', {name: /^archived/}).click();
+	await page
+		.getByRole('button', {name: 'Project actions', exact: true})
+		.click();
+	await page.getByRole('menuitem', {name: 'Archived threads'}).click();
 	const archive = page.getByRole('region', {
 		name: 'archived threads',
 		exact: true,

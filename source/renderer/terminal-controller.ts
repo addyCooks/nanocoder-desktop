@@ -155,7 +155,7 @@ export class TerminalController {
 		const {projectId, snapshot} = this.state;
 		if (
 			!projectId ||
-			snapshot?.status !== 'running' ||
+			!snapshot ||
 			this.disposed ||
 			(snapshot.cols === cols && snapshot.rows === rows)
 		)

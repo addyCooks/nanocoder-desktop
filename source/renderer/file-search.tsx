@@ -13,6 +13,7 @@ import {Loading} from '@/renderer/ui';
 import {displayName} from '@/shared/files';
 
 export function FileSearch({
+	onOpenUrl,
 	projectId,
 	onSelect,
 	onEscape,
@@ -21,6 +22,7 @@ export function FileSearch({
 	children,
 }: {
 	projectId: string | null;
+	onOpenUrl?(url: string): void;
 	onSelect(path: string): void;
 	onEscape(): void;
 	onBlur(): void;
@@ -42,9 +44,10 @@ export function FileSearch({
 		};
 	}, [projectId]);
 
+	const prefix = onOpenUrl ? 'launcher' : 'file-picker';
 	const activeId =
 		state.selectedIndex >= 0 && state.entries[state.selectedIndex]
-			? `file-picker-option-${state.selectedIndex}`
+			? `${prefix}-option-${state.selectedIndex}`
 			: undefined;
 
 	useLayoutEffect(() => {
@@ -72,15 +75,19 @@ export function FileSearch({
 				<input
 					ref={inputRef}
 					role="combobox"
-					aria-label="find a file in this project"
+					aria-label={
+						onOpenUrl
+							? 'Search files or enter a URL'
+							: 'find a file in this project'
+					}
 					aria-expanded={state.entries.length > 0}
 					aria-autocomplete="list"
-					aria-controls={
-						state.entries.length ? 'file-picker-results' : undefined
-					}
+					aria-controls={state.entries.length ? `${prefix}-results` : undefined}
 					aria-activedescendant={activeId}
 					value={state.query}
-					placeholder="search files"
+					placeholder={
+						onOpenUrl ? 'Search files or enter a URL' : 'search files'
+					}
 					onChange={event => {
 						const query = event.target.value;
 						if (!query) controller.current?.close();
@@ -111,7 +118,16 @@ export function FileSearch({
 							controller.current?.move('end');
 						} else if (event.key === 'Enter') {
 							event.preventDefault();
-							choose(controller.current?.selectedEntry()?.path);
+							const query = event.currentTarget.value.trim();
+							if (
+								onOpenUrl &&
+								/^(https?:\/\/|localhost[:/]|127\.0\.0\.1[:/]|[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(:\d+)?(?:\/|$))/i.test(
+									query,
+								) &&
+								(!state.entries.length || query.includes('://'))
+							)
+								onOpenUrl(query);
+							else choose(controller.current?.selectedEntry()?.path);
 						}
 					}}
 				/>
@@ -141,7 +157,7 @@ export function FileSearch({
 				</p>
 			) : state.entries.length > 0 ? (
 				<div
-					id="file-picker-results"
+					id={`${prefix}-results`}
 					role="listbox"
 					aria-label="matching project files"
 					className="palette-results"
@@ -152,7 +168,7 @@ export function FileSearch({
 						return (
 							<div
 								key={entry.path}
-								id={`file-picker-option-${index}`}
+								id={`${prefix}-option-${index}`}
 								role="option"
 								aria-label={displayName(entry.path)}
 								tabIndex={-1}

@@ -106,15 +106,33 @@ export function createProjectControls(options: ProjectControlOptions) {
 			options.getConnection(owner.id) === source.connection
 		);
 	};
-	const refresh = (projectId: string, force = false) => {
+	const scopedOffers = new WeakMap<PreparedSession, OfferState>();
+	const refresh = (projectId: string, force = false, threadId?: string) => {
 		const owner = project(projectId);
-		const state = stateFor(projectId);
+		let state = stateFor(projectId);
 		for (const [id, source] of state.sessions) {
 			if (!eligible(owner, source)) state.sessions.delete(id);
 		}
 		const perSession = [...state.sessions.values()].some(
 			source => source.connection.agent.capabilities?.perSessionModel,
 		);
+		if (perSession && threadId) {
+			const session = state.sessions.get(threadId);
+			if (!session)
+				return {
+					...state,
+					activeThreadId: null,
+					configOptions: [],
+					reason: missingOffers,
+				};
+			state = scopedOffers.get(session) ?? {
+				...state,
+				selectedThreadId: threadId,
+				activeThreadId: null,
+				fingerprint: '',
+			};
+			scopedOffers.set(session, state);
+		}
 		const followed = state.selectedThreadId ?? state.activeThreadId;
 		const previous =
 			state.activeThreadId && state.sessions.get(state.activeThreadId);
@@ -166,8 +184,12 @@ export function createProjectControls(options: ProjectControlOptions) {
 		}
 		return state;
 	};
-	const snapshot = (projectId: string, ignoreBusy = false): ProjectControls => {
-		const state = refresh(projectId);
+	const snapshot = (
+		projectId: string,
+		ignoreBusy = false,
+		threadId?: string,
+	): ProjectControls => {
+		const state = refresh(projectId, false, threadId);
 		const reason =
 			!ignoreBusy && operations.isBusy(projectId)
 				? 'stop the running turn first'
@@ -245,7 +267,7 @@ export function createProjectControls(options: ProjectControlOptions) {
 	const assertRequest = (
 		request: WorkspaceRequests['setProjectConfigOption'],
 	) => {
-		const state = refresh(request.projectId, true);
+		const state = refresh(request.projectId, true, request.threadId);
 		const option = state.configOptions.find(
 			option => option.id === request.configId,
 		);
@@ -287,8 +309,9 @@ export function createProjectControls(options: ProjectControlOptions) {
 		},
 		getProjectControls({
 			projectId,
+			threadId,
 		}: WorkspaceRequests['getProjectControls']): ProjectControls {
-			return snapshot(projectId);
+			return snapshot(projectId, false, threadId);
 		},
 		async listStartModels({
 			projectId,
@@ -365,8 +388,12 @@ export function createProjectControls(options: ProjectControlOptions) {
 							),
 						);
 						operations.assertCurrent(lease);
-						refresh(request.projectId, true);
-						const confirmed = snapshot(request.projectId, true);
+						refresh(request.projectId, true, request.threadId);
+						const confirmed = snapshot(
+							request.projectId,
+							true,
+							request.threadId,
+						);
 						publish(request.projectId);
 						return confirmed;
 					} catch (error) {

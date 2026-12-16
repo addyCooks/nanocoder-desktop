@@ -9,6 +9,7 @@ export function useProjectControls(
 	projectId: string | null,
 	controlReason: string | null,
 	ready: boolean,
+	threadId?: string,
 ) {
 	const [state, setState] = useState<ProjectControlsState | null>(null);
 	const model = useRef<ReturnType<
@@ -19,25 +20,34 @@ export function useProjectControls(
 	useEffect(() => {
 		const current = createProjectControlsController({
 			bridge: window.desktop,
+			threadId,
 			onChange: setState,
 			controlReason: () => reason.current,
 		});
 		model.current = current;
 		setState(current.getState());
+		void current.selectProject(projectId);
 		return () => {
 			current.dispose();
 			if (model.current === current) model.current = null;
 		};
-	}, []);
+	}, [threadId, projectId]);
 	useEffect(() => {
 		const current = model.current;
 		if (!current) return;
-		if (current.getState().projectId !== projectId)
-			void current.selectProject(projectId);
-		else if (ready && !controlReason) void current.reload();
+		const snapshot = current.getState();
+		if (
+			ready &&
+			!controlReason &&
+			snapshot.projectId === projectId &&
+			!snapshot.loading &&
+			!snapshot.controls?.modelGate.enabled
+		)
+			void current.reload();
 	}, [projectId, controlReason, ready]);
 	const scoped = state?.projectId === projectId ? state : null;
 	return {
+		reload: () => model.current?.reload(),
 		controls: scoped?.controls ?? null,
 		pending: scoped?.pending ?? false,
 		loading: scoped?.loading ?? projectId !== null,

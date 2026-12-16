@@ -54,12 +54,18 @@ export function scrollTopForRow(
 	currentTop: number,
 	viewportHeight: number,
 	rowCount: number,
+	alignment: 'nearest' | 'center' = 'nearest',
 ): number {
 	const count = Math.min(Math.max(0, rowCount), MAX_DIFF_ROWS);
 	if (rowIndex < 0 || rowIndex >= count) return currentTop;
 	const rowTop = rowIndex * DIFF_ROW_HEIGHT;
 	const rowBottom = rowTop + DIFF_ROW_HEIGHT;
 	const maxTop = Math.max(0, count * DIFF_ROW_HEIGHT - viewportHeight);
+	if (alignment === 'center')
+		return Math.max(
+			0,
+			Math.min(maxTop, (rowIndex + 0.5) * DIFF_ROW_HEIGHT - viewportHeight / 2),
+		);
 	if (rowTop < currentTop) return Math.min(rowTop, maxTop);
 	if (rowBottom > currentTop + viewportHeight)
 		return Math.min(rowBottom - viewportHeight, maxTop);

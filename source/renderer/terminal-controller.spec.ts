@@ -286,3 +286,11 @@ test('TERM-07 trimmed terminal output reports where the kept text starts', async
 	});
 	t.is(model.getState().outputStart, 0);
 });
+
+test('TERM-01 the shell starts at the measured panel width', async t => {
+	const {model, calls} = fixture();
+	await model.select('one');
+	await model.resize(52, 38);
+	await model.action('start');
+	t.deepEqual(calls, ['resize:52:38', 'start']);
+});

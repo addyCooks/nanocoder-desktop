@@ -71,8 +71,9 @@ const workspaceSchemas: {
 	locateProject: projectRequest,
 	removeProject: projectRequest,
 	setProjectDefaultMode: z.strictObject({...project, mode: defaultMode}),
-	getProjectControls: projectRequest,
+	getProjectControls: z.strictObject({...project, threadId: id.optional()}),
 	setProjectConfigOption: z.strictObject({
+		threadId: id.optional(),
 		...project,
 		revision: id,
 		configId: z.enum(['provider', 'model', 'reasoning_effort']),
@@ -92,7 +93,10 @@ const workspaceSchemas: {
 	}),
 	getRetentionWarnings: empty,
 	createThread: z.strictObject({...project, reuseDraftId: id.optional()}),
-	openThread: threadRequest,
+	openThread: z.strictObject({
+		...thread,
+		prepareModels: z.boolean().optional(),
+	}),
 	getThreadSnapshot: threadRequest,
 	renameThread: z.strictObject({
 		...thread,

@@ -39,6 +39,7 @@ export function useReview(
 	open = enabled,
 ) {
 	const [model, setModel] = useState<ReviewController | null>(null);
+	const [expandedProject, expand] = useState<string | null>(null);
 	const controller = useRef<ReviewController | null>(null);
 	const scrollPositions = useRef<ReviewScrollPositions>(new Map());
 	const [interactions, setInteractions] = useState<ReviewInteractions>({});
@@ -50,7 +51,9 @@ export function useReview(
 				agentDiff: request => window.desktop.review.agentDiff(request),
 				onEvent: listener => window.desktop.files.onEvent(listener),
 			},
-			() => {},
+			next => {
+				if (!next.selected) expand(null);
+			},
 		);
 		controller.current = next;
 		setModel(next);
@@ -68,6 +71,7 @@ export function useReview(
 	}, [projectId, enabled, open]);
 	return {
 		controller: model,
+		expanded: open && expandedProject === projectId && !!projectId,
 		scrollPositions: scrollPositions.current,
 		interactions,
 		setInteraction: useCallback(
@@ -84,9 +88,13 @@ export function useReview(
 			(view: ReviewView) => controller.current?.setView(view),
 			[],
 		),
-		show: useCallback((path: string, staged: boolean, line?: number) => {
-			void controller.current?.show(path, staged, line);
-		}, []),
+		show: useCallback(
+			(path: string, staged: boolean, line?: number) => {
+				expand(projectId);
+				void controller.current?.show(path, staged, line);
+			},
+			[projectId],
+		),
 		openInProject: useCallback(
 			(
 				targetProjectId: string,
@@ -103,6 +111,7 @@ export function useReview(
 			},
 			[],
 		),
+		collapse: useCallback(() => expand(null), []),
 		clear: useCallback(() => controller.current?.clearSelection(), []),
 		refresh: useCallback(() => {
 			void controller.current?.refresh();

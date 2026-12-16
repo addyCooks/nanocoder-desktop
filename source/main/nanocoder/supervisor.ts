@@ -511,6 +511,8 @@ export class ProjectSupervisor implements NanocoderSupervisor {
 			if (existing.stopping)
 				throw new IpcFailure('BUSY', 'The project is stopping');
 			probe?.bindEntry(existing);
+			// A restored renderer missed the original ready event for this live process.
+			if (probe && !existing.starting) this.publish(existing);
 			return existing.starting ?? Promise.resolve(this.getState(project.id));
 		}
 		for (const entry of this.entries.values()) {

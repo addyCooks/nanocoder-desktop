@@ -1,58 +1,36 @@
 .overlay-dialog:has(.dialog-shell--settings) {
-	width: calc(100vw - 12px);
+	width: 100vw;
 	max-width: none;
 	max-height: none;
 }
 
-.settings-layout {
-	display: grid;
-	grid-template-columns: clamp(200px, 21vw, 264px) minmax(0, 1fr);
-	gap: 6px;
-	height: calc(100dvh - 12px);
-	background: var(--colors-surface);
-}
-
-.settings-sidebar,
-.settings-body {
-	min-height: 0;
-	overflow: auto;
-	border-radius: 10px;
-}
-
-.settings-sidebar {
-	padding: 18px 12px;
-	background: var(--colors-surface-panel);
-}
-
-.settings-brand,
 .settings-back,
 .settings-tab {
 	display: flex;
 	align-items: center;
-	gap: 10px;
-}
-
-.settings-brand {
-	margin: 0 4px 22px;
-	font-weight: 600;
-}
-
-.settings-brand img {
-	border-radius: 6px;
+	gap: 8px;
+	width: 100%;
+	min-height: 32px;
+	padding: 5px 8px;
+	border: 0;
+	border-radius: 8px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: 13px;
+	line-height: 20px;
+	text-align: left;
+	cursor: pointer;
 }
 
 .settings-back {
-	margin-bottom: 20px;
-	padding: 8px;
-	border: 0;
-	background: transparent;
-	color: inherit;
-	cursor: pointer;
+	min-height: 36px;
+	color: var(--colors-on-surface);
 }
 
 .settings-nav {
 	display: grid;
-	gap: 2px;
+	gap: 3px;
 }
 
 .font-choices {
@@ -84,24 +62,9 @@
 	justify-self: end;
 }
 
-.settings-tab {
-	box-sizing: border-box;
-	width: 100%;
-	padding: var(--spacing-sm) var(--spacing-lg);
-	border: 1px solid transparent;
-	border-radius: var(--rounded-md);
-	background: transparent;
-	color: var(--colors-on-surface-muted);
-	font: inherit;
-	font-size: var(--typography-tab-font-size);
-	font-weight: 400;
-	line-height: var(--typography-tab-line-height);
-	text-align: left;
-	cursor: pointer;
-}
-
+.settings-back:hover,
 .settings-tab:hover {
-	background: var(--colors-surface-panel);
+	background: var(--colors-stroke-soft);
 	color: var(--colors-on-surface);
 }
 
@@ -115,15 +78,17 @@
 .settings-body:focus-visible,
 .settings-input:focus-visible,
 .settings-check input:focus-visible {
-	outline: 2px solid var(--colors-primary);
+	outline: 2px solid var(--focus-ring);
 	outline-offset: 1px;
 }
 
 .settings-body {
 	box-sizing: border-box;
 	min-width: 0;
-	padding: clamp(20px, 5vh, 48px) clamp(16px, 5.7vw, 80px);
-	border: 1px solid var(--colors-stroke);
+	flex: 1;
+	min-height: 0;
+	padding: 24px max(20px, (100% - 760px) / 2);
+	outline-offset: -3px;
 	overflow-x: hidden;
 	overflow-y: auto;
 	scroll-behavior: smooth;
@@ -137,19 +102,9 @@
 	margin-top: var(--spacing-xl);
 }
 
-.settings-body h3,
 .settings-group h4 {
 	margin-bottom: 0;
 	font-weight: 400;
-}
-
-.settings-body h3 {
-	margin-top: 0;
-	color: var(--colors-on-surface);
-	font-size: 26px;
-	font-weight: 600;
-	text-transform: capitalize;
-	line-height: 1.6;
 }
 
 .settings-group {
@@ -231,7 +186,7 @@
 }
 
 .shortcut-scroll:focus-visible {
-	outline: 2px solid var(--colors-primary);
+	outline: 2px solid var(--focus-ring);
 	outline-offset: 1px;
 }
 
@@ -433,23 +388,4 @@
 .settings-facts dd {
 	margin: 0;
 	color: var(--colors-on-surface);
-}
-
-@media (max-width: 760px) {
-	.settings-layout {
-		grid-template-columns: 60px minmax(0, 1fr);
-	}
-	.settings-sidebar {
-		padding: 12px 8px;
-	}
-	.settings-brand span,
-	.settings-tab span,
-	.settings-back span {
-		display: none;
-	}
-	.settings-tab,
-	.settings-back {
-		width: 100%;
-		justify-content: center;
-	}
 }

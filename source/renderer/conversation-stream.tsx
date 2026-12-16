@@ -290,15 +290,13 @@ const StreamRow = React.memo(function StreamRow({
 			content = (
 				<>
 					<ReportedMetadata metadata={item.metadata} />
-					<div data-find-id={transcriptFieldId(rowKey, 'agent')}>
-						<AgentMarkdown text={item.text} />
+					<div
+						className={streaming ? 'stream-cursor' : undefined}
+						data-find-id={transcriptFieldId(rowKey, 'agent')}
+					>
+						<AgentMarkdown text={item.text} streaming={streaming} />
 					</div>
-					{streaming && (
-						<span className="stream-cursor" aria-label="streaming">
-							▌
-						</span>
-					)}
-					<CopyMessage text={item.text} at={item.at} />
+					{!streaming && <CopyMessage text={item.text} at={item.at} />}
 				</>
 			);
 			break;

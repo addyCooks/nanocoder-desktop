@@ -910,6 +910,9 @@ test('idle reconnect replays all feature reasons and the version warning before 
 	await page.keyboard.press('Escape');
 	await expect(capabilitiesDialog()).toBeHidden();
 	await page.reload();
+	await expect(page.getByLabel('project trust feedback')).toContainText(
+		'project ready',
+	);
 	await recordRecoveryProjects();
 	await openFolder(root);
 	await showCapabilities();

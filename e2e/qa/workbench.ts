@@ -5,8 +5,24 @@ export const workbenchToggle = (page: Page) =>
 
 export async function openWorkbenchTab(
 	page: Page,
-	name: 'files' | 'review' | 'browser',
+	name: 'files' | 'review' | 'browser' | 'terminal',
 ) {
-	await workbenchToggle(page).click();
-	await page.getByRole('tab', {name, exact: true}).click();
+	if (!(await page.getByRole('tablist', {name: 'project panels'}).isVisible()))
+		await workbenchToggle(page).click();
+	const tab = page.getByRole('tab', {name, exact: true});
+	if (await tab.isVisible()) await tab.click();
+	else {
+		const add = page.getByRole('button', {name: 'New tab', exact: true});
+		if (await add.isVisible()) await add.click();
+		const label = {
+			browser: 'Page',
+			review: 'Changes',
+			files: 'Files',
+			terminal: 'Terminal',
+		}[name];
+		await page
+			.locator('.launch-actions')
+			.getByRole('button', {name: label, exact: true})
+			.click();
+	}
 }

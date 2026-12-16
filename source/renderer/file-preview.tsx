@@ -5,6 +5,8 @@ import {
 	FolderOpen,
 	Image as ImageIcon,
 	Paperclip,
+	Save,
+	WrapText,
 	X,
 } from 'lucide-react';
 import * as React from 'react';
@@ -55,6 +57,9 @@ function scrollMetadata(event: React.KeyboardEvent<HTMLDivElement>): void {
 }
 
 export function FilePreviewHeader({
+	wrap,
+	onWrap,
+	onSave,
 	preview,
 	attachReason,
 	onAttach,
@@ -62,6 +67,9 @@ export function FilePreviewHeader({
 	onReveal,
 	onClose,
 }: {
+	wrap: boolean;
+	onWrap(): void;
+	onSave(): void;
 	preview: PreviewState;
 	attachReason: string | null;
 	onAttach(path: string): void;
@@ -75,6 +83,8 @@ export function FilePreviewHeader({
 		<header className="file-preview-header">
 			<details key={preview.path} className="file-preview-info">
 				<summary
+					data-file-path={preview.path}
+					aria-haspopup="menu"
 					aria-label={`file details for ${name}${preview.dirty ? ', unsaved changes' : ''}`}
 					title="full path and file details"
 				>
@@ -127,8 +137,29 @@ export function FilePreviewHeader({
 					title="open in editor"
 					onClick={() => onOpenEditor(preview.path, preview.line)}
 				>
-					<ExternalLink size={14} aria-hidden="true" /> Open
+					<ExternalLink size={14} aria-hidden="true" />
+					<span>Open</span>
 				</Button>
+				{value?.kind === 'text' && (
+					<Button
+						aria-label="wrap lines"
+						aria-pressed={wrap}
+						title="wrap lines"
+						onClick={onWrap}
+					>
+						<WrapText size={15} aria-hidden="true" />
+					</Button>
+				)}
+				{preview.dirty && (
+					<Button
+						aria-label="save file"
+						title="save file"
+						disabled={preview.saving}
+						onClick={onSave}
+					>
+						<Save size={15} aria-hidden="true" />
+					</Button>
+				)}
 				<Button
 					aria-label="attach to chat"
 					title={attachReason ?? 'attach to chat'}
@@ -183,6 +214,8 @@ function ImagePreview({
 }
 
 export function FilePreview({
+	editorRef,
+	wrap,
 	preview,
 	attachReason,
 	onDirty,
@@ -190,6 +223,8 @@ export function FilePreview({
 }: {
 	preview: PreviewState;
 	attachReason: string | null;
+	editorRef?: React.Ref<{save(): void}>;
+	wrap?: boolean;
 	onDirty?(dirty: boolean): void;
 	onSave?(text: string): void;
 }): React.ReactElement {
@@ -215,6 +250,8 @@ export function FilePreview({
 			)}
 			{value?.kind === 'text' && (
 				<CodeView
+					editorRef={editorRef}
+					wrap={wrap}
 					text={value.text}
 					path={value.path}
 					highlight={value.highlight}

@@ -90,8 +90,13 @@ export async function visibleTextContrast(page: Page, theme: string) {
 				.getAnimations()
 				.filter(
 					animation =>
-						animation instanceof CSSAnimation &&
-						animation.animationName === 'editor-in',
+						(animation instanceof CSSAnimation &&
+							['editor-in', 'surface-in', 'panel-in'].includes(
+								animation.animationName,
+							)) ||
+						(animation instanceof CSSTransition &&
+							animation.effect instanceof KeyframeEffect &&
+							animation.effect.target?.closest('.workbench-bar')),
 				)
 				.map(animation => animation.finished),
 		),

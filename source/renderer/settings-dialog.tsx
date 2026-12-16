@@ -8,6 +8,7 @@ import {
 	type RuntimeDialogProps,
 } from '@/renderer/runtime-dialog';
 import {validateBrowserDefaultInput} from '@/renderer/settings-controller';
+import {ShellFrame, useShellLayout} from '@/renderer/shell-frame';
 import {readShortcutCapture} from '@/renderer/shortcut-capture';
 import {ShortcutsList} from '@/renderer/shortcuts-list';
 import type {EffectiveTheme, ThemeChoice} from '@/renderer/theme';
@@ -633,7 +634,7 @@ function Terminal({
 						void onUpdateSettings({terminalAutoStart: event.target.checked})
 					}
 				/>
-				start terminal automatically when the drawer opens
+				start terminal automatically when the terminal tab opens
 			</label>
 			<p id={noteId} className="settings-note">
 				The project must be trusted and available.
@@ -755,135 +756,144 @@ export function SettingsDialog(props: SettingsDialogProps) {
 	const id = React.useId();
 	const tabId = (name: SettingsSection) => `${id}-tab-${name}`;
 	const panelId = `${id}-panel`;
+	const layout = useShellLayout();
 	return (
-		<div className="settings-layout dialog-shell--settings">
-			<aside className="settings-sidebar">
-				{props.logoSrc && (
-					<div className="settings-brand">
-						<img src={props.logoSrc} alt="Nanocoder" width="32" height="32" />
-						<span>Nanocoder Desktop</span>
+		<ShellFrame
+			layout={layout}
+			settings
+			logoSrc={props.logoSrc}
+			title="Nanocoder Desktop"
+			sidebar={
+				<>
+					<button
+						className="settings-back"
+						type="button"
+						onClick={onClose}
+						aria-label="back to workspace"
+						title="Back to workspace"
+					>
+						<Icon name="back" />
+						<span>Back to workspace</span>
+					</button>
+					<div
+						className="settings-nav"
+						role="tablist"
+						aria-label="settings sections"
+						aria-orientation="vertical"
+					>
+						{SECTIONS.map((name, index) => (
+							<button
+								key={name}
+								type="button"
+								role="tab"
+								id={tabId(name)}
+								className="settings-tab"
+								aria-label={name}
+								title={name}
+								aria-selected={section === name}
+								aria-controls={panelId}
+								tabIndex={section === name ? 0 : -1}
+								onClick={() => setSection(name)}
+								onKeyDown={event => {
+									const next = stepIndex(event.key, index, SECTIONS.length);
+									if (next === null) return;
+									event.preventDefault();
+									focusSibling(event, next);
+									setSection(SECTIONS[next]);
+								}}
+							>
+								<Icon
+									name={
+										(
+											{
+												appearance: 'sun',
+												browser: 'browser',
+												sessions: 'archive',
+												terminal: 'terminal',
+												runtime: 'runtime',
+												shortcuts: 'keyboard',
+											} as const
+										)[name]
+									}
+								/>
+								<span>{name}</span>
+							</button>
+						))}
 					</div>
-				)}
-				<button
-					className="settings-back"
-					type="button"
-					onClick={onClose}
-					aria-label="back to workspace"
-					title="Back to workspace"
-				>
-					<Icon name="back" />
-					<span>Back to workspace</span>
-				</button>
+				</>
+			}
+		>
+			<div className="shell-main-area">
+				<header className="shell-title-bar">
+					<div className="shell-identity">
+						<h2>{section}</h2>
+					</div>
+				</header>
 				<div
-					className="settings-nav"
-					role="tablist"
-					aria-label="settings sections"
-					aria-orientation="vertical"
+					key={section}
+					className="settings-body"
+					role="tabpanel"
+					id={panelId}
+					aria-labelledby={tabId(section)}
+					tabIndex={0}
 				>
-					{SECTIONS.map((name, index) => (
-						<button
-							key={name}
-							type="button"
-							role="tab"
-							id={tabId(name)}
-							className="settings-tab"
-							aria-label={name}
-							title={name}
-							aria-selected={section === name}
-							aria-controls={panelId}
-							tabIndex={section === name ? 0 : -1}
-							onClick={() => setSection(name)}
-							onKeyDown={event => {
-								const next = stepIndex(event.key, index, SECTIONS.length);
-								if (next === null) return;
-								event.preventDefault();
-								focusSibling(event, next);
-								setSection(SECTIONS[next]);
-							}}
-						>
-							<Icon
-								name={
-									(
-										{
-											appearance: 'sun',
-											browser: 'browser',
-											sessions: 'archive',
-											terminal: 'terminal',
-											runtime: 'runtime',
-											shortcuts: 'keyboard',
-										} as const
-									)[name]
-								}
+					{props.saving && <Loading className="settings-note">saving…</Loading>}
+					{props.error && (
+						<p className="settings-alert" role="alert">
+							{props.error}
+						</p>
+					)}
+					{section === 'appearance' && (
+						<Appearance
+							settings={settings}
+							effectiveTheme={props.effectiveTheme}
+							onChangeTheme={props.onChangeTheme}
+							onUpdateSettings={onUpdateSettings}
+						/>
+					)}
+					{section === 'browser' && (
+						<>
+							{browser.error && (
+								<p className="settings-alert" role="alert">
+									{browser.error}
+								</p>
+							)}
+							<DefaultAddress
+								settings={settings}
+								onUpdateSettings={onUpdateSettings}
 							/>
-							<span>{name}</span>
-						</button>
-					))}
+							<PublicSites
+								settings={settings}
+								gates={props.gates}
+								onUpdateSettings={onUpdateSettings}
+							/>
+							<AgentControl settings={settings} browser={browser} />
+							<Profiles settings={settings} browser={browser} />
+						</>
+					)}
+					{section === 'sessions' && <Sessions retention={props.retention} />}
+					{section === 'terminal' && (
+						<Terminal settings={settings} onUpdateSettings={onUpdateSettings} />
+					)}
+					{section === 'runtime' && props.runtime && (
+						<>
+							<h4>Agent connection</h4>
+							<RuntimeDialogBody {...props.runtime} />
+							<div className="settings-row">
+								<RuntimeDialogFooter {...props.runtime} onClose={onClose} />
+							</div>
+						</>
+					)}
+					{section === 'shortcuts' && (
+						<Shortcuts
+							settings={settings}
+							mac={props.mac}
+							saving={props.saving}
+							onUpdateSettings={onUpdateSettings}
+						/>
+					)}
 				</div>
-			</aside>
-			<div
-				className="settings-body"
-				role="tabpanel"
-				id={panelId}
-				aria-labelledby={tabId(section)}
-				tabIndex={0}
-			>
-				<h3>{section}</h3>
-				{props.saving && <Loading className="settings-note">saving…</Loading>}
-				{props.error && (
-					<p className="settings-alert" role="alert">
-						{props.error}
-					</p>
-				)}
-				{section === 'appearance' && (
-					<Appearance
-						settings={settings}
-						effectiveTheme={props.effectiveTheme}
-						onChangeTheme={props.onChangeTheme}
-						onUpdateSettings={onUpdateSettings}
-					/>
-				)}
-				{section === 'browser' && (
-					<>
-						{browser.error && (
-							<p className="settings-alert" role="alert">
-								{browser.error}
-							</p>
-						)}
-						<DefaultAddress
-							settings={settings}
-							onUpdateSettings={onUpdateSettings}
-						/>
-						<PublicSites
-							settings={settings}
-							gates={props.gates}
-							onUpdateSettings={onUpdateSettings}
-						/>
-						<AgentControl settings={settings} browser={browser} />
-						<Profiles settings={settings} browser={browser} />
-					</>
-				)}
-				{section === 'sessions' && <Sessions retention={props.retention} />}
-				{section === 'terminal' && (
-					<Terminal settings={settings} onUpdateSettings={onUpdateSettings} />
-				)}
-				{section === 'runtime' && props.runtime && (
-					<>
-						<h4>Agent connection</h4>
-						<RuntimeDialogBody {...props.runtime} />
-						<div className="settings-row">
-							<RuntimeDialogFooter {...props.runtime} onClose={onClose} />
-						</div>
-					</>
-				)}
-				{section === 'shortcuts' && (
-					<Shortcuts
-						settings={settings}
-						mac={props.mac}
-						saving={props.saving}
-						onUpdateSettings={onUpdateSettings}
-					/>
-				)}
 			</div>
-		</div>
+		</ShellFrame>
 	);
 }

@@ -362,9 +362,7 @@ test('each workspace dialog titles itself in the shared shell', t => {
 	const settingsHtml = renderToStaticMarkup(
 		createElement(WorkspaceDialogs, dialogs('settings')),
 	);
-	t.true(
-		settingsHtml.includes('class="settings-layout dialog-shell--settings"'),
-	);
-	t.true(settingsHtml.includes('>appearance</h3>'));
+	t.true(settingsHtml.includes('class="app-shell dialog-shell--settings"'));
+	t.true(settingsHtml.includes('>appearance</h2>'));
 	t.true(settingsHtml.includes('aria-label="back to workspace"'));
 });

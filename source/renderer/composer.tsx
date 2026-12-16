@@ -33,6 +33,8 @@ export interface ComposerProps {
 	draft: string;
 	editable: boolean;
 	sendReason: string | null;
+	onReconnect?(): void;
+	onPrepareModels?(): Promise<void>;
 	controlReason: string | null;
 	projectName: string;
 	projectControls: ProjectControls | null;
@@ -67,7 +69,7 @@ export interface ComposerProps {
 	onConfig(id: ProjectConfigSelect['id'], value: string): void;
 }
 
-const modes: NanocoderMode[] = [
+export const modes: NanocoderMode[] = [
 	'normal',
 	'auto-accept',
 	'yolo',
@@ -166,6 +168,7 @@ export function Composer(props: ComposerProps) {
 			? syncPromptHistoryOnDraft(historyState.walk, props.draft)
 			: idlePromptHistoryWalk;
 	const defaultHintId = `${id}-default`;
+	const [preparing, setPreparing] = React.useState(false);
 	const missingOffers =
 		'available after the first message: Nanocoder supplies model options after a session exists';
 	const options = props.projectControls?.configOptions ?? [];
@@ -253,9 +256,23 @@ export function Composer(props: ComposerProps) {
 		: 0;
 	return (
 		<>
+			{props.error && (
+				<p className="composer-alert" role="alert">
+					{props.error}
+				</p>
+			)}
 			{blockedReason && (
 				<div className="composer-hint-row">
 					<p className="gate-hint">{hint}</p>
+					{props.onReconnect && (
+						<button
+							type="button"
+							className="composer-reconnect"
+							onClick={props.onReconnect}
+						>
+							Reconnect
+						</button>
+					)}
 				</div>
 			)}
 			{props.emptyThread && (
@@ -499,13 +516,25 @@ export function Composer(props: ComposerProps) {
 							))
 						) : (
 							<Button
-								disabled
-								title={modelReason ?? undefined}
+								disabled={!props.onPrepareModels || preparing}
+								onClick={() => {
+									if (props.onPrepareModels) {
+										setPreparing(true);
+										void props
+											.onPrepareModels()
+											.finally(() => setPreparing(false));
+									}
+								}}
+								title={
+									props.onPrepareModels
+										? 'Choose model'
+										: (modelReason ?? undefined)
+								}
 								aria-label={`model and provider for ${modelTarget}`}
 								aria-describedby={noteId}
 							>
 								<Icon name="runtime" size={14} />
-								model
+								{preparing ? 'Loading…' : 'Model'}
 							</Button>
 						)}
 						{context && (
@@ -566,7 +595,6 @@ export function Composer(props: ComposerProps) {
 					</span>
 					{props.commands.length > 0 && <span>/ advertised commands</span>}
 				</p>
-				{props.error && <p role="alert">{props.error}</p>}
 			</form>
 			<div className="composer-options">
 				<p className="sr-only">

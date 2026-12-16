@@ -122,6 +122,28 @@ test.afterAll(async () => {
 	if (work) rmSync(work, {recursive: true, force: true});
 });
 
+test('settings shares the workspace sidebar width and collapses independently', async () => {
+	const rail = page.getByRole('separator', {name: 'resize sidebar'});
+	const width = await rail.getAttribute('aria-valuenow');
+	const {dialog} = await openSettingsFromFooter();
+	const resize = dialog.getByRole('separator', {name: 'resize sidebar'});
+	await expect(resize).toHaveAttribute('aria-valuenow', String(width));
+	await resize.press('ArrowRight');
+	const resized = String(Number(width) + 16);
+	await expect(resize).toHaveAttribute('aria-valuenow', resized);
+	await dialog.getByRole('tab', {name: 'sessions'}).click();
+	await dialog.getByRole('button', {name: 'hide sidebar'}).click();
+	await expect(resize).toBeHidden();
+	await expect(
+		dialog.getByRole('heading', {name: 'sessions', exact: true}),
+	).toBeVisible();
+	await dialog.getByRole('button', {name: 'show sidebar'}).click();
+	await expect(resize).toHaveAttribute('aria-valuenow', resized);
+	await dialog.getByRole('button', {name: 'back to workspace'}).click();
+	await expect(rail).toHaveAttribute('aria-valuenow', resized);
+	await rail.press('Enter');
+});
+
 test('settings opens from the sidebar footer and palette, traps focus and returns it on Escape', async () => {
 	const {trigger, dialog} = await openSettingsFromFooter();
 	const appearanceTab = dialog.getByRole('tab', {
@@ -444,30 +466,43 @@ test('sessions is strictly read-only and shortcuts renders the shared bindings',
 	await page.keyboard.press('Escape');
 });
 
-test('terminal auto-start defaults on, starts only through the drawer lifecycle and can be turned off', async () => {
-	const terminalButton = page.getByRole('button', {
-		name: 'open terminal',
-		exact: true,
-	});
-	const panel = page.getByRole('region', {name: /terminal/i});
+test('terminal auto-start defaults on, starts in its workbench tab and can be turned off', async () => {
+	await expect(
+		page.getByRole('button', {name: 'open terminal', exact: true}),
+	).toHaveCount(0);
+	const terminalButton = page.getByRole('button', {name: 'Toggle workbench'});
+	const panel = page.getByRole('region', {name: 'your project terminal'});
+	const tab = page.getByRole('tab', {name: 'terminal', exact: true});
 	const stop = panel.getByRole('button', {name: 'stop', exact: true});
 	const start = panel.getByRole('button', {
 		name: 'start terminal',
 		exact: true,
 	});
 
-	await terminalButton.click();
-	await expect(stop).toBeEnabled({timeout: 10_000});
-
+	const tabs = page
+		.getByRole('tablist', {name: 'project panels'})
+		.getByRole('tab');
+	await openWorkbenchTab(page, 'files');
+	const existing = await tabs.allTextContents();
+	await openWorkbenchTab(page, 'terminal');
+	await expect(tab).toHaveAttribute('aria-selected', 'true');
+	await expect(tabs).toHaveText([...existing, 'terminal']);
+	await expect(panel.getByRole('status')).toContainText('running');
+	await page.getByRole('tab', {name: 'files', exact: true}).click();
+	await expect(panel).toBeHidden();
+	await tab.click();
+	await expect(panel.getByRole('status')).toContainText('running');
+	await panel.getByRole('button', {name: 'terminal options'}).click();
 	await stop.click();
 	await expect(start).toBeVisible({timeout: 10_000});
 
 	await start.click();
-	await expect(stop).toBeEnabled({timeout: 10_000});
+	await expect(panel.getByRole('status')).toContainText('running');
 	await terminalButton.click();
 	await expect(panel).toBeHidden();
 	await terminalButton.click();
-	await expect(stop).toBeEnabled({timeout: 10_000});
+	await expect(panel.getByRole('status')).toContainText('running');
+	await panel.getByRole('button', {name: 'terminal options'}).click();
 	await stop.click();
 	await expect(start).toBeVisible({timeout: 10_000});
 	await terminalButton.click();
@@ -476,7 +511,7 @@ test('terminal auto-start defaults on, starts only through the drawer lifecycle 
 	const {dialog} = await openSettingsFromFooter();
 	await dialog.getByRole('tab', {name: 'terminal', exact: true}).click();
 	const autoStart = dialog.getByRole('checkbox', {
-		name: 'start terminal automatically when the drawer opens',
+		name: 'start terminal automatically when the terminal tab opens',
 		exact: true,
 	});
 	await expect(autoStart).toBeChecked();
@@ -492,7 +527,7 @@ test('terminal auto-start defaults on, starts only through the drawer lifecycle 
 	const reset = await openSettingsFromFooter();
 	await reset.dialog.getByRole('tab', {name: 'terminal', exact: true}).click();
 	const resetAutoStart = reset.dialog.getByRole('checkbox', {
-		name: 'start terminal automatically when the drawer opens',
+		name: 'start terminal automatically when the terminal tab opens',
 		exact: true,
 	});
 	await resetAutoStart.click();

@@ -219,10 +219,9 @@ test('direct bridge additions refresh empty recents without reload or project ac
 		ok: true,
 		value: {status: 'opened'},
 	});
-	await expect(page.locator('button.project-switch')).toHaveAttribute(
-		'title',
-		root,
-	);
+	await expect(
+		page.locator('button.project-switch'),
+	).toHaveAccessibleDescription(root);
 	await showProjects();
 	const otherRoot = path.join(work, 'other');
 	mkdirSync(otherRoot);
@@ -239,10 +238,9 @@ test('direct bridge additions refresh empty recents without reload or project ac
 	await expect(current).toHaveAccessibleName('open project');
 	await expect(current).toHaveAccessibleDescription(root);
 	await expect(current.locator('.projects-dialog-check')).toBeVisible();
-	await expect(page.locator('button.project-switch')).toHaveAttribute(
-		'title',
-		root,
-	);
+	await expect(
+		page.locator('button.project-switch'),
+	).toHaveAccessibleDescription(root);
 	expect(await call('getUiState', {})).toMatchObject({
 		ok: true,
 		value: {activeProjectId: project.id},
@@ -532,10 +530,9 @@ for (const ordering of ['initial empty', 'delayed empty'] as const) {
 			expect(
 				await call('getSupervisorState', {projectId: project.id}),
 			).toMatchObject({ok: true, value: {status: 'ready'}});
-			await expect(page.locator('button.project-switch')).toHaveAttribute(
-				'title',
-				root,
-			);
+			await expect(
+				page.locator('button.project-switch'),
+			).toHaveAccessibleDescription(root);
 			await showProjects();
 			await expect(recent.locator('.projects-dialog-item')).toHaveCount(1);
 			await expect(recent.locator('.projects-dialog-row')).toHaveAttribute(
@@ -562,10 +559,9 @@ for (const ordering of ['initial empty', 'delayed empty'] as const) {
 		await openSeededProject(page, root, async () => {
 			await page.reload();
 			await mountHydrationFixture(code, false);
-			await expect(page.locator('button.project-switch')).toHaveAttribute(
-				'title',
-				root,
-			);
+			await expect(
+				page.locator('button.project-switch'),
+			).toHaveAccessibleDescription(root);
 			await expect(projectsDialog()).toBeHidden();
 		});
 		expect(
@@ -685,8 +681,11 @@ test('opening a recent project exposes only its own thread and restores each pro
 	await expect(page.getByRole('textbox', {name: 'message'})).toBeVisible();
 	const input = page.getByRole('textbox', {name: 'message'});
 	await input.fill('first project private draft');
+	const folders = page.locator('.project-navigation-row .project-switch-name');
+	const originalOrder = await folders.allTextContents();
 	const selected = page.locator('.thread-row[data-selected="true"]');
-	const firstThreadId = await selected.getAttribute('data-thread-id');
+	await expect(selected).toHaveCount(0);
+	const firstThreadId = await activeThreadId(page);
 	expect(firstThreadId).not.toBeNull();
 	if (!firstThreadId) throw new Error('Expected the first selected thread');
 	await showProjects();
@@ -705,12 +704,14 @@ test('opening a recent project exposes only its own thread and restores each pro
 	await expect(secondRuntime.locator('.runtime-rows')).toContainText(second);
 	await closeDialog(secondRuntime);
 	await input.fill('second project private draft');
-	await showProjects();
-	await recent
-		.getByRole('button', {name: 'open first-project', exact: true})
+	await expect(folders).toHaveText(originalOrder, {timeout: 1500});
+	await page.getByRole('button', {name: 'Expand first-project chats'}).click();
+	await expect(page.locator('.project-preview button')).toHaveCount(0);
+	await page
+		.getByRole('button', {name: 'Switch to first-project', exact: true})
 		.click();
 	await expect(input).toHaveValue('first project private draft');
-	await expect(selected).toHaveAttribute('data-thread-id', firstThreadId);
+	await expect.poll(() => activeThreadId(page)).toBe(firstThreadId);
 	const firstRuntime = await openRuntimeSettings(page);
 	await expect(firstRuntime.locator('.runtime-rows')).toContainText(first);
 	await closeDialog(firstRuntime);
@@ -719,7 +720,7 @@ test('opening a recent project exposes only its own thread and restores each pro
 		.getByRole('button', {name: 'open second-project', exact: true})
 		.click();
 	await expect(input).toHaveValue('second project private draft');
-	await expect(selected).not.toHaveAttribute('data-thread-id', firstThreadId);
+	await expect(selected).toHaveCount(0);
 	await expectRuntimeProcess(page, '✓ ACP connected');
 	await showProjects();
 	await expect(recent.locator('[aria-current="true"]')).toContainText(

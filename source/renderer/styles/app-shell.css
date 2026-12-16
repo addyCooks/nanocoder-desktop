@@ -23,7 +23,7 @@
 	flex: none;
 	align-items: center;
 	gap: 8px;
-	min-height: 52px;
+	min-height: 46px;
 	margin: 0;
 	padding: 0 6px;
 	color: var(--colors-on-surface);
@@ -56,18 +56,25 @@
 	min-height: 0;
 }
 
+.app-shell[data-rail-hidden="true"] > .shell-main-area {
+	margin-inline-start: 0;
+	border-radius: 0;
+}
+
 .shell-main-area {
+	--workspace-header-height: 46px;
 	position: relative;
 	flex-direction: column;
 	background: var(--colors-surface);
-	margin: var(--shell-pane-gutter);
-	border-radius: var(--components-window-rounded);
+	margin-inline-start: var(--shell-pane-gutter);
+	border-radius: var(--components-window-rounded) 0 0
+		var(--components-window-rounded);
 	overflow: clip;
 }
 
 /* Drawn above the content: the expanded editor's positioned panes would
    otherwise paint over an outline on the pane itself. */
-.shell-main-area:not([data-split="true"])::after {
+.shell-main-area::after {
 	content: "";
 	position: absolute;
 	z-index: 2;
@@ -82,9 +89,7 @@
 .shell-main-area[data-split="true"] {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) var(--shell-workbench-width);
-	column-gap: var(--shell-pane-gutter);
-	background: transparent;
-	outline: none;
+
 	grid-template-rows: auto auto minmax(0, 1fr);
 	grid-template-areas:
 		"title panel"
@@ -92,27 +97,8 @@
 		"chat panel";
 }
 
-/* The header, notices and chat share one surface across all three rows. */
-.shell-main-area[data-split="true"]::before {
-	content: "";
-	grid-column: 1;
-	grid-row: 1 / -1;
-	border-radius: var(--components-window-rounded);
-	background: var(--colors-surface);
-	box-shadow: inset 0 0 0 1px var(--colors-stroke);
-	pointer-events: none;
-}
-
-.shell-main-area[data-split="true"] .shell-chat-column {
-	border-radius: 0 0 var(--components-window-rounded)
-		var(--components-window-rounded);
-	overflow: clip;
-}
-
 .shell-main-area[data-split="true"] .shell-workbench {
-	border-radius: var(--components-window-rounded);
-	outline: 1px solid var(--colors-stroke);
-	outline-offset: -1px;
+	border-inline-start: 1px solid var(--colors-stroke);
 }
 
 .shell-main-area[data-split="true"] .shell-canvas {
@@ -150,7 +136,7 @@
 	display: flex;
 	align-items: center;
 	gap: 16px;
-	min-height: 52px;
+	min-height: var(--workspace-header-height);
 	padding: 0 20px;
 	border-bottom: 1px solid var(--colors-stroke);
 	color: var(--colors-on-surface-muted);
@@ -379,15 +365,7 @@
 	font-size: 13px;
 }
 
-.shell-bottom-panel {
-	flex: none;
-	min-height: 0;
-}
-
 @media (max-width: 1050px) {
-	.app-shell {
-		grid-template-columns: 232px minmax(0, 1fr);
-	}
 	.shell-project-rail {
 		padding-inline: 8px;
 	}
@@ -411,9 +389,6 @@
 }
 
 @media (max-width: 840px) {
-	.app-shell {
-		grid-template-columns: 212px minmax(0, 1fr);
-	}
 	.shell-brand {
 		font-size: 13px;
 	}
@@ -464,7 +439,7 @@
 }
 
 .shell-conversation-footer {
-	flex: 0 1 auto;
+	flex: 0 0 auto;
 	min-height: 0;
 	max-height: min(72vh, 100%);
 	overflow: auto;
@@ -532,7 +507,7 @@
 	display: grid;
 	place-items: center;
 	width: 20px;
-	height: 64px;
+	height: 40px;
 	padding: 0;
 	border: 0;
 	border-start-end-radius: 10px;

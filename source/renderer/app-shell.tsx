@@ -1,28 +1,11 @@
-import {ChevronLeft, ChevronRight, Maximize2, Minimize2} from 'lucide-react';
+import {Maximize2, Minimize2} from 'lucide-react';
 import * as React from 'react';
 import {Icon} from '@/renderer/icons';
 import {WorkspaceNotifications} from '@/renderer/overlays';
-import {clampSize, ResizeHandle, usePanelSizes} from '@/renderer/resize-handle';
+import {clampSize, ResizeHandle} from '@/renderer/resize-handle';
+import {ShellFrame, useShellLayout} from '@/renderer/shell-frame';
 import {initialFollowState, reduceFollow} from '@/renderer/transcript-follow';
 import {Button} from '@/renderer/ui';
-
-const defaults = {bottom: 360};
-const paneGutter = 5;
-
-const readViewport = () => ({
-	width: globalThis.innerWidth ?? 1280,
-	height: globalThis.innerHeight ?? 800,
-});
-
-function useViewport() {
-	const [size, setSize] = React.useState(readViewport);
-	React.useEffect(() => {
-		const update = () => setSize(readViewport());
-		globalThis.addEventListener('resize', update);
-		return () => globalThis.removeEventListener('resize', update);
-	}, []);
-	return size;
-}
 
 const ignoreUpdates = () => () => {};
 const readNothing = () => undefined;
@@ -43,7 +26,6 @@ export function AppShell({
 	approvalShelf,
 	palette,
 	workbench,
-	bottomPanel,
 	onTakeoverChange,
 	followKey,
 	followContent,
@@ -75,9 +57,11 @@ export function AppShell({
 		expanded?: boolean;
 		onShowChat?(): void;
 		fullscreen?: boolean;
+		terminal?: boolean;
+		hidden?: boolean;
 		onToggleFullscreen?(): void;
 	};
-	bottomPanel?: React.ReactNode;
+
 	onTakeoverChange?(takeover: boolean): void;
 	followKey?: string;
 	// What the thread shows. The shell re-follows the bottom when it changes.
@@ -179,34 +163,14 @@ export function AppShell({
 		followKey !== undefined &&
 		follow.key === followKey &&
 		(!follow.following || latestFocused);
-	const [sizes, setSize] = usePanelSizes();
-	const viewport = useViewport();
-	// A saved size is kept between the limits the handles use, so a stored 1 cannot hide a panel.
-	const canvasWidth = viewport.width - 2 * paneGutter;
-	const railMax = Math.min(420, canvasWidth - 420);
-	const defaultRail =
-		viewport.width <= 840 ? 212 : viewport.width <= 1050 ? 232 : 260;
-	const rail = clampSize(sizes.rail ?? defaultRail, 180, railMax);
-	const splitWidth = canvasWidth - rail - paneGutter;
+	const layout = useShellLayout();
+	const {sizes, setSize, viewport, canvasWidth, rail} = layout;
+	const splitWidth = canvasWidth - rail;
 	const workbenchDefault = Math.min(720, Math.round(splitWidth * 0.45));
 	const workbenchMax = splitWidth - 420;
 	const workbenchMin = 440;
 	const narrow = viewport.width <= 840 || workbenchMax < workbenchMin;
-	const [railCollapsed, setRailCollapsed] = React.useState(false);
-	const railHidden = railCollapsed;
-	const [railReveal, setRailReveal] = React.useState(false);
-	const revealTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined);
-	React.useEffect(() => () => clearTimeout(revealTimer.current), []);
-	const revealHandlers = {
-		onPointerEnter: () => {
-			clearTimeout(revealTimer.current);
-			setRailReveal(true);
-		},
-		onPointerLeave: () => {
-			clearTimeout(revealTimer.current);
-			revealTimer.current = setTimeout(() => setRailReveal(false), 300);
-		},
-	};
+	const workbenchVisible = Boolean(workbench && !workbench.hidden);
 	const expanded = Boolean(workbench?.expanded);
 	const takeover = narrow || expanded;
 	React.useLayoutEffect(() => {
@@ -233,80 +197,33 @@ export function AppShell({
 			requestAnimationFrame(() => target.focus({preventScroll: true}));
 		}
 	}, [narrow, workbench]);
-	// Reserve room for the wrapped header, composer and visible transcript rows.
-	const paneHeight = viewport.height - 2 * paneGutter;
-	const bottomMax = Math.min(paneHeight * 0.75, paneHeight - 300);
-	const bottomHeight = (saved?: number) =>
-		clampSize(saved ?? defaults.bottom, 160, bottomMax);
-	const bottom = bottomHeight(sizes.bottom);
 	const style = {
-		'--shell-pane-gutter': `${paneGutter}px`,
-		'--shell-rail-width': `${rail}px`,
 		'--shell-workbench-width': `${workbenchSize}px`,
-		'--shell-bottom-height': `${bottom}px`,
 	} as React.CSSProperties;
 	return (
-		<div
-			className="app-shell"
-			data-rail-hidden={railHidden}
-			data-rail-reveal={railReveal}
+		<ShellFrame
+			layout={layout}
 			style={style}
+			title={title}
+			logoSrc={logoSrc}
 			onFocusCapture={event => {
 				lastFocus.current = event.target;
 			}}
+			sidebar={
+				<>
+					{projectRail && (
+						<div data-shell-slot="project-rail">{projectRail}</div>
+					)}
+					<div data-shell-slot="thread-rail">{threadRail}</div>
+					{sidebarFooter && (
+						<footer className="shell-sidebar-footer">{sidebarFooter}</footer>
+					)}
+				</>
+			}
 		>
-			<aside
-				className="shell-project-rail"
-				aria-label="project rail"
-				data-focus-region="rail"
-				{...revealHandlers}
-			>
-				<ResizeHandle
-					label="resize sidebar"
-					axis="x"
-					direction={1}
-					className="shell-rail-resize"
-					size={rail}
-					min={180}
-					max={railMax}
-					onResize={size => setSize('rail', size)}
-					onReset={() => setSize('rail', undefined)}
-				/>
-				<h1 className="shell-brand">
-					{logoSrc && <img className="official-logo" src={logoSrc} alt="" />}
-					<span className="shell-brand-title">{title}</span>
-				</h1>
-				<div data-shell-slot="project-rail">{projectRail}</div>
-				<div data-shell-slot="thread-rail">{threadRail}</div>
-				{sidebarFooter && (
-					<footer className="shell-sidebar-footer">{sidebarFooter}</footer>
-				)}
-			</aside>
-			{railHidden && (
-				<div
-					className="shell-rail-edge"
-					aria-hidden="true"
-					{...revealHandlers}
-				/>
-			)}
-			<button
-				type="button"
-				className="shell-rail-toggle"
-				aria-label={railHidden ? 'show sidebar' : 'hide sidebar'}
-				title={railHidden ? 'show sidebar' : 'hide sidebar'}
-				aria-expanded={!railHidden}
-				{...revealHandlers}
-				onClick={() => setRailCollapsed(!railCollapsed)}
-			>
-				{railHidden ? (
-					<ChevronRight size={16} aria-hidden="true" />
-				) : (
-					<ChevronLeft size={16} aria-hidden="true" />
-				)}
-			</button>
 			<div
 				className="shell-main-area"
-				data-split={Boolean(workbench) && !takeover}
+				data-split={workbenchVisible && !takeover}
 			>
 				{!workbench?.fullscreen && (
 					<header className="shell-title-bar">
@@ -337,8 +254,8 @@ export function AppShell({
 				<WorkspaceNotifications />
 				<div
 					className="shell-canvas"
-					data-workbench-open={Boolean(workbench)}
-					data-takeover={Boolean(workbench) && takeover}
+					data-workbench-open={workbenchVisible}
+					data-takeover={workbenchVisible && takeover}
 				>
 					<div className="shell-chat-column">
 						<main
@@ -463,39 +380,15 @@ export function AppShell({
 								)}
 							</div>
 						</main>
-						{bottomPanel && (
-							<section
-								className="shell-bottom-panel"
-								aria-label="project tools"
-								data-shell-slot="bottom-panel"
-								data-focus-region="terminal"
-							>
-								<ResizeHandle
-									label="resize bottom panel"
-									axis="y"
-									direction={-1}
-									className="shell-bottom-resize"
-									size={bottom}
-									min={160}
-									max={bottomMax}
-									onResize={size =>
-										setSize('bottom', saved =>
-											size === bottomHeight(saved) ? saved : size,
-										)
-									}
-									onReset={() => setSize('bottom', undefined)}
-								/>
-								{bottomPanel}
-							</section>
-						)}
 					</div>
 					{workbench && (
 						<aside
 							id="workspace-workbench"
+							hidden={workbench.hidden}
 							className="shell-workbench"
 							aria-label={workbench.title}
 							data-shell-slot="workbench"
-							data-focus-region="workbench"
+							data-focus-region={workbench.terminal ? 'terminal' : 'workbench'}
 							data-expanded={expanded}
 						>
 							<ResizeHandle
@@ -515,7 +408,7 @@ export function AppShell({
 									{expanded && workbench.onShowChat && (
 										<Button
 											className="shell-show-chat"
-											title="show chat and close the file"
+											title="Return to chat"
 											onClick={workbench.onShowChat}
 										>
 											<Icon name="thread" size={15} />
@@ -533,7 +426,7 @@ export function AppShell({
 											title={
 												workbench.fullscreen
 													? 'show chat again'
-													: 'hide chat and fill the window'
+													: 'Expand panel'
 											}
 											aria-pressed={workbench.fullscreen === true}
 											onClick={workbench.onToggleFullscreen}
@@ -548,7 +441,11 @@ export function AppShell({
 									<Button
 										className="close-button"
 										aria-label={
-											narrow && !expanded ? 'back to chat' : 'close panel'
+											workbench.terminal
+												? 'close terminal panel'
+												: narrow && !expanded
+													? 'back to chat'
+													: 'close panel'
 										}
 										onClick={workbench.onClose}
 									>
@@ -561,6 +458,6 @@ export function AppShell({
 					)}
 				</div>
 			</div>
-		</div>
+		</ShellFrame>
 	);
 }

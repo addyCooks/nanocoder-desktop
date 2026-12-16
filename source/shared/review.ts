@@ -24,6 +24,7 @@ export interface LineCounts {
 }
 
 export interface ReviewEntry {
+	netCounts?: LineCounts;
 	stagedCounts?: LineCounts;
 	unstagedCounts?: LineCounts;
 	path: string;

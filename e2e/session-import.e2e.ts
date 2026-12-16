@@ -108,6 +108,7 @@ for (const theme of ['dark', 'light'] as const) {
 			const menuTrigger = page.getByRole('button', {name: 'Project actions'});
 			await menuTrigger.press('ArrowUp');
 			await page.keyboard.press('ArrowUp');
+			await page.keyboard.press('ArrowUp');
 			const importAction = page.getByRole('menuitem', {
 				name: 'Import saved sessions…',
 			});

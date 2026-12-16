@@ -385,7 +385,7 @@ test('native yolo cancellation is the default and accepted pending yolo is never
 		expect([call.defaultId, call.cancelId]).toEqual([0, 0]);
 });
 
-test('New Thread preserves an empty confirmed yolo draft and focuses a fresh draft with the project mode', async () => {
+test('New Thread hides an empty confirmed yolo draft and focuses a fresh draft with the project mode', async () => {
 	await app.evaluate(({dialog}) => {
 		dialog.showMessageBox = (async () => ({
 			response: 1,
@@ -415,10 +415,7 @@ test('New Thread preserves an empty confirmed yolo draft and focuses a fresh dra
 	await expect.poll(activeThread).not.toBe(original);
 	await expect(input).toHaveValue('');
 	await expectValue(mode, 'normal');
-	await page
-		.locator(`.thread-row[data-thread-id="${original}"] .thread-open`)
-		.click();
-	await expectValue(mode, 'yolo');
+	await expect(page.locator('.thread-row')).toHaveCount(0);
 	const drafts = await page.evaluate(async () => {
 		const {desktop} = window as unknown as {desktop: DesktopApi};
 		const ui = await desktop.getUiState({});
@@ -496,12 +493,19 @@ test('inactive composer controls and reasons retain readable contrast in both th
 		await expect(
 			page
 				.locator('.composer-hint-row')
-				.getByText('Nanocoder is not ready. retry before sending.', {
+				.getByText('Nanocoder is disconnected.', {
 					exact: true,
 				}),
 		).toHaveCSS('opacity', '1');
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 	}
+	await page
+		.getByRole('button', {name: 'Reconnect', exact: true})
+		.click({timeout: 3000});
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeEnabled();
+	await expect(input).toHaveValue('keep this unsent draft');
 });
 
 test('an unprompted current config notification updates the mounted selection and revision without another read (ACP-14)', async () => {

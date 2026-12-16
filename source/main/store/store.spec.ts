@@ -2389,3 +2389,30 @@ test('DEC-45 the retention limits Nanocoder reported are kept across a restart a
 		t.throws(() => reopened.retention.set(bad), {instanceOf: IpcFailure});
 	t.deepEqual(reopened.retention.get(), {days: 45, maxSessions: 200});
 });
+
+test('CHAT-02 restart discards unsubmitted local drafts and preserves sent threads', async t => {
+	const f = fixture(t);
+	const store = await f.open();
+	const owner = project(f.root);
+	store.projects.save(owner);
+	const draft = thread(owner, {
+		title: 'new thread',
+		runState: 'new',
+		nanocoderSessionId: null,
+	});
+	const sent = thread(owner, {title: 'new thread'});
+	const named = thread(owner, {runState: 'new'});
+	for (const row of [draft, sent, named]) store.threads.save(row);
+	store.updateUiState({
+		activeProjectId: owner.id,
+		activeThreadId: draft.id,
+		openThreadIds: [draft.id, sent.id],
+	});
+	store.close();
+	const restored = await f.open();
+	t.is(restored.threads.get(owner.id, draft.id), undefined);
+	t.deepEqual(restored.threads.get(owner.id, sent.id), sent);
+	t.deepEqual(restored.threads.get(owner.id, named.id), named);
+	t.is(restored.getUiState().activeThreadId, null);
+	t.deepEqual(restored.getUiState().openThreadIds, [sent.id]);
+});

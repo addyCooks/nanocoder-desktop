@@ -175,6 +175,15 @@
 	overflow-wrap: anywhere;
 }
 
+.thread-open[data-menu-anchor] {
+	anchor-name: --rail-actions;
+}
+body:has(.thread-open[data-menu-anchor])
+	.overlay-dialog:has(.dialog-shell--thread-menu) {
+	position-anchor: --rail-actions;
+	position-area: bottom span-right;
+	justify-self: start;
+}
 .shell-menu-button {
 	anchor-name: --thread-actions;
 }

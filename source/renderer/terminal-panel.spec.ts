@@ -33,7 +33,7 @@ const render = (
 			onAction: async () => true,
 			onData() {},
 			onResize() {},
-			onClose() {},
+
 			onOpenUrl() {},
 		}),
 	);
@@ -46,7 +46,7 @@ test('terminal panel offers explicit lifecycle controls and documented screen-re
 		'stop',
 		'Screen-reader mode',
 		'Ctrl+Shift+Tab',
-		'close terminal panel',
+
 		'your terminal',
 	])
 		t.true(html.includes(label));

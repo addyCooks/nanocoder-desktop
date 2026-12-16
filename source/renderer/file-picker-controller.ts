@@ -45,8 +45,10 @@ export const emptyFilePickerState = (
 	selectedIndex: -1,
 });
 
-const REASON_LABELS: Record<FileSearchTruncationReason, string> = {
-	'result-limit': 'showing the first 200 matches',
+const REASON_LABELS: Record<
+	Exclude<FileSearchTruncationReason, 'result-limit'>,
+	string
+> = {
 	'directory-cap': 'directory scan limit reached',
 	'entry-limit': 'stopped at the file scan limit',
 	'depth-limit': 'deeper folders were skipped',
@@ -56,8 +58,10 @@ const REASON_LABELS: Record<FileSearchTruncationReason, string> = {
 export function formatTruncationNotice(
 	reasons: readonly FileSearchTruncationReason[],
 ): string | null {
-	if (!reasons.length) return null;
-	const parts = reasons.map(reason => REASON_LABELS[reason]);
+	const parts = reasons
+		.filter(reason => reason !== 'result-limit')
+		.map(reason => REASON_LABELS[reason]);
+	if (!parts.length) return null;
 	return `results are truncated: ${parts.join(' · ')}. refine your search to narrow matches.`;
 }
 

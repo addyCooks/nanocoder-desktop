@@ -372,7 +372,7 @@ test('FILE-01 TERM-01 Cmd/Ctrl+P file picker opens previews, restores focus on E
 	await expect(page.locator('.file-preview-path')).toHaveText('src/long.ts');
 
 	// While terminal owns input, Cmd/Ctrl+P must not open the file picker.
-	await page.getByRole('button', {name: 'open terminal'}).click();
+	await openWorkbenchTab(page, 'terminal');
 	const terminalArea = page.locator('.terminal-panel textarea').first();
 	await expect(terminalArea).toBeAttached();
 	await terminalArea.focus();
@@ -386,11 +386,16 @@ test('the workbench reopens the last tab, returns focus on close and opens Files
 	const files = page.getByRole('tab', {name: 'files', exact: true});
 	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	await toggle.click();
+	await expect(page.getByRole('tab', {name: 'New tab'})).toHaveAttribute(
+		'aria-selected',
+		'true',
+	);
+	await openWorkbenchTab(page, 'files');
 	await expect(files).toHaveAttribute('aria-selected', 'true');
 
-	for (const name of ['review', 'browser']) {
+	for (const name of ['review', 'browser'] as const) {
 		const tab = page.getByRole('tab', {name, exact: true});
-		await tab.click();
+		await openWorkbenchTab(page, name);
 		await page.getByRole('button', {name: 'close panel'}).click();
 		await expect(tab).toBeHidden();
 		await expect(toggle).toBeFocused();
@@ -422,7 +427,7 @@ test('quick open returns to Browser and Review controls and forgets an abandoned
 	await search.press('Escape');
 	await expect(address).toBeFocused();
 
-	await page.getByRole('tab', {name: 'review'}).click();
+	await openWorkbenchTab(page, 'review');
 	const refresh = page
 		.getByRole('group', {name: 'filter changes'})
 		.getByRole('button', {name: 'refresh'});
@@ -443,7 +448,7 @@ test('quick open returns to Browser and Review controls and forgets an abandoned
 
 test('quick-open restores the focused file-tree row after displaying results', async () => {
 	await start();
-	await workbenchToggle(page).click();
+	await openWorkbenchTab(page, 'files');
 	const row = page.getByRole('treeitem', {name: /src/}).first();
 	await row.focus();
 	await page.keyboard.press(shortcut);
@@ -456,7 +461,7 @@ test('quick-open restores the focused file-tree row after displaying results', a
 	await expect(row).toBeFocused();
 });
 
-test('FILE-01 SEC-04 Cmd/Ctrl+P displays an honest truncation notice when results hit the cap', async () => {
+test('FILE-01 SEC-04 Cmd/Ctrl+P limits results without a reminder', async () => {
 	await start();
 	for (let i = 0; i < 205; i++)
 		put(
@@ -471,9 +476,8 @@ test('FILE-01 SEC-04 Cmd/Ctrl+P displays an honest truncation notice when result
 	await dialog
 		.getByRole('combobox', {name: 'find a file in this project'})
 		.fill('many/file-');
-	await expect(dialog.locator('.file-picker-notice')).toContainText(
-		'results are truncated: showing the first 200 matches',
-	);
+	await expect(dialog.getByRole('option')).toHaveCount(200);
+	await expect(dialog.locator('.file-picker-notice')).toHaveCount(0);
 });
 
 test('UI-10 inline search keeps the explorer beside a long nested preview', async () => {
@@ -577,7 +581,7 @@ test('UI-10 inline search keeps the explorer beside a long nested preview', asyn
 
 test('FILE-05 collapsed folders refresh when re-expanded after on-disk changes', async () => {
 	await start();
-	await workbenchToggle(page).click();
+	await openWorkbenchTab(page, 'files');
 	const srcRow = page.getByRole('treeitem', {name: /src/});
 	await expect(srcRow).toBeVisible();
 

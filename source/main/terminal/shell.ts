@@ -101,5 +101,6 @@ export function terminalEnvironment(
 			clean[key] = value;
 	}
 	clean.TERM = 'xterm-256color';
+	clean.COLORTERM = 'truecolor';
 	return clean;
 }

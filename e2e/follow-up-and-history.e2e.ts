@@ -223,12 +223,13 @@ test('CHAT-17 a short docked window shows the queued turn controls before focus'
 			await expect(chip(page)).toHaveAttribute('data-status', 'armed');
 			await message(page).fill('Separate draft');
 			await page.setViewportSize({width: 640, height: 480});
-			await page
-				.getByRole('button', {name: 'open terminal', exact: true})
-				.click();
+			await openWorkbenchTab(page, 'terminal');
 			await expect(
 				page.getByRole('region', {name: 'your project terminal'}),
 			).toBeVisible();
+			await expect(message(page)).toBeHidden();
+			await page.getByRole('button', {name: 'close terminal panel'}).click();
+			await expect(message(page)).toHaveValue('Separate draft');
 			await expect(cancel(page)).toBeInViewport({ratio: 1});
 			await expect(
 				page.getByRole('button', {name: 'replace follow-up', exact: true}),
@@ -521,6 +522,7 @@ test('CHAT-17 switching threads hides the queue and preserves project busy handl
 				'.thread-row[data-selected="false"] .thread-open',
 			);
 			const firstDraft = 'Draft belonging to the other fixture thread';
+			await showDraftInRail(page);
 			await message(page).fill(firstDraft);
 			await page.getByRole('button', {name: 'new thread', exact: true}).click();
 			await expect(message(page)).toHaveValue('');

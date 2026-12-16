@@ -157,7 +157,8 @@ test('assistant-less turns show reported usage in their own turn row (CHAT-19)',
 });
 
 test('a cursor belongs only to the currently streaming last agent message (CHAT-05)', t => {
-	const agent: TranscriptItem = {kind: 'agent', text: 'answer'};
+	const agent: TranscriptItem = {kind: 'agent', text: 'answer', at: 10000};
+	t.false(render([agent], true).includes('stream-message-actions'));
 	t.true(render([agent], true).includes('stream-cursor'));
 	t.false(render([agent]).includes('stream-cursor'));
 	t.false(

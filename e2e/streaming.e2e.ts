@@ -21,6 +21,7 @@ import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {turnEnded} from './qa/turn-state';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 let work: string;
@@ -410,6 +411,17 @@ test('transcript follows only at the end and copies exact message and fence text
 			.locator('.gate-message-agent p')
 			.filter({hasText: /^item \d+$/})
 			.count();
+	const scrollBack = async () => {
+		const top = await scroller.evaluate(element => element.scrollTop);
+		await scroller.hover();
+		await page.mouse.wheel(0, -1400);
+		await expect
+			.poll(() => scroller.evaluate(element => element.scrollTop))
+			.toBeLessThan(top);
+	};
+	const advance = (index: number) =>
+		writeFileSync(path.join(work, 'project', '.fake-stream-' + index), '');
+	writeFileSync(path.join(work, 'project', '.fake-step-stream'), '');
 	const prompt = 'follow and copy fixture';
 	await input.fill(prompt);
 	await page.getByRole('button', {name: 'send', exact: true}).click();
@@ -419,18 +431,17 @@ test('transcript follows only at the end and copies exact message and fence text
 	const firstAgentRow = await page
 		.locator('.gate-message-agent')
 		.elementHandle();
-	await expect.poll(itemCount).toBeGreaterThanOrEqual(35);
+	await expect.poll(itemCount).toBe(60);
 	expect(await firstAgentRow?.evaluate(element => element.isConnected)).toBe(
 		true,
 	);
 
-	await scroller.hover();
-	await page.mouse.wheel(0, -1400);
+	await scrollBack();
 	const latest = page.getByRole('button', {name: 'latest', exact: true});
 	await expect(latest).toBeVisible();
 	const readingPosition = await scroller.evaluate(element => element.scrollTop);
-	const countAtReadingPosition = await itemCount();
-	await expect.poll(itemCount).toBeGreaterThan(countAtReadingPosition);
+	advance(60);
+	await expect.poll(itemCount).toBe(120);
 	expect(await scroller.evaluate(element => element.scrollTop)).toBe(
 		readingPosition,
 	);
@@ -439,15 +450,15 @@ test('transcript follows only at the end and copies exact message and fence text
 	await expect.poll(atEnd).toBe(true);
 	await expect(input).toBeFocused();
 	await expect(latest).toHaveCount(0);
-	const countAfterLatest = await itemCount();
-	await expect.poll(itemCount).toBeGreaterThan(countAfterLatest);
+	advance(120);
+	await expect.poll(itemCount).toBe(180);
 	await expect.poll(atEnd).toBe(true);
 
-	await scroller.hover();
-	await page.mouse.wheel(0, -1400);
+	await scrollBack();
 	await expect(latest).toBeVisible();
 	await latest.focus();
 	await page.keyboard.press('Enter');
+	advance(180);
 	await expect.poll(atEnd).toBe(true);
 	await expect(scroller).toBeFocused();
 	await expect(latest).toHaveCount(0);
@@ -488,8 +499,8 @@ test('transcript follows only at the end and copies exact message and fence text
 	}
 	await input.fill(Array.from({length: 8}, () => 'fixture draft').join('\n'));
 	await expect.poll(atEnd).toBe(true);
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
-	await expect(page.locator('.shell-bottom-panel')).toBeVisible();
+	await openWorkbenchTab(page, 'terminal');
+	await expect(page.locator('#workbench-panel-terminal')).toBeVisible();
 	await expect.poll(atEnd).toBe(true);
 	await page
 		.getByRole('button', {name: 'close terminal panel', exact: true})

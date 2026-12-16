@@ -11,6 +11,7 @@ import {
 	syntaxHighlighting,
 } from '@codemirror/language';
 import {
+	Compartment,
 	EditorState,
 	StateEffect,
 	StateField,
@@ -127,6 +128,8 @@ const theme = EditorView.theme({
 });
 
 export interface CodeViewHandle {
+	save(): void;
+	setWrap(wrap: boolean): void;
 	goToLine(line: number | undefined): void;
 	// The text on disk changed: shown if nothing is unsaved, and the new base either way.
 	setSaved(text: string): void;
@@ -191,6 +194,7 @@ export async function mountCodeView(
 				}),
 			]
 		: [EditorState.readOnly.of(true), EditorView.editable.of(false)];
+	const wrapping = new Compartment();
 	const view = new EditorView({
 		parent,
 		root: shadow,
@@ -198,6 +202,7 @@ export async function mountCodeView(
 			doc: options.text,
 			extensions: [
 				lineNumbers(),
+				wrapping.of([]),
 				theme,
 				targetLineField,
 				...editing,
@@ -237,5 +242,14 @@ export async function mountCodeView(
 		report(view.state.doc);
 	};
 	if (options.line !== undefined) goToLine(options.line);
-	return {goToLine, setSaved, destroy: () => view.destroy()};
+	return {
+		goToLine,
+		setSaved,
+		save: () => options.onSave?.(view.state.doc.toString()),
+		setWrap: wrap =>
+			view.dispatch({
+				effects: wrapping.reconfigure(wrap ? EditorView.lineWrapping : []),
+			}),
+		destroy: () => view.destroy(),
+	};
 }

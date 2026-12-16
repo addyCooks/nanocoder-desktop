@@ -22,6 +22,7 @@ import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openSeededProject} from './qa/seeded-project';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab} from './qa/workbench';
 
 let work: string;
 let app: ElectronApplication;
@@ -252,7 +253,7 @@ test('TERM-01 a native utility-process crash leaves main alive and cleans the se
 
 test('TERM-12 agent command approval metadata never starts or writes the user PTY', async () => {
 	await openSeededProject(page, path.join(work, 'project'));
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await openWorkbenchTab(page, 'terminal');
 	const created = await page.evaluate(
 		projectId =>
 			(window as unknown as {desktop: DesktopApi}).desktop.createThread({
@@ -317,6 +318,7 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 	// Preserve cross-platform metadata checks; the printf UI fixture is POSIX.
 	if (process.platform === 'win32') return;
 	await page.locator(`[data-thread-id="${threadId}"] .thread-open`).click();
+	await openWorkbenchTab(page, 'terminal');
 	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
 	await expect(
 		page.getByRole('textbox', {name: 'your terminal input'}),
@@ -330,6 +332,7 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 	await page.keyboard.press('Enter');
 	await expect(view).toContainText('user terminal ready');
 	const draft = page.getByRole('textbox', {name: 'message', exact: true});
+	await page.setViewportSize({width: 1240, height: 900});
 	await draft.fill('kept terminal QA draft');
 	const screenshots = path.resolve('.qa/terminal-ui');
 	mkdirSync(screenshots, {recursive: true});
@@ -339,6 +342,7 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 		}, theme);
 		for (const width of [1240, 1020, 840]) {
 			await page.setViewportSize({width, height: 900});
+			await page.getByRole('button', {name: 'close terminal panel'}).click();
 			await expect(draft).toBeEditable();
 			await draft.fill(`kept ${theme} ${width} terminal QA draft`);
 			await expect(draft).toHaveValue(
@@ -347,21 +351,28 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 			await expect(
 				page.getByRole('button', {name: 'send', exact: true}),
 			).toBeEnabled();
-			expect(
-				await draft.evaluate(input => {
-					const rect = input.getBoundingClientRect();
-					const dock = document
-						.querySelector('.terminal-panel')
-						?.getBoundingClientRect();
-					return (
-						dock !== undefined &&
-						rect.top >= 0 &&
-						rect.bottom <= dock.top &&
-						rect.left >= 0 &&
-						rect.right <= innerWidth
-					);
-				}),
-			).toBe(true);
+			await openWorkbenchTab(page, 'terminal');
+			await expect(page.locator('.terminal-view')).toBeVisible();
+			await expect(view).toContainText('user terminal ready');
+			await expect(
+				view.locator('.xterm-rows > div').filter({hasText: /^%\s*$/}),
+			).toHaveCount(0);
+			if (width === 1240)
+				expect(
+					await draft.evaluate(input => {
+						const rect = input.getBoundingClientRect();
+						const dock = document
+							.querySelector('.terminal-panel')
+							?.getBoundingClientRect();
+						return (
+							dock !== undefined &&
+							rect.top >= 0 &&
+							rect.right <= dock.left &&
+							rect.left >= 0 &&
+							rect.right <= innerWidth
+						);
+					}),
+				).toBe(true);
 			await expect
 				.poll(async () => {
 					const state = await call('get', {projectId});
@@ -400,7 +411,7 @@ test('TERM-12 agent command approval metadata never starts or writes the user PT
 						viewport.closest('.terminal-panel') ?? viewport,
 					).backgroundColor,
 					token: getComputedStyle(viewport)
-						.getPropertyValue('--colors-surface-panel')
+						.getPropertyValue('--colors-surface')
 						.trim(),
 				}));
 			expect(viewportColors.actual).toBe(viewportColors.expected);
@@ -417,7 +428,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 	const errors: string[] = [];
 	page.on('pageerror', error => errors.push(error.message));
 	await openSeededProject(page, path.join(work, 'project'));
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await openWorkbenchTab(page, 'terminal');
 	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
 	const terminal = page.getByRole('textbox', {name: 'your terminal input'});
 	await expect(terminal).toBeFocused();
@@ -475,7 +486,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 	await expect(input).toHaveCount(0);
 	await expect(decorations).toHaveCount(0);
 	await expect(view).not.toContainText('nc75.match');
-	await page.getByRole('button', {name: 'focus your terminal'}).click();
+	await page.locator('.xterm-helper-textarea').focus();
 	await writeFixture();
 	await search();
 	await page.getByRole('button', {name: 'terminal options'}).click();
@@ -487,6 +498,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 
 	await writeFixture();
 	await search();
+	await page.getByRole('button', {name: 'terminal options'}).click();
 	await page.getByRole('button', {name: 'stop', exact: true}).click();
 	await expect(input).toHaveCount(0);
 	await expect(decorations).toHaveCount(0);
@@ -511,7 +523,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 	);
 	await expect(input).toHaveCount(0);
 	await expect(decorations).toHaveCount(0);
-	await page.getByRole('button', {name: 'focus your terminal'}).click();
+	await page.locator('.xterm-helper-textarea').focus();
 	await terminal.press(findKey);
 	await expect(input).toHaveValue('');
 	await input.fill('nc75.match');
@@ -524,7 +536,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 test('#75 TERM-09/11 terminal find yields to the alternate screen and resets on buffer switches', async () => {
 	test.skip(process.platform === 'win32', 'POSIX terminal fixture');
 	await openSeededProject(page, path.join(work, 'project'));
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await openWorkbenchTab(page, 'terminal');
 	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
 	const terminal = page.getByRole('textbox', {name: 'your terminal input'});
 	await expect(terminal).toBeFocused();
@@ -588,7 +600,7 @@ test('#75 TERM-09/11 terminal find yields to the alternate screen and resets on 
 test('#75 TERM-09 terminal find highlights the right cells after İ and treats punctuation literally', async () => {
 	test.skip(process.platform === 'win32', 'POSIX terminal fixture');
 	await openSeededProject(page, path.join(work, 'project'));
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await openWorkbenchTab(page, 'terminal');
 	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
 	const terminal = page.getByRole('textbox', {name: 'your terminal input'});
 	await expect(terminal).toBeFocused();
@@ -638,9 +650,7 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 	const input = page.getByRole('textbox', {name: 'your terminal input'});
 	await step('open project and terminal', async () => {
 		await openSeededProject(page, path.join(work, 'project'));
-		await page
-			.getByRole('button', {name: 'open terminal', exact: true})
-			.click();
+		await openWorkbenchTab(page, 'terminal');
 		expect(await call('get', {projectId})).toMatchObject({
 			ok: true,
 			value: {status: 'stopped'},
@@ -672,7 +682,7 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 					?.getBoundingClientRect();
 				return (
 					dock !== undefined &&
-					footer.getBoundingClientRect().bottom <= dock.top + 1
+					footer.getBoundingClientRect().right <= dock.left + 1
 				);
 			}),
 		).toBe(true);
@@ -700,7 +710,7 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		'ANSI colours are painted in both themes although the style policy blocks inline styles',
 		async () => {
 			await page.keyboard.insertText(
-				"printf '\\033[31mRED_TEXT\\033[0m \\033[42mGREEN_BG\\033[0m\\n'",
+				"printf '\\033[31mRED_TEXT\\033[0m \\033[42mGREEN_BG\\033[0m \\033[38;2;91;147;245;48;2;28;32;49mRGB_TEST\\033[0m\\n'",
 			);
 			await page.keyboard.press('Enter');
 			const view = page.locator('.terminal-view');
@@ -722,9 +732,11 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 						return colour;
 					};
 					return {
+						rgb: 'rgb(91, 147, 245)',
+						rgbBg: 'rgb(28, 32, 49)',
 						red: token('--colors-error'),
 						green: token('--colors-success'),
-						cursor: token('--colors-primary'),
+						cursor: token('--colors-on-surface'),
 					};
 				});
 			const painted = () =>
@@ -736,6 +748,8 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 						return found ? getComputedStyle(found) : null;
 					};
 					return {
+						rgb: style('.xterm-rows span', 'RGB_TEST')?.color,
+						rgbBg: style('.xterm-rows span', 'RGB_TEST')?.backgroundColor,
 						red: style('.xterm-rows span', 'RED_TEXT')?.color,
 						green: style('.xterm-rows span', 'GREEN_BG')?.backgroundColor,
 						cursor: style('.xterm-cursor')?.backgroundColor,
@@ -788,7 +802,7 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		).toBeFocused();
 		await page.keyboard.press('Tab');
 		await expect(input).not.toBeFocused();
-		await page.getByRole('button', {name: 'focus your terminal'}).click();
+		await page.locator('.xterm-helper-textarea').focus();
 		await expect(input).toBeFocused();
 	});
 	await step('screen-reader mode', async () => {
@@ -852,6 +866,7 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 		await expect(page.locator('.terminal-view')).not.toContainText('UI_READY');
 	});
 	await step('stop terminal', async () => {
+		await page.getByRole('button', {name: 'terminal options'}).click();
 		await page.getByRole('button', {name: 'stop', exact: true}).click();
 		await expect
 			.poll(async () => {
@@ -864,12 +879,10 @@ test('TERM-02/04/06/11 mounted terminal types, escapes, restarts, clears and sto
 	await step('close and reopen panel without starting', async () => {
 		await page.getByRole('button', {name: 'close terminal panel'}).click();
 		await expect(
-			page.getByRole('button', {name: 'open terminal', exact: true}),
+			page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 		).toBeFocused();
 		await expect(page.locator('.terminal-panel')).toHaveCount(0);
-		await page
-			.getByRole('button', {name: 'open terminal', exact: true})
-			.click();
+		await openWorkbenchTab(page, 'terminal');
 		await expect(
 			page.getByRole('button', {name: 'start terminal', exact: true}),
 		).toBeEnabled();
@@ -1029,7 +1042,7 @@ test('TERM-07 output past the cap keeps the reader scrolled back', async () => {
 		].join('\n'),
 	);
 	await openSeededProject(page, path.join(work, 'project'));
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
+	await openWorkbenchTab(page, 'terminal');
 	await page.getByRole('button', {name: 'start terminal', exact: true}).click();
 	const view = page.locator('.terminal-view');
 	const rows = view.locator('.xterm-rows');
@@ -1050,7 +1063,7 @@ test('TERM-07 output past the cap keeps the reader scrolled back', async () => {
 	expect(await rows.innerText()).not.toContain('MORE');
 	expect(await rows.innerText()).toBe(before);
 
-	await page.getByRole('button', {name: 'focus your terminal'}).click();
+	await page.locator('.xterm-helper-textarea').focus();
 	const terminal = page.getByRole('textbox', {name: 'your terminal input'});
 	await terminal.press(process.platform === 'darwin' ? 'Meta+f' : 'Control+f');
 	const input = page.getByRole('searchbox', {name: 'find in terminal'});

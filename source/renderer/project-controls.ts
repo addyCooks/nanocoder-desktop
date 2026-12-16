@@ -25,6 +25,7 @@ type Bridge = Pick<
 
 export function createProjectControlsController(options: {
 	bridge: Bridge;
+	threadId?: string;
 	onChange(state: ProjectControlsState): void;
 	controlReason?(): string | null;
 }) {
@@ -53,7 +54,10 @@ export function createProjectControlsController(options: {
 		const offers = offersVersion;
 		update({loading: true, error: null});
 		try {
-			const result = await options.bridge.getProjectControls({projectId});
+			const result = await options.bridge.getProjectControls({
+				projectId,
+				...(options.threadId ? {threadId: options.threadId} : {}),
+			});
 			if (!current(scope) || ticket !== readVersion || offers !== offersVersion)
 				return;
 			if (result.ok && result.value.projectId === projectId)
@@ -100,6 +104,10 @@ export function createProjectControlsController(options: {
 		if (event.sequence <= (sequences.get(event.projectId) ?? 0)) return;
 		sequences.set(event.projectId, event.sequence);
 		if (event.type === 'project-controls') {
+			if (options.threadId && event.controls.modelScope === 'thread') {
+				void reload();
+				return;
+			}
 			offersVersion++;
 			update({controls: structuredClone(event.controls), loading: false});
 		} else if (event.type === 'project-removed') void selectProject(null);
@@ -171,6 +179,7 @@ export function createProjectControlsController(options: {
 			try {
 				const result = await options.bridge.setProjectConfigOption({
 					projectId,
+					...(options.threadId ? {threadId: options.threadId} : {}),
 					revision: snapshot.revision,
 					configId: id,
 					value,

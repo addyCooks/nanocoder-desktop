@@ -7354,3 +7354,35 @@ test('DEC-45 the limits a Nanocoder reports are kept for the warning and the not
 	await openNew('third-session');
 	t.deepEqual(store.retention.get(), {days: 45, maxSessions: 200});
 });
+
+test('CHAT-02 reusing an untouched thread refreshes its position in the rail', async t => {
+	const {project, service, store} = await fixture(t, true);
+	const projectId = project.id;
+	const thread = await service.createThread({projectId});
+	const old = '2020-01-01T00:00:00.000Z';
+	store.threads.save({...thread, lastActivityAt: old});
+	const reused = await service.createThread({
+		projectId,
+		reuseDraftId: thread.id,
+	});
+	t.is(reused.id, thread.id);
+	t.not(reused.lastActivityAt, old);
+	t.is(
+		store.threads.get(projectId, thread.id)?.lastActivityAt,
+		reused.lastActivityAt,
+	);
+});
+
+test('CHAT-02 closing the app drops an abandoned model selection', async t => {
+	const {service, store, project} = await fixture(t, true);
+	const thread = await service.createThread({projectId: project.id});
+	await service.openThread({
+		projectId: project.id,
+		threadId: thread.id,
+		prepareModels: true,
+	});
+	t.truthy(store.threads.get(project.id, thread.id)?.nanocoderSessionId);
+	service.dispose();
+	t.is(store.threads.get(project.id, thread.id), undefined);
+	t.is(store.getUiState().activeThreadId, null);
+});

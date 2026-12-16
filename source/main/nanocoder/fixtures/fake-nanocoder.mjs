@@ -553,9 +553,20 @@ async function streamFixture(id, sessionId) {
 		let index = 0;
 		const started = performance.now();
 		const period = 1000 / 105;
+		const stepped = existsSync('.fake-step-stream');
 		const tick = () => {
+			if (
+				stepped &&
+				index > 0 &&
+				index <= 180 &&
+				index % 60 === 0 &&
+				!existsSync('.fake-stream-' + index)
+			) {
+				setTimeout(tick, period);
+				return;
+			}
 			const due = Math.min(
-				300,
+				stepped && index < 180 ? (Math.floor(index / 60) + 1) * 60 : 300,
 				Math.floor((performance.now() - started) / period),
 			);
 			while (index < due) say(sessionId, `item ${++index}\n\n`);

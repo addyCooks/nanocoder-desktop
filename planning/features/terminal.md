@@ -38,7 +38,7 @@ matches literal text without regard to case. Enter and
 Shift+Enter move through matches. Escape closes Find and returns focus to
 terminal input. Switching terminal buffers closes Find and clears the query
 and highlights. The alternate screen keeps the shortcut for the terminal.
-Clear, stop, restart, closing the dock and switching projects also clear the
+Clear, stop, restart, closing the terminal tab and switching projects also clear the
 query and highlights. Find works entirely in renderer memory
 over the bounded terminal display (`TERM-09`, `TERM-11`).
 

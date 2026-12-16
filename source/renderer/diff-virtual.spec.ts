@@ -65,3 +65,10 @@ test('GIT-07 row keys use stable full-model coordinates as the viewport moves', 
 	t.is(diffRowKey(after.start), `diff-row-${after.start}`);
 	t.not(diffRowKey(after.start), diffRowKey(after.start + 1));
 });
+
+test('FILE-03 direct line jumps leave context below the target as the panel settles', t => {
+	const height = 10 * DIFF_ROW_HEIGHT;
+	t.is(scrollTopForRow(20, 0, height, 100, 'center'), 15.5 * DIFF_ROW_HEIGHT);
+	t.is(scrollTopForRow(1, 0, height, 100, 'center'), 0);
+	t.is(scrollTopForRow(99, 0, height, 100, 'center'), 90 * DIFF_ROW_HEIGHT);
+});

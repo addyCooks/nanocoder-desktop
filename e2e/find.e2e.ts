@@ -23,6 +23,7 @@ import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {turnEnded} from './qa/turn-state';
 import {visibleTextContrast} from './qa/ui-contrast';
+import {openWorkbenchTab} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 const evidence = path.join(root, '.qa/pr-evidence');
@@ -429,7 +430,7 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		await ask(page, 'diff fixture check');
 		await expect(turnEnded(page)).toBeVisible();
 		await page.getByRole('button', {name: 'Toggle workbench'}).click();
-		await page.getByRole('tab', {name: 'review'}).click();
+		await openWorkbenchTab(page, 'review');
 		await page
 			.getByRole('list', {name: 'changed files'})
 			.getByRole('button', {name: /large\.ts/})
@@ -518,7 +519,8 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		await page.keyboard.press('Escape');
 		await expect(diffBar(page)).toHaveCount(0);
 		await expect(commentBox).toBeFocused();
-
+		await page.locator('.shell-show-chat').click();
+		await expect(commentBox).toBeVisible();
 		await composer(page).focus();
 		await page.keyboard.press(findKey);
 		await expect(transcriptInput(page)).toBeFocused();
@@ -527,18 +529,15 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		await expect(transcriptBar(page)).toHaveCount(0);
 		await expect(composer(page)).toBeFocused();
 
-		await page
-			.getByRole('button', {name: 'open terminal', exact: true})
-			.click();
+		await openWorkbenchTab(page, 'terminal');
 		const terminal = page.locator('.terminal-panel');
 		await expect(terminal).toBeVisible();
 		await terminal.locator('.xterm-helper-textarea').focus();
 		await page.keyboard.press(findKey);
 		await expect(transcriptBar(page)).toHaveCount(0);
 		await expect(diffBar(page)).toHaveCount(0);
-		await page.getByRole('button', {name: 'close terminal panel'}).click();
 
-		await page.getByRole('tab', {name: 'browser'}).click();
+		await openWorkbenchTab(page, 'browser');
 		const address = page.getByRole('textbox', {name: 'address', exact: true});
 		await expect(address).toBeVisible();
 		await address.focus();
@@ -579,11 +578,10 @@ test('#74 review comments retain editing and yield workspace shortcuts', async (
 			})
 			.press('Enter');
 		await page.keyboard.press('F9');
-		const terminalToggle = page.getByRole('button', {name: 'open terminal'});
-		await expect(terminalToggle).toHaveAttribute('aria-keyshortcuts', 'F9');
+
 		await page.keyboard.press('Escape');
 		await page.getByRole('button', {name: 'Toggle workbench'}).click();
-		await page.getByRole('tab', {name: 'review'}).click();
+		await openWorkbenchTab(page, 'review');
 		await page
 			.getByRole('list', {name: 'changed files'})
 			.getByRole('button', {name: /README\.md/})
@@ -598,25 +596,26 @@ test('#74 review comments retain editing and yield workspace shortcuts', async (
 		await page.keyboard.press('Enter');
 		await expect(comment).toHaveValue('draf\nt');
 		await expect(row).toHaveAttribute('aria-selected', 'true');
-
+		await page.locator('.shell-show-chat').click();
+		await expect(composer(page)).toBeFocused();
+		await comment.focus();
 		await page.keyboard.press('Shift+F6');
 		await expect(composer(page)).toBeFocused();
 		await page.keyboard.press('F6');
 		await expect(comment).toBeFocused();
 		await page.keyboard.press('F9');
 		const terminal = page.getByRole('region', {name: 'your project terminal'});
-		await expect(terminal).toBeVisible();
-		await expect(comment).toBeFocused();
+		await expect(comment).toBeHidden();
+		await expect(page.locator('.terminal-state')).toContainText('running');
 		await expect(
-			terminal.getByRole('button', {name: 'stop', exact: true}),
-		).toBeEnabled();
-		await comment.focus();
+			page.getByRole('button', {name: 'Toggle workbench'}),
+		).toHaveAttribute('aria-keyshortcuts', 'F9');
+		await composer(page).focus();
 		await page.keyboard.press('F6');
 		await expect(
 			terminal.getByRole('textbox', {name: 'your terminal input'}),
 		).toBeFocused();
-		await page.keyboard.press('Shift+F6');
-		await expect(comment).toBeFocused();
+		await openWorkbenchTab(page, 'review');
 		await expect(comment).toHaveValue('draf\nt');
 	} finally {
 		await closeSession(session);

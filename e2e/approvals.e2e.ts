@@ -24,6 +24,7 @@ import {createDraftThread} from './qa/new-thread';
 import {openFolderFromPalette} from './qa/open-folder';
 import {openRuntimeSettings} from './qa/runtime-settings';
 import {turnCancelled, turnEnded} from './qa/turn-state';
+import {openWorkbenchTab} from './qa/workbench';
 
 const queueKeys =
 	process.platform === 'darwin'
@@ -827,7 +828,7 @@ test('a file attachment stays announced while approval draft disclosure controls
 	const files = page.getByRole('button', {name: 'Toggle workbench'});
 	if ((await files.getAttribute('aria-expanded')) !== 'true')
 		await files.click();
-	await page.getByRole('tab', {name: 'files', exact: true}).click();
+	await openWorkbenchTab(page, 'files');
 	const file = page.getByRole('treeitem', {name: 'notes.txt'});
 	await file.click();
 	await expect(input()).toBeHidden();

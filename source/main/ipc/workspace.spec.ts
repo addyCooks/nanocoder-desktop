@@ -226,7 +226,7 @@ test('project control schemas refuse arbitrary config authority before reaching 
 		{value: 'x'.repeat(513)},
 		{value: 'model\nsuffix'},
 		{sessionId: 'renderer-session'},
-		{threadId},
+		{threadId: 'invalid'},
 		{confirmed: true},
 		{cwd: '/renderer-root'},
 	]) {

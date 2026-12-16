@@ -74,7 +74,11 @@ test('TERM-01/03/04 canonical root, one PTY, UTF-8 and a clean launch environmen
 	t.is(f.launches.length, 1);
 	t.is(f.launches[0].root, f.project.canonicalRoot);
 	t.deepEqual(f.launches[0].shell, {file: '/bin/sh', args: ['-l']});
-	t.deepEqual(f.launches[0].env, {LANG: 'en_GB.UTF-8', TERM: 'xterm-256color'});
+	t.deepEqual(f.launches[0].env, {
+		LANG: 'en_GB.UTF-8',
+		TERM: 'xterm-256color',
+		COLORTERM: 'truecolor',
+	});
 	f.service.write({...request, data: 'printf café 😀\r'});
 	t.deepEqual(f.writes, ['printf café 😀\r']);
 	f.service.resize({...request, cols: 120, rows: 40});
