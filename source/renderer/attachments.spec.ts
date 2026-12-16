@@ -3,8 +3,9 @@ import {
 	addAttachment,
 	attachmentKey,
 	chips,
-	citeRefusal,
 	citationAttachments,
+	citationsAfterSend,
+	citeRefusal,
 	clearAttachments,
 	forgetProjectAttachments,
 	labelFor,
@@ -160,4 +161,15 @@ test('#73 a passage over the limit or a sixth citation is refused with a reason,
 		citeRefusal(Array(MAX_CITATIONS).fill(one), 'q') ?? '',
 		/up to 5 passages/,
 	);
+});
+
+test('#73 a send drops only the passages it carried, so one cited while it was in flight stays', t => {
+	const sent = [
+		{id: 'a', quote: 'first', comment: 'one'},
+		{id: 'b', quote: 'second', comment: ''},
+	];
+	const late = {id: 'c', quote: 'cited during the send', comment: ''};
+	t.deepEqual(citationsAfterSend([...sent, late], sent), [late]);
+	t.deepEqual(citationsAfterSend(sent, sent), []);
+	t.deepEqual(citationsAfterSend([], sent), []);
 });

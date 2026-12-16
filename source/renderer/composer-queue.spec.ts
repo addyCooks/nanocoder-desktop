@@ -10,9 +10,9 @@ import {
 	type QueuedFollowUpStatus,
 } from '@/renderer/composer-queue';
 import {
+	type Citation,
 	type ClaimFollowUpResult,
 	type ClaimStashResult,
-	type Citation,
 	type ComposerThreadState,
 	type DraftStash,
 	type QueuedFollowUp,

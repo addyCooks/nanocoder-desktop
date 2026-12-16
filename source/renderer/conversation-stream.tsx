@@ -662,7 +662,15 @@ export function ConversationStream({
 	const [citable, setCitable] = React.useState<CitableSelection | null>(null);
 	React.useEffect(() => {
 		if (!onCite) return;
-		const read = () => setCitable(citableSelection(list.current));
+		// Dragging a selection fires this on every move; keep the same value when nothing changed.
+		const read = () =>
+			setCitable(previous => {
+				const next = citableSelection(list.current);
+				return previous?.rowKey === next?.rowKey &&
+					previous?.quote === next?.quote
+					? previous
+					: next;
+			});
 		document.addEventListener('selectionchange', read);
 		return () => document.removeEventListener('selectionchange', read);
 	}, [onCite]);

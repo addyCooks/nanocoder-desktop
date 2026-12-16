@@ -16,8 +16,9 @@ import {
 	addAttachment,
 	attachmentKey,
 	chips,
-	citeRefusal,
 	citationAttachments,
+	citationsAfterSend,
+	citeRefusal,
 	clearAttachments,
 	forgetProjectAttachments,
 	labelFor,
@@ -864,8 +865,14 @@ export function App() {
 					if (result?.ok && key)
 						setAttachments(current => clearAttachments(current, key));
 					if (result?.ok && target && cited.length) {
-						citationComments.current = {};
-						void followUp.setCitations(target, []);
+						for (const {id} of cited) delete citationComments.current[id];
+						const held = heldCitations.current;
+						void followUp.setCitations(
+							target,
+							held.threadId === target.threadId
+								? citationsAfterSend(held.read(), cited)
+								: [],
+						);
 					}
 				});
 		}
@@ -1211,6 +1218,12 @@ export function App() {
 			...item,
 			comment: citationComments.current[item.id] ?? item.comment,
 		}));
+	// The send above resolves later, so it reads the list as it is by then.
+	const heldCitations = useRef({
+		threadId: thread?.id ?? null,
+		read: liveCitations,
+	});
+	heldCitations.current = {threadId: thread?.id ?? null, read: liveCitations};
 	const citationTarget =
 		projectId && thread ? {projectId, threadId: thread.id} : null;
 	const saveCitations = (list: Citation[]) =>
@@ -2031,7 +2044,7 @@ export function App() {
 								defaultMode={currentProject?.defaultMode}
 								hasDraft={id =>
 									id === workspace.activeThreadId
-									? activeHasDraft ||
+										? activeHasDraft ||
 											attached.length > 0 ||
 											followUp.citations.length > 0
 										: !!projectId && !!controls.readDraft(projectId, id).text

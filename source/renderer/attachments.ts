@@ -42,6 +42,15 @@ export const citationAttachments = (
 ): PromptAttachment[] =>
 	citations.map(({quote, comment}) => ({kind: 'citation', quote, comment}));
 
+// A send drops only the passages it carried; any cited since stay for the next one.
+export const citationsAfterSend = (
+	held: readonly Citation[],
+	sent: readonly Citation[],
+): Citation[] => {
+	const gone = new Set(sent.map(item => item.id));
+	return held.filter(item => !gone.has(item.id));
+};
+
 // Why a passage cannot be cited, or null. Too much is refused, never cut down.
 export function citeRefusal(
 	citations: readonly Citation[],
