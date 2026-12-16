@@ -254,6 +254,33 @@ test('CHAT-16 GIT-07 a review comment, built by the production resolver, reaches
 	t.true(seen.includes('REVIEW-COMMENT-3c5e'));
 });
 
+test('CHAT-16 a cited passage, built by the production resolver, reaches the model as quoted text with its comment', async t => {
+	t.timeout(120_000);
+	const outcome = await turn('citation', [{text: 'Noted.'}], {
+		blocks: async root => {
+			const blocks = await attachmentBlocks(
+				root,
+				[
+					{
+						kind: 'citation',
+						quote: 'CITED-FIRST-LINE-7d1a\nCITED-SECOND-LINE',
+						comment: 'CITE-COMMENT-7d1a',
+					},
+				],
+				false,
+			);
+			t.is(blocks[0].type, 'text');
+			return blocks;
+		},
+	});
+	t.is(outcome.result.stopReason, 'end_turn');
+	// The model's requests are JSON, so the quoted lines are compared in that form.
+	const quoted = JSON.stringify(
+		'Passage cited from an earlier reply:\n> CITED-FIRST-LINE-7d1a\n> CITED-SECOND-LINE\n\nCITE-COMMENT-7d1a',
+	).slice(1, -1);
+	t.true(seenByModel(outcome.requests).includes(quoted));
+});
+
 test('GIT-12 with autoCommit on, the commit Nanocoder makes during the turn is listed by the review', async t => {
 	t.timeout(120_000);
 	let files: ReturnType<typeof filesFor> | undefined;
