@@ -27,7 +27,8 @@ Review must represent the repository, not only what the agent says it changed ([
 | GIT-11 | Every Git call uses an argument array, no pager, no external diff, no text conversion, and repository execution hooks off (`SEC-06`). | Decided in part ([whitepaper][wp-git]) |
 | GIT-12 | Record `HEAD` before and after each turn; if it moved (for example Nanocoder's `autoCommit`), show the commits made during the turn. | Suggestion (not discussed) |
 | GIT-13 | Without Git, review is disabled with a reason; the file browser still works. | Suggestion (not discussed) |
-| GIT-14 | No staging, discarding, committing, branching or worktrees in v1. | Decided ([whitepaper][wp-git]) |
+| GIT-14 | Background review stays read-only. See GIT-15 for explicit user actions. | Decided ([whitepaper][wp-git]) |
+| GIT-15 | Confirm individual stage and unstage actions, unsigned local commits, clean branch changes and isolated worktree creation. List worktrees, copy a push command and open GitHub comparisons, pull requests and checks in the system browser. | Decided (DEC-56) |
 
 ## Behaviour
 
@@ -88,7 +89,7 @@ The whitepaper lists exact per-turn attribution under "Later" ([Next steps][wp-n
 
 ## Explicit deferrals
 
-Destructive Git actions, branch comparison, GitHub comments, worktrees, merge and handoff flows ([whitepaper][wp-git]).
+Destructive Git actions, in-app GitHub comments, network writes, merge and handoff flows ([whitepaper][wp-git]).
 
 ## Edge cases and failure modes
 

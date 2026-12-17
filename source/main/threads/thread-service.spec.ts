@@ -7386,3 +7386,38 @@ test('CHAT-02 closing the app drops an abandoned model selection', async t => {
 	t.is(store.threads.get(project.id, thread.id), undefined);
 	t.is(store.getUiState().activeThreadId, null);
 });
+
+test('scheduled tasks require the approved root and leave the selected chat alone (CHAT-22)', async t => {
+	const f = await fixture(t, true);
+	const projectId = f.project.id;
+	await f.service.createThread({projectId});
+	const before = f.store.getUiState();
+	const request = {projectId, backgroundRoot: f.project.canonicalRoot};
+	const thread = await f.service.createThread(request);
+	t.is(thread.mode, 'normal');
+	t.deepEqual(f.store.getUiState(), before);
+	await t.throwsAsync(
+		() => f.service.createThread({...request, backgroundRoot: '/different'}),
+		{code: 'DENIED'},
+	);
+	f.store.projects.save({...f.project, trusted: false});
+	await t.throwsAsync(() => f.service.createThread(request), {code: 'DENIED'});
+});
+
+test('CHAT-10 a locked first message cannot fall through to an existing session', async t => {
+	const f = await fixture(t, true);
+	const thread = await f.service.createThread({projectId: f.project.id});
+	await f.supervisor.ensureProcess(f.project);
+	f.supervisor.getConnection(f.project.id).prompt = async () => ({
+		stopReason: 'end_turn',
+	});
+	const request = {projectId: f.project.id, threadId: thread.id, text: 'first'};
+	await f.service.promptThread(request);
+	await t.throwsAsync(
+		f.service.promptThread({
+			...request,
+			start: {provider: 'beta', model: 'b-2', requireConfirmation: true},
+		}),
+		{message: /new thread/},
+	);
+});

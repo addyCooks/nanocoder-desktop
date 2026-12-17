@@ -479,7 +479,7 @@ async function showProjects() {
 	const dialog = projectsDialog();
 	if (!(await dialog.isVisible()))
 		await page
-			.getByRole('button', {name: 'switch project', exact: true})
+			.getByRole('button', {name: 'Manage projects', exact: true})
 			.click();
 	await expect(dialog).toBeVisible();
 	await expect(
@@ -586,6 +586,19 @@ test('a recent-project action opens by id without reopening the folder picker (C
 	await recent.getByRole('button', {name: 'open project', exact: true}).click();
 	await expect(page.getByLabel('project trust feedback')).toContainText(
 		'project ready',
+	);
+	const notice = page.getByLabel('project trust feedback');
+	const rect = await notice.boundingBox();
+	const column = await page.locator('.shell-composer').boundingBox();
+	if (!rect || !column) throw new Error('Missing project notice');
+	expect(rect.height).toBeLessThanOrEqual(42);
+	expect(Math.abs(rect.width - column.width)).toBeLessThan(1);
+	expect(Math.abs(rect.x - column.x)).toBeLessThan(1);
+	expect(column.y - rect.y - rect.height).toBeCloseTo(10, 0);
+	await expect(notice).toHaveCSS('box-shadow', 'none');
+	await expect(page.locator('.shell-stream-scroll')).toHaveCSS(
+		'mask-image',
+		'none',
 	);
 	expect(
 		await app.evaluate(

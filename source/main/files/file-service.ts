@@ -601,7 +601,7 @@ const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|ico|avif)$/i;
 
 // The type comes from the bytes, so a misnamed file is never handed to the
 // image decoder as something else. SVG stays text: it is code.
-function sniffImage(bytes: Buffer): ImageMime | null {
+export function sniffImage(bytes: Buffer): ImageMime | null {
 	const ascii = (start: number, end: number) =>
 		bytes.subarray(start, end).toString('latin1');
 	if (bytes.length >= 8 && ascii(0, 8) === '\x89PNG\r\n\x1a\n')

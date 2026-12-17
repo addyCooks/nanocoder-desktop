@@ -207,3 +207,25 @@ test('models are listed before any session exists, and the chosen provider and m
 		'other-second-model',
 	);
 });
+
+test('CHAT-10 an advertised provider addition is available before the first session', async t => {
+	t.timeout(120_000);
+	const {root, provider, env} = await setupProject(
+		folder.work,
+		'add-preset',
+		[],
+	);
+	t.teardown(() => provider.close());
+	await trustDirectory({runtime, root, env});
+	const connection = await connectNanocoder({runtime, root, env, clientInfo});
+	t.teardown(() => connection.close());
+	if (!connection.addProvider)
+		return t.pass('Runtime has no provider setup extension');
+	t.log('Testing advertised provider addition');
+	await connection.addProvider('Ollama', 'sample:7b');
+	const offered = await connection.listModels?.();
+	t.true(offered?.providers.includes('Ollama'));
+	const selection = await connection.listModels?.('Ollama');
+	t.is(selection?.model, 'sample:7b');
+	await t.throwsAsync(connection.addProvider('Ollama', 'duplicate'));
+});

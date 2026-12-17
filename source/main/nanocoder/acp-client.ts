@@ -19,7 +19,10 @@ import {
 	type ExtensionProbes,
 	START_MODELS_METHOD,
 } from '@/main/nanocoder/capabilities';
-import {sessionModeOptions} from '@/main/nanocoder/control-options';
+import {
+	projectConfigOptions,
+	sessionModeOptions,
+} from '@/main/nanocoder/control-options';
 import {
 	confirmsDisabledTools,
 	disabledToolsMeta,
@@ -126,6 +129,7 @@ export interface NanocoderConnection {
 	listSessions?(): Promise<unknown>;
 	newSession(mode: NanocoderMode, start?: StartSelection): Promise<SessionInfo>;
 	// The providers and models a new session could start on, with no session opened (DEC-51).
+	addProvider?(preset: string, model: string): Promise<void>;
 	listModels?(provider?: string): Promise<StartModelList>;
 	resumeSession(
 		sessionId: string,
@@ -601,6 +605,21 @@ export async function connectNanocoder(
 			});
 		keepLease(created.sessionId, lease);
 		await confirmTools(created.sessionId, tools, created._meta);
+		if (start?.requireConfirmation) {
+			const choices = projectConfigOptions(created.configOptions);
+			if (
+				!choices?.some(
+					o => o.id === 'provider' && o.currentValue === start.provider,
+				) ||
+				!choices.some(o => o.id === 'model' && o.currentValue === start.model)
+			) {
+				await closeQuietly(created.sessionId);
+				throw new NanocoderFailure(
+					'UNSUPPORTED',
+					'Nanocoder did not confirm the selected provider and model. Your message was not sent.',
+				);
+			}
+		}
 		await applyMode(created.sessionId, mode, created.modes?.availableModes);
 		sessionControls.remember(
 			created.sessionId,
@@ -1026,6 +1045,23 @@ export async function connectNanocoder(
 		sessionMode: sessionId => liveModes.get(sessionId),
 		listSessions,
 		newSession,
+		...(agent.capabilities.addProvider
+			? {
+					addProvider: async (preset: string, model: string) => {
+						const result: unknown = await connection.agent.request(
+							'_nanocoder/providers/add',
+							{cwd: options.root, preset, model},
+						);
+						if (
+							!result ||
+							typeof result !== 'object' ||
+							!('added' in result) ||
+							result.added !== preset
+						)
+							throw new Error('Provider not confirmed');
+					},
+				}
+			: {}),
 		listModels,
 		resumeSession,
 		deleteSession,

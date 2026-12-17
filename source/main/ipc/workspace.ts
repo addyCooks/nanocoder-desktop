@@ -11,6 +11,7 @@ import {
 } from '@/main/store/validation';
 import {
 	CHANNELS,
+	MAX_IMAGE_DATA,
 	MAX_PROMPT_LENGTH,
 	MAX_REVIEW_EXCERPT,
 	MAX_REVIEW_LINE_SPAN,
@@ -36,6 +37,12 @@ const threadRequest = z.strictObject(thread);
 const relativePath = z.string().min(1).max(4096);
 const attachmentSchema = z.discriminatedUnion('kind', [
 	z.strictObject({kind: z.literal('file'), path: relativePath}),
+	z.strictObject({
+		kind: z.literal('image'),
+		mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+		data: z.string().min(1).max(MAX_IMAGE_DATA),
+		note: z.string().trim().min(1).max(2000).optional(),
+	}),
 	z.strictObject({
 		kind: z.literal('browser-page'),
 		url: z.string().min(1).max(2_048),
@@ -79,6 +86,18 @@ const workspaceSchemas: {
 		configId: z.enum(['provider', 'model', 'reasoning_effort']),
 		value: choice,
 	}),
+	addProvider: z.strictObject({
+		...project,
+		preset: z.enum([
+			'Google',
+			'Anthropic',
+			'Ollama',
+			'LM Studio',
+			'OpenAI',
+			'OpenRouter',
+		]),
+		model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+/-]{0,199}$/),
+	}),
 	listStartModels: z.strictObject({...project, provider: choice.optional()}),
 	getSupervisorState: projectRequest,
 	startProject: projectRequest,
@@ -92,7 +111,11 @@ const workspaceSchemas: {
 		archiveState: z.enum(['active', 'archived']),
 	}),
 	getRetentionWarnings: empty,
-	createThread: z.strictObject({...project, reuseDraftId: id.optional()}),
+	createThread: z.strictObject({
+		...project,
+		reuseDraftId: id.optional(),
+		backgroundRoot: z.string().min(1).max(4096).optional(),
+	}),
 	openThread: z.strictObject({
 		...thread,
 		prepareModels: z.boolean().optional(),
@@ -110,7 +133,11 @@ const workspaceSchemas: {
 		...thread,
 		text: z.string().trim().min(1).max(MAX_PROMPT_LENGTH),
 		start: z
-			.strictObject({provider: choice.optional(), model: choice.optional()})
+			.strictObject({
+				provider: choice.optional(),
+				model: choice.optional(),
+				requireConfirmation: z.literal(true).optional(),
+			})
 			.optional(),
 		attachments: z.array(attachmentSchema).max(20).optional(),
 		followUpClaim: z
@@ -173,6 +200,7 @@ export function registerWorkspaceHandlers(
 			available(services.projects).removeProject(request),
 		setProjectDefaultMode: request =>
 			available(services.projects).setProjectDefaultMode(request),
+		addProvider: request => available(services.controls).addProvider(request),
 		listStartModels: request =>
 			available(services.controls).listStartModels(request),
 		getProjectControls: request =>

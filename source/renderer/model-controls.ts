@@ -29,12 +29,11 @@ const effortDescriptions: Record<string, string> = {
 	high: 'deeper, slower reasoning',
 };
 
-// A provider list with one entry offers no choice, so only model and effort take room.
 export function modelControls(
 	selects: readonly ProjectConfigSelect[],
 ): ModelControl[] {
 	return [...selects]
-		.filter(select => select.id !== 'provider' || select.options.length > 1)
+
 		.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
 		.map(select => {
 			const effort = select.id === 'reasoning_effort';

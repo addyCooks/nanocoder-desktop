@@ -20,6 +20,9 @@ export function createWorkspaceControls(options: {
 	publishControls(controls: ProjectControls): void;
 	publishThread(thread: ThreadInfo): void;
 	publishProject(project: ProjectInfo): void;
+	confirmProvider?: Parameters<
+		typeof createProjectControls
+	>[0]['confirmProvider'];
 	confirmYolo?: Parameters<typeof createThreadModes>[0]['confirmYolo'];
 }) {
 	const shared = {
@@ -32,6 +35,7 @@ export function createWorkspaceControls(options: {
 	};
 	const controls = createProjectControls({
 		...shared,
+		confirmProvider: options.confirmProvider,
 		publishControls: options.publishControls,
 	});
 	const modes = createThreadModes({
@@ -46,6 +50,7 @@ export function createWorkspaceControls(options: {
 		controls: {
 			getProjectControls: controls.getProjectControls,
 			setProjectConfigOption: controls.setProjectConfigOption,
+			addProvider: controls.addProvider,
 			listStartModels: controls.listStartModels,
 		},
 		setThreadMode: modes.setThreadMode,

@@ -1,3 +1,4 @@
+import {StreamLanguage} from '@codemirror/language';
 import type {Extension} from '@codemirror/state';
 
 export type LanguageKey =
@@ -16,6 +17,10 @@ export type LanguageKey =
 	| 'cpp'
 	| 'java'
 	| 'sql'
+	| 'ruby'
+	| 'swift'
+	| 'shell'
+	| 'kotlin'
 	| 'xml';
 
 const EXTENSIONS: Record<string, LanguageKey> = {
@@ -35,6 +40,24 @@ const EXTENSIONS: Record<string, LanguageKey> = {
 	html: 'html',
 	htm: 'html',
 	py: 'python',
+	pyi: 'python',
+	pyw: 'python',
+	rb: 'ruby',
+	rake: 'ruby',
+	gemspec: 'ruby',
+	ru: 'ruby',
+	sh: 'shell',
+	bash: 'shell',
+	zsh: 'shell',
+	swift: 'swift',
+	kt: 'kotlin',
+	kts: 'kotlin',
+	cxx: 'cpp',
+	hxx: 'cpp',
+	hh: 'cpp',
+	inl: 'cpp',
+	'c++': 'cpp',
+	'h++': 'cpp',
 	yml: 'yaml',
 	yaml: 'yaml',
 	rs: 'rust',
@@ -50,12 +73,16 @@ const EXTENSIONS: Record<string, LanguageKey> = {
 	svg: 'xml',
 };
 
-// A language is chosen by file extension only; the content is never sniffed.
+// A language is chosen by file name only; the content is never sniffed.
 export function languageKey(path: string): LanguageKey | null {
 	const name = path.split('/').at(-1) ?? '';
+	if (['Gemfile', 'Rakefile', 'Podfile', 'Vagrantfile'].includes(name))
+		return 'ruby';
+	if (['.bashrc', '.zshrc', '.bash_profile'].includes(name)) return 'shell';
 	const dot = name.lastIndexOf('.');
 	if (dot <= 0) return null;
-	return EXTENSIONS[name.slice(dot + 1).toLowerCase()] ?? null;
+	const ext = name.slice(dot + 1).toLowerCase();
+	return Object.hasOwn(EXTENSIONS, ext) ? (EXTENSIONS[ext] ?? null) : null;
 }
 
 // Each language is its own chunk, loaded only when a file of that kind opens.
@@ -98,6 +125,22 @@ export async function loadLanguage(key: LanguageKey): Promise<Extension> {
 			return (await import('@codemirror/lang-java')).java();
 		case 'sql':
 			return (await import('@codemirror/lang-sql')).sql();
+		case 'ruby':
+			return StreamLanguage.define(
+				(await import('@codemirror/legacy-modes/mode/ruby')).ruby,
+			);
+		case 'swift':
+			return StreamLanguage.define(
+				(await import('@codemirror/legacy-modes/mode/swift')).swift,
+			);
+		case 'shell':
+			return StreamLanguage.define(
+				(await import('@codemirror/legacy-modes/mode/shell')).shell,
+			);
+		case 'kotlin':
+			return StreamLanguage.define(
+				(await import('@codemirror/legacy-modes/mode/clike')).kotlin,
+			);
 		case 'xml':
 			return (await import('@codemirror/lang-xml')).xml();
 	}

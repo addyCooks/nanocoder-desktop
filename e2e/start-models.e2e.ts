@@ -114,3 +114,36 @@ test('the first thread starts on the provider and model chosen before its first 
 	await expectValue(provider, 'b');
 	await expectValue(model, 'b-two');
 });
+
+test('CHAT-10 add a provider and send the first prompt on its model', async () => {
+	await app.evaluate(({dialog}) => {
+		dialog.showMessageBox = (async () => ({
+			response: 1,
+			checkboxChecked: false,
+		})) as typeof dialog.showMessageBox;
+	});
+	const model = page.getByRole('combobox', {
+		name: 'model for this thread in project project',
+		exact: true,
+	});
+	const provider = page.getByRole('combobox', {name: /^provider for/});
+	await expect(page.getByText('Route by task')).toHaveCount(0);
+	await model.click();
+	await expect(page.getByRole('option', {name: /^Effort/})).toHaveCount(0);
+	await model.press('Escape');
+	await provider.click();
+	await page.getByRole('option', {name: '+ Add provider'}).click();
+	const setup = page.getByRole('dialog', {name: 'Add provider'});
+	await setup.getByRole('textbox').fill('qwen:7b');
+	await setup.getByRole('button', {name: 'Add provider'}).click();
+	await setup.getByRole('button', {name: 'Done'}).click();
+	await expectValue(provider, 'Ollama');
+	await expectValue(model, 'qwen:7b');
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	await input.fill('test new provider');
+	await input.press('Enter');
+	await expect(
+		page.getByRole('heading', {name: 'test new provider'}),
+	).toBeVisible();
+	await expectValue(provider, 'Ollama');
+});

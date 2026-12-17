@@ -1,9 +1,10 @@
-import type {PromptAttachment} from '@/shared/ipc';
+import {MAX_PROMPT_IMAGES, type PromptAttachment} from '@/shared/ipc';
 
 export const MAX_ATTACHMENTS = 20;
 
 export interface AttachmentChip {
 	id: string;
+	thumbnail?: string;
 	label: string;
 	page?: {title: string; origin: string; url: string};
 }
@@ -35,6 +36,7 @@ export const attachmentKey = (projectId: string, threadId: string): string =>
 	`${projectId}\u0000${threadId}`;
 
 export function labelFor(item: PendingAttachment): string {
+	if (item.kind === 'image') return item.note ?? 'Image';
 	if (item.kind === 'file') return item.path;
 	if (item.kind === 'browser-page') {
 		try {
@@ -55,6 +57,8 @@ export function chips(list: readonly PendingAttachment[]): AttachmentChip[] {
 	return list.map((item, index) => {
 		const label = labelFor(item);
 		const chip: AttachmentChip = {id: `${index}:${label}`, label};
+		if (item.kind === 'image')
+			chip.thumbnail = 'data:' + item.mimeType + ';base64,' + item.data;
 		if (item.kind === 'browser-page') {
 			try {
 				const origin = new URL(item.url).origin;
@@ -84,6 +88,11 @@ export function addAttachment(
 			: {...store, [key]: [...others, item]};
 	}
 	if (current.length >= MAX_ATTACHMENTS) return store;
+	if (
+		item.kind === 'image' &&
+		current.filter(a => a.kind === 'image').length >= MAX_PROMPT_IMAGES
+	)
+		return store;
 	if (
 		item.kind === 'file' &&
 		current.some(other => other.kind === 'file' && other.path === item.path)

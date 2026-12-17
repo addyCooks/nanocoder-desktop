@@ -14,8 +14,10 @@ const perSession =
 	scenario === 'per-session-model' || scenario === 'start-models';
 // Like Nanocoder after 1.32.0: each provider lists its own models.
 const startModels = scenario === 'start-models';
+const added = new Map();
 const modelsFor = name =>
-	startModels && name === 'b' ? ['b-one', 'b-two'] : ['old', 'confirmed'];
+	added.get(name) ??
+	(startModels && name === 'b' ? ['b-one', 'b-two'] : ['old', 'confirmed']);
 const saved = new Map();
 const load = sessionId => {
 	if (!perSession) return;
@@ -45,6 +47,7 @@ const config = () => [
 		options: [
 			{name: 'a', value: 'a'},
 			{name: 'b', value: 'b'},
+			...[...added.keys()].map(name => ({name, value: name})),
 		],
 	},
 	{
@@ -122,7 +125,12 @@ createInterface({input: process.stdin}).on('line', line => {
 						_meta: {
 							nanocoder: {
 								perSessionModel: true,
-								...(startModels && {extMethods: ['_nanocoder/models/list']}),
+								...(startModels && {
+									extMethods: [
+										'_nanocoder/models/list',
+										'_nanocoder/providers/add',
+									],
+								}),
 							},
 						},
 					}),
@@ -130,12 +138,15 @@ createInterface({input: process.stdin}).on('line', line => {
 				authMethods: [],
 			},
 		});
+	} else if (method === '_nanocoder/providers/add' && startModels) {
+		added.set(params.preset, [params.model]);
+		send({id, result: {added: params.preset}});
 	} else if (method === '_nanocoder/models/list' && startModels) {
 		const name = params?.provider ?? 'a';
 		send({
 			id,
 			result: {
-				providers: ['a', 'b'],
+				providers: ['a', 'b', ...added.keys()],
 				provider: name,
 				model: modelsFor(name)[0],
 				models: modelsFor(name),

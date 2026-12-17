@@ -17,7 +17,10 @@ function deferred<T>() {
 	return {promise, resolve};
 }
 
-function fixture(perSessionModel = false) {
+function fixture(
+	perSessionModel = false,
+	confirmProvider?: () => Promise<boolean>,
+) {
 	const project: ProjectInfo = {
 		id: 'project',
 		canonicalRoot: '/fixture',
@@ -142,6 +145,7 @@ function fixture(perSessionModel = false) {
 	const admissions: string[] = [];
 	let canonicalise = async (path: string) => path;
 	const controls = createProjectControls({
+		confirmProvider,
 		operations,
 		runProjectOperation: (projectId, kind, work, scope) => {
 			admissions.push(kind);
@@ -677,4 +681,41 @@ test('ACP-14 refuses a model revision issued for a different chat', async t => {
 		{code: 'DENIED'},
 	);
 	t.deepEqual(f.calls, []);
+});
+
+test('CHAT-10 adding a provider requires confirmation before writing settings', async t => {
+	const f = fixture();
+	let writes = 0;
+	f.connection.addProvider = async () => {
+		writes++;
+	};
+	await t.throwsAsync(
+		f.controls.addProvider({
+			projectId: f.project.id,
+			preset: 'Ollama',
+			model: 'qwen:7b',
+		}),
+	);
+	t.is(writes, 0);
+});
+
+test('CHAT-10 cancelling or losing project trust during confirmation prevents provider changes', async t => {
+	for (const cancel of [true, false]) {
+		const f = fixture(false, async () => {
+			if (!cancel) f.projects.set(f.project.id, {...f.project, trusted: false});
+			return !cancel;
+		});
+		let writes = 0;
+		f.connection.addProvider = async () => {
+			writes++;
+		};
+		const result = f.controls.addProvider({
+			projectId: f.project.id,
+			preset: 'Ollama',
+			model: 'qwen',
+		});
+		if (cancel) t.false(await result);
+		else await t.throwsAsync(result);
+		t.is(writes, 0);
+	}
 });

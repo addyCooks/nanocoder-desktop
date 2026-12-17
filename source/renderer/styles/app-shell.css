@@ -329,6 +329,8 @@
 
 .shell-stream[data-composer-placement="centred"] .shell-stream-scroll {
 	flex: 0 1 auto;
+	mask-image: none;
+	scrollbar-gutter: auto;
 }
 
 .shell-stream-tools {
@@ -408,6 +410,9 @@
 	.shell-stream-scroll {
 		padding-inline: 27px;
 	}
+	.shell-stream[data-composer-placement="centred"] .shell-stream-scroll {
+		padding-inline: 24px;
+	}
 	.shell-conversation-footer {
 		padding-inline: 24px;
 	}
@@ -469,6 +474,9 @@
 @media (max-width: 840px) {
 	.shell-find-bar {
 		padding-inline: 27px;
+	}
+	.shell-stream[data-composer-placement="centred"] .shell-stream-scroll {
+		padding-inline: 24px;
 	}
 }
 
@@ -544,4 +552,15 @@
 
 .app-shell[data-rail-hidden="true"] > .shell-rail-toggle {
 	inset-inline-start: 0;
+}
+
+.technical-gate[data-loading="true"] {
+	height: 100%;
+	padding: 0;
+	place-items: center;
+}
+.stream-restoring {
+	margin: 0;
+	color: var(--colors-primary);
+	font-size: 24px;
 }

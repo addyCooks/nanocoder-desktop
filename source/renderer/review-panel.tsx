@@ -1,4 +1,10 @@
-import {ExternalLink, FileText, Keyboard, RotateCw, Search} from 'lucide-react';
+import {
+	ExternalLink,
+	GitBranch,
+	Keyboard,
+	RotateCw,
+	Search,
+} from 'lucide-react';
 import * as React from 'react';
 import {
 	type DiffFindTarget,
@@ -23,6 +29,7 @@ import {
 	scrollTopForRow,
 } from '@/renderer/diff-virtual';
 import {Dropdown} from '@/renderer/dropdown';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import {FindBar} from '@/renderer/find-bar';
 import {
 	closeFind,
@@ -33,6 +40,7 @@ import {
 	setFindQuery,
 	stepFind,
 } from '@/renderer/find-model';
+import {GitActions} from '@/renderer/git-actions';
 import {keyHint} from '@/renderer/overlay-model';
 import {
 	defaultSide,
@@ -837,9 +845,9 @@ export function ReviewPanel({
 	if (!value.available)
 		return (
 			<div className="review-unavailable" role="status">
-				<p>review is unavailable</p>
+				<GitBranch aria-hidden="true" size={22} />
+				<strong>Review unavailable</strong>
 				<p className="files-hint">{value.reason}</p>
-				<p className="files-hint">the file browser still works.</p>
 			</div>
 		);
 	const entries = visibleEntries(value, state.filter);
@@ -1010,6 +1018,14 @@ export function ReviewPanel({
 					<span className="diff-count--add">+{totals.added}</span>{' '}
 					<span className="diff-count--remove">−{totals.removed}</span>
 				</span>
+				{state.projectId && (
+					<GitActions
+						key={state.projectId}
+						projectId={state.projectId}
+						status={value}
+						selected={current}
+					/>
+				)}
 				<details className="review-source">
 					<summary>review source</summary>
 					<div className="review-source-body">
@@ -1111,7 +1127,7 @@ export function ReviewPanel({
 										onShow(entry.path, defaultSide(entry, state.filter))
 									}
 								>
-									<FileText size={14} aria-hidden="true" />
+									<FileTypeIcon path={entry.path} />
 									<span className="review-path" title={displayName(entry.path)}>
 										<bdi>{displayName(entry.path)}</bdi>
 									</span>

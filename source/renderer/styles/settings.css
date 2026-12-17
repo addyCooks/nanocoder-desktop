@@ -33,9 +33,12 @@
 	gap: 3px;
 }
 
-.font-choices {
-	padding: 0 14px;
-	border-radius: 8px;
+.settings-panel,
+.settings-group,
+.settings-preference > .settings-check,
+.settings-facts {
+	padding: var(--spacing-lg) var(--spacing-xl);
+	border-radius: var(--rounded-lg);
 	background: var(--colors-surface-panel);
 }
 
@@ -45,6 +48,14 @@
 	align-items: center;
 	gap: 2px 12px;
 	padding: 10px 0;
+}
+
+.font-choice:first-child {
+	padding-top: 0;
+}
+
+.font-choice:last-child {
+	padding-bottom: 0;
 }
 
 .font-choice + .font-choice {
@@ -102,31 +113,15 @@
 	margin-top: var(--spacing-xl);
 }
 
-.settings-group h4 {
-	margin-bottom: 0;
-	font-weight: 400;
-}
-
-.settings-group {
-	display: grid;
-	gap: var(--spacing-md);
-	padding-top: var(--spacing-xl);
-	border-top: 1px solid var(--colors-stroke-soft);
-}
-
-.settings-group h4 {
-	margin-top: 0;
-	color: var(--colors-on-surface-muted);
-	font-size: var(--typography-label-inline-font-size);
-	letter-spacing: var(--typography-label-inline-letter-spacing);
-	line-height: var(--typography-label-inline-line-height);
-}
-
+.settings-group,
+.settings-terms,
 .settings-preference {
 	display: grid;
 	gap: var(--spacing-md);
 }
 
+.settings-body > h4,
+.settings-group h4,
 .settings-preference h4,
 .settings-section-heading h4 {
 	margin: 0;
@@ -153,7 +148,7 @@
 .settings-permission > p,
 .settings-check + .settings-note {
 	margin: 0;
-	padding-inline-start: calc(13px + var(--spacing-md));
+	padding-inline-end: 42px;
 }
 
 .settings-permission > .settings-callout {
@@ -303,7 +298,9 @@
 
 .settings-check {
 	display: flex;
-	align-items: baseline;
+	align-items: center;
+	justify-content: space-between;
+	min-height: 28px;
 	gap: var(--spacing-md);
 	margin-bottom: 0;
 	color: var(--colors-on-surface);
@@ -311,9 +308,61 @@
 }
 
 .settings-check input {
+	order: 1;
 	flex: none;
+	cursor: pointer;
 	margin: 0;
 	accent-color: var(--colors-primary);
+}
+
+@media (forced-colors: none) {
+	.settings-check input {
+		appearance: none;
+		box-sizing: border-box;
+		width: 34px;
+		height: 20px;
+		border: 0;
+		padding: 3px;
+		border-radius: var(--rounded-full);
+		background: var(--colors-on-surface-muted);
+	}
+
+	.settings-check input::before {
+		content: "";
+		display: block;
+		width: 14px;
+		height: 14px;
+		border-radius: 50%;
+		background: var(--colors-surface);
+	}
+
+	.settings-check input:checked {
+		background: var(--colors-primary);
+	}
+
+	.settings-check input:checked::before {
+		margin-inline-start: auto;
+	}
+}
+
+.settings-terms p,
+.settings-preference > .settings-note {
+	margin: 0;
+}
+
+.settings-terms textarea {
+	width: 100%;
+	min-height: 5em;
+	resize: vertical;
+	font-family: var(--typography-code-sm-font-family);
+}
+
+.settings-terms .settings-row {
+	justify-content: space-between;
+}
+
+.settings-terms [role="status"]:empty {
+	position: absolute;
 }
 
 .settings-options {

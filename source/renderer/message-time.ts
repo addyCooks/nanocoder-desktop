@@ -13,8 +13,6 @@ const months = [
 	'dec',
 ];
 
-export const untimedHistoryTitle = 'times are not saved in Nanocoder history';
-
 const pad = (value: number) => String(value).padStart(2, '0');
 
 function sameDay(left: Date, right: Date) {

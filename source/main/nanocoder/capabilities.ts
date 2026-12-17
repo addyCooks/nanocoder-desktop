@@ -174,6 +174,12 @@ export function describeAgent(
 			mcp: {http: mcp.http === true, sse: mcp.sse === true},
 			perSessionModel:
 				nanocoderMeta(capabilities._meta).perSessionModel === true,
+			...(advertisesMethod(
+				nanocoderMeta(capabilities._meta).extMethods,
+				'_nanocoder/providers/add',
+			)
+				? {addProvider: true}
+				: {}),
 			startModels: advertisesMethod(
 				nanocoderMeta(capabilities._meta).extMethods,
 				START_MODELS_METHOD,

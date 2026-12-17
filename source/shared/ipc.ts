@@ -33,6 +33,9 @@ export const MAX_REVIEW_LINE_SPAN = 2_000;
 export const MAX_REVIEW_EXCERPT = 20_000;
 
 export const CHANNELS = {
+	dictation: 'composer:dictation',
+	dictationPartial: 'composer:dictation-partial',
+	checkpoint: 'threads:checkpoint',
 	getAppInfo: 'app:get-info',
 	writeClipboard: 'clipboard:write-text',
 	getNanocoderRuntime: 'nanocoder:get-runtime',
@@ -51,6 +54,7 @@ export const CHANNELS = {
 	setProjectDefaultMode: 'projects:set-default-mode',
 	getProjectControls: 'projects:get-controls',
 	setProjectConfigOption: 'projects:set-config-option',
+	addProvider: 'projects:add-provider',
 	listStartModels: 'projects:list-start-models',
 	getSupervisorState: 'supervisor:get-state',
 	startProject: 'supervisor:start',
@@ -103,6 +107,7 @@ export interface AgentCapabilities {
 	perSessionModel: boolean;
 	// `_nanocoder/models/list` is named in extMethods: models can be listed before a session exists (DEC-51).
 	startModels: boolean;
+	addProvider?: boolean;
 	// The limits Nanocoder reported for its saved sessions, or null when it did not (DEC-45).
 	retention: {days: number; maxSessions: number} | null;
 }
@@ -374,11 +379,13 @@ export interface ProjectConfigSelect {
 
 // A provider and model chosen on an empty thread, sent with the first message (DEC-51).
 export interface StartSelection {
+	requireConfirmation?: true;
 	provider?: string;
 	model?: string;
 }
 
 export interface StartModels {
+	canAddProvider?: boolean;
 	projectId: string;
 	providers: string[];
 	provider: string;
@@ -390,6 +397,7 @@ export interface StartModels {
 export type ModelScope = 'thread' | 'project';
 
 export interface ProjectControls {
+	canAddProvider?: boolean;
 	projectId: string;
 	revision: string;
 	configOptions: ProjectConfigSelect[];
@@ -508,7 +516,16 @@ export interface DiscoveredSession {
 
 // Context sent with the next prompt only. It is read in main, passed on, and
 // never stored (CHAT-16).
+export const MAX_IMAGE_DATA = 4 * 1024 * 1024;
+export const MAX_PROMPT_IMAGES = 4;
+export interface PromptImage {
+	kind: 'image';
+	data: string;
+	mimeType: 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
+	note?: string;
+}
 export type PromptAttachment =
+	| PromptImage
 	| {kind: 'file'; path: string}
 	// Main reads the real address and title; this only names the page that was shown.
 	| {kind: 'browser-page'; url: string; expectedTitle?: string}
@@ -554,6 +571,16 @@ export interface WorkspaceRequests {
 		configId: ProjectConfigSelect['id'];
 		value: string;
 	};
+	addProvider: ProjectRequest & {
+		preset:
+			| 'Google'
+			| 'Anthropic'
+			| 'Ollama'
+			| 'LM Studio'
+			| 'OpenAI'
+			| 'OpenRouter';
+		model: string;
+	};
 	listStartModels: ProjectRequest & {provider?: string};
 	getSupervisorState: ProjectRequest;
 	startProject: ProjectRequest;
@@ -564,7 +591,10 @@ export interface WorkspaceRequests {
 	exportDiagnostics: ProjectRequest & {snapshotId: string};
 	listThreads: ProjectRequest & {archiveState: 'active' | 'archived'};
 	getRetentionWarnings: Record<string, never>;
-	createThread: ProjectRequest & {reuseDraftId?: string};
+	createThread: ProjectRequest & {
+		reuseDraftId?: string;
+		backgroundRoot?: string;
+	};
 	openThread: ThreadRequest & {prepareModels?: boolean};
 	getThreadSnapshot: ThreadRequest;
 	renameThread: ThreadRequest & {title: string};
@@ -598,6 +628,7 @@ export interface WorkspaceValues {
 	setProjectDefaultMode: ProjectInfo;
 	getProjectControls: ProjectControls;
 	setProjectConfigOption: ProjectControls;
+	addProvider: boolean;
 	listStartModels: StartModels;
 	getSupervisorState: SupervisorState;
 	startProject: SupervisorState;

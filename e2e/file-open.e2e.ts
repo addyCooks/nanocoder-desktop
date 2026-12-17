@@ -138,7 +138,10 @@ const fileSearch = () =>
 	});
 
 async function sendMessage(text: string) {
-	const showChat = page.getByRole('button', {name: 'show chat', exact: true});
+	const showChat = page.getByRole('button', {
+		name: 'exit full screen',
+		exact: true,
+	});
 	if (await showChat.isVisible()) await showChat.click();
 	const box = page.getByRole('textbox', {name: 'message'});
 	await box.fill(text);

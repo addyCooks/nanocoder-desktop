@@ -432,7 +432,9 @@ async function filesFixture(id, params) {
 	const [first, ...rest] = blocks;
 	const typed = first?.type === 'text' ? first.text : '';
 	for (const block of rest) {
-		if (block.type === 'resource_link') {
+		if (block.type === 'image') {
+			say(sessionId, 'image received: ' + block.mimeType + '\n');
+		} else if (block.type === 'resource_link') {
 			const answer = await ask('fs/read_text_file', {
 				sessionId,
 				path: fileURLToPath(block.uri),

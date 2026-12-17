@@ -409,3 +409,52 @@ test('BRW-10 a long title is bounded', async t => {
 		.find(entry => entry.startsWith('Title:')) as string;
 	t.true(line.length <= 'Title: '.length + 200);
 });
+
+const screenshot = {
+	kind: 'image',
+	mimeType: 'image/png',
+	data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+} as const;
+test('CHAT-16 image pixels travel as ACP image blocks, never as text or in the summary', async t => {
+	const {files, project, root} = fixture(t);
+	writeFileSync(
+		path.join(root, 'sample.png'),
+		Buffer.from(screenshot.data, 'base64'),
+	);
+	const {blocks, summary} = await resolveAttachments(
+		files,
+		project,
+		[
+			{...screenshot, note: 'Change this button'},
+			{kind: 'file', path: 'sample.png'},
+		],
+		false,
+	);
+	t.deepEqual(
+		blocks.filter(block => block.type === 'image'),
+		Array(2).fill({
+			type: 'image',
+			data: screenshot.data,
+			mimeType: screenshot.mimeType,
+		}),
+	);
+	t.true(JSON.stringify(blocks[0]).includes('Change this button'));
+	t.false(summary.join('').includes(screenshot.data));
+});
+test('CHAT-16 refuse spoofed, excessive and untrusted images', async t => {
+	const {files, project} = fixture(t);
+	for (const list of [
+		[{...screenshot, data: 'PHN2Zz4='}],
+		Array(5).fill(screenshot),
+	]) {
+		await t.throwsAsync(() => resolveAttachments(files, project, list, false));
+	}
+	await t.throwsAsync(() =>
+		resolveAttachments(
+			files,
+			{...project, trusted: false},
+			[screenshot],
+			false,
+		),
+	);
+});

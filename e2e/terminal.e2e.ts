@@ -516,7 +516,7 @@ test('TERM-06/09/11 terminal find highlights scrollback and releases focus and s
 			filePaths: [root],
 		})) as typeof dialog.showOpenDialog;
 	}, nextProject);
-	await page.getByRole('button', {name: 'switch project'}).click();
+	await page.getByRole('button', {name: 'Manage projects'}).click();
 	await page.getByRole('button', {name: /add project folder/}).click();
 	await expect(page.getByLabel('project trust feedback')).toContainText(
 		'project ready: find-replacement',

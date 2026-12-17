@@ -82,10 +82,26 @@ const highlight = HighlightStyle.define([
 		tag: [
 			tags.typeName,
 			tags.className,
+			tags.namespace,
+			tags.standard(tags.typeName),
+		],
+		color: 'var(--colors-warning)',
+	},
+	{
+		tag: [tags.propertyName, tags.attributeName, tags.labelName],
+		color: 'var(--colors-mention)',
+	},
+	{
+		tag: [tags.operator, tags.meta, tags.processingInstruction],
+		color: 'var(--colors-primary)',
+	},
+	{
+		tag: [
+			tags.function(tags.propertyName),
 			tags.definition(tags.variableName),
 			tags.function(tags.variableName),
 		],
-		color: 'var(--colors-heading)',
+		color: 'var(--colors-success)',
 	},
 	{tag: [tags.heading], color: 'var(--colors-heading)', fontWeight: '600'},
 	{tag: [tags.link, tags.url], color: 'var(--colors-mention)'},

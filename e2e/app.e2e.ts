@@ -42,8 +42,14 @@ test('the preload bridge exposes typed methods only', async () => {
 	});
 	expect(keys.sort()).toEqual(
 		[
-			...Object.keys(CHANNELS).filter(key => key !== 'projectEvent'),
+			...Object.keys(CHANNELS).filter(
+				key => !['projectEvent', 'dictation', 'dictationPartial'].includes(key),
+			),
 			'onProjectEvent',
+			'gitAction',
+			...(process.platform === 'darwin'
+				? ['dictation', 'onDictationPartial']
+				: []),
 			'composer',
 			'files',
 			'review',

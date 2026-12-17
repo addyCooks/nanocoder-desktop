@@ -16,7 +16,6 @@ import {FilePreview, FilePreviewHeader} from '@/renderer/file-preview';
 import {FileSearch} from '@/renderer/file-search';
 import {FileTree} from '@/renderer/file-tree';
 import {Icon} from '@/renderer/icons';
-import {keyHint} from '@/renderer/overlay-model';
 import {ReviewPanel, type ReviewPanelHandle} from '@/renderer/review-panel';
 import {type ChatSettings, SideChat} from '@/renderer/side-chat';
 import {TabLauncher} from '@/renderer/tab-launcher';
@@ -153,11 +152,37 @@ export function Workbench({
 					?.focus(),
 			);
 	};
+	const tabList = React.useRef<HTMLDivElement>(null);
 	React.useLayoutEffect(() => {
-		tabs.current
-			.get(tab)
-			?.parentElement?.scrollIntoView({inline: 'nearest', block: 'nearest'});
+		const strip = tabList.current;
+		const selected = tabs.current.get(tab)?.parentElement;
+		if (!strip || !selected) return;
+		const revealTab = () =>
+			selected.scrollIntoView({inline: 'nearest', block: 'nearest'});
+		revealTab();
+		const observer = new ResizeObserver(revealTab);
+		observer.observe(strip);
+		return () => observer.disconnect();
 	}, [tab]);
+	React.useEffect(() => {
+		const strip = tabList.current;
+		if (!strip) return;
+		const scrollTabs = (event: WheelEvent) => {
+			if (
+				event.ctrlKey ||
+				event.shiftKey ||
+				event.deltaX ||
+				!event.deltaY ||
+				strip.scrollWidth <= strip.clientWidth
+			)
+				return;
+			event.preventDefault();
+			const direction = getComputedStyle(strip).direction === 'rtl' ? -1 : 1;
+			strip.scrollLeft += direction * event.deltaY;
+		};
+		strip.addEventListener('wheel', scrollTabs, {passive: false});
+		return () => strip.removeEventListener('wheel', scrollTabs);
+	}, []);
 	const moveTab = (event: React.KeyboardEvent, current: WorkbenchTab) => {
 		if (event.key === 'Delete') {
 			event.preventDefault();
@@ -183,9 +208,40 @@ export function Workbench({
 		onTab(next.id);
 		tabs.current.get(next.id)?.focus();
 	};
-	const editor = async (path: string, line?: number) =>
-		setMessage(await onOpenEditor(path, line));
-	const reveal = async (path: string) => setMessage(await onReveal(path));
+	const fileAction = React.useRef(0);
+	const activePath =
+		tab === 'files'
+			? filesState.preview?.path
+			: tab === 'review'
+				? reviewState.selected?.path
+				: undefined;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: changing views invalidates outstanding file actions
+	React.useLayoutEffect(() => {
+		fileAction.current++;
+		setMessage(null);
+	}, [searchProjectId, tab, activePath]);
+	const report = async (action: Promise<string | null>) => {
+		const request = ++fileAction.current;
+		setMessage(null);
+		const result = await action;
+		if (request === fileAction.current) setMessage(result);
+	};
+	const editor = (path: string, line?: number) =>
+		report(onOpenEditor(path, line));
+	const reveal = (path: string) => report(onReveal(path));
+	const refresh = (
+		<Button
+			onClick={() => {
+				files.refresh();
+				review.refresh();
+			}}
+			aria-label="refresh"
+			className="workbench-refresh"
+			title="list the open folders and the changes again"
+		>
+			<Icon name="reload" size={15} />
+		</Button>
+	);
 	return (
 		<div
 			className="workbench"
@@ -194,6 +250,7 @@ export function Workbench({
 		>
 			<div className="workbench-bar">
 				<div
+					ref={tabList}
 					className="workbench-tabs"
 					role="tablist"
 					aria-label="project panels"
@@ -267,20 +324,7 @@ export function Workbench({
 						<Plus size={17} />
 					</button>
 				)}
-				{(tab === 'files' ||
-					(tab === 'review' && !reviewState.value?.available)) && (
-					<Button
-						onClick={() => {
-							files.refresh();
-							review.refresh();
-						}}
-						aria-label="refresh"
-						className="workbench-refresh"
-						title="list the open folders and the changes again"
-					>
-						<Icon name="reload" size={15} />
-					</Button>
-				)}
+				{tab === 'review' && !reviewState.value?.available && refresh}
 			</div>
 			{fileMenu.menu}
 			{tab === 'new' && (
@@ -341,16 +385,26 @@ export function Workbench({
 							)}
 						</div>
 					))}
-			{filesState.watch === 'limited' && (
-				<p className="files-hint" role="status">
-					this system ran out of file watches, so changes outside the app do not
-					appear on their own. use refresh to update.
-				</p>
+			{tab === 'files' && filesState.watch === 'limited' && (
+				<div className="file-action-message">
+					<p className="files-hint" role="status">
+						Automatic updates paused. The system file watch limit was reached.
+					</p>
+					{refresh}
+				</div>
 			)}
 			{message && (
-				<p className="files-hint" role="status">
-					{message}
-				</p>
+				<div className="file-action-message">
+					<p className="files-hint" role="status">
+						{message}
+					</p>
+					<Button
+						aria-label="Dismiss file message"
+						onClick={() => setMessage(null)}
+					>
+						<X size={14} aria-hidden="true" />
+					</Button>
+				</div>
 			)}
 			<div
 				role="tabpanel"
@@ -396,12 +450,6 @@ export function Workbench({
 							onEscape={onSearchEscape}
 							onBlur={onSearchBlur}
 						>
-							<details className="files-shortcuts files-hint">
-								<summary>tree shortcuts</summary>
-								{keyHint(
-									'↑↓ move · → expand · ← collapse · ↵ open · ⇧↵ attach to chat',
-								)}
-							</details>
 							{filesState.directories['']?.status === 'loading' &&
 								!filesState.directories[''].listing && (
 									<Loading>reading the project…</Loading>

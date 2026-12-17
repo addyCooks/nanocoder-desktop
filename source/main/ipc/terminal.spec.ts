@@ -137,3 +137,43 @@ test('SEC-02 unexpected terminal errors return a generic failure without their m
 		'The terminal is unavailable',
 	);
 });
+
+test('TERM-14 start accepts only fixed connection kinds and single safe targets', async t => {
+	const f = fixture();
+	for (const connection of [
+		{kind: 'ssh', target: 'dev@host-1.example'},
+		{kind: 'docker', target: 'dev_1'},
+	]) {
+		t.true((await f.call('start', {projectId, connection})).ok);
+		t.false((await f.call('restart', {projectId, connection})).ok);
+		for (const target of [
+			'',
+			'-oProxyCommand=cmd',
+			'user@-host',
+			'../x',
+			'host\n',
+			'host;id',
+			'x y',
+			'x:pass@y',
+			'a'.repeat(256),
+		]) {
+			t.false(
+				(
+					await f.call('start', {
+						projectId,
+						connection: {...connection, target},
+					})
+				).ok,
+			);
+		}
+		t.false(
+			(
+				await f.call('start', {
+					projectId,
+					connection: {...connection, args: ['sh']},
+				})
+			).ok,
+		);
+	}
+	t.is(f.calls(), 2);
+});

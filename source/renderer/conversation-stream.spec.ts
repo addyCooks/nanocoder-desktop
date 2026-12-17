@@ -310,13 +310,13 @@ test('the agent footer shows the message time before copy, with no agent label (
 	t.true(html.includes('reasoning · reported by Nanocoder'));
 });
 
-test('untimed history shows a saved-history day label and no times (A2)', t => {
+test('untimed history omits the day label and times (A2)', t => {
 	const html = render([
 		{kind: 'user', text: 'old question'},
 		{kind: 'agent', text: 'old answer'},
 	]);
-	t.true(html.includes('saved history'));
-	t.true(html.includes('times are not saved in Nanocoder history'));
+	t.false(html.includes('saved history'));
+	t.false(html.includes('stream-day-label'));
 	t.false(html.includes('<time'));
 });
 
@@ -563,21 +563,6 @@ test('FILE-03 only main-annotated project locations and plan file URIs render as
 			'plan file not opened: <code>https://example.com/plan.md</code>',
 		),
 	);
-});
-
-test('an empty thread restoring its history shows a loading row', t => {
-	const html = renderToStaticMarkup(
-		createElement(ConversationStream, {
-			transcript: emptyTranscript,
-			running: false,
-			restoring: true,
-		}),
-	);
-	t.regex(
-		html,
-		/<p role="status" class="ui-loading[^"]*">.*restoring saved history…<\/p>/,
-	);
-	t.notRegex(render([]), /restoring saved history/);
 });
 
 test('the connected stream shows the transcript it reads from its store (CHAT-03, PERF-04)', t => {

@@ -1,3 +1,4 @@
+import {FilePlus, ImagePlus} from 'lucide-react';
 import * as React from 'react';
 import type {AttachmentChip} from '@/renderer/attachments';
 import {composerEnter} from '@/renderer/composer-key';
@@ -6,6 +7,7 @@ import {stashCountLabel} from '@/renderer/draft-stash';
 import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
 import {modelControls} from '@/renderer/model-controls';
+
 import {keyHint} from '@/renderer/overlay-model';
 import {
 	idlePromptHistoryWalk,
@@ -13,9 +15,11 @@ import {
 	stepPromptHistory,
 	syncPromptHistoryOnDraft,
 } from '@/renderer/prompt-history';
+import {ProviderDialog} from '@/renderer/provider-dialog';
 import {SlashSuggestions} from '@/renderer/stream-commands';
 import type {Transcript} from '@/renderer/transcript';
 import {Button} from '@/renderer/ui';
+import {useDictation} from '@/renderer/use-dictation';
 import type {DraftStash, QueuedFollowUp} from '@/shared/composer';
 import {
 	type DefaultMode,
@@ -27,14 +31,21 @@ import {
 } from '@/shared/ipc';
 
 export interface ComposerProps {
+	sideChat?: boolean;
+	loadingConversation?: boolean;
+	startupStatus?: React.ReactNode;
+	active?: boolean;
 	emptyThread?: boolean;
 	onOpenFiles?(): void;
+	onPicture?(file: File): void;
 	filesDisabledReason?: string;
 	draft: string;
 	editable: boolean;
 	sendReason: string | null;
 	onReconnect?(): void;
+	onProviderAdded?(preset: string): void;
 	onPrepareModels?(): Promise<void>;
+
 	controlReason: string | null;
 	projectName: string;
 	projectControls: ProjectControls | null;
@@ -69,7 +80,7 @@ export interface ComposerProps {
 	onConfig(id: ProjectConfigSelect['id'], value: string): void;
 }
 
-export const modes: NanocoderMode[] = [
+const modes: NanocoderMode[] = [
 	'normal',
 	'auto-accept',
 	'yolo',
@@ -79,13 +90,16 @@ export const modes: NanocoderMode[] = [
 
 export function Composer(props: ComposerProps) {
 	const localInput = React.useRef<HTMLTextAreaElement>(null);
+	const picker = React.useRef<HTMLInputElement>(null);
+	const menuId = React.useId();
+	const menu = React.useRef<HTMLDivElement>(null);
 	const input = props.inputRef ?? localInput;
 	React.useLayoutEffect(() => {
 		const element = input.current;
-		if (!element || element.value !== props.draft) return;
+		if (props.sideChat || !element || element.value !== props.draft) return;
 		element.style.height = 'auto';
 		element.style.height = `${Math.min(element.scrollHeight, 160)}px`;
-	}, [input, props.draft]);
+	}, [input, props.draft, props.sideChat]);
 	const attachmentList = React.useRef<HTMLUListElement>(null);
 	const attachmentCount = props.attachments?.length ?? 0;
 	const lastAttachment = props.attachments?.at(-1);
@@ -172,7 +186,22 @@ export function Composer(props: ComposerProps) {
 	const missingOffers =
 		'available after the first message: Nanocoder supplies model options after a session exists';
 	const options = props.projectControls?.configOptions ?? [];
+	const [setup, setSetup] = React.useState<string | null>(null);
 	const controls = modelControls(options);
+	const {projectControls} = props;
+	const effort = controls.find(
+		c => c.id === 'reasoning_effort' && c.options.length,
+	);
+	const provider = controls.find(c => c.id === 'provider');
+	if (provider && projectControls) {
+		let action = 'add-provider';
+		while (provider.options.some(o => o.value === action)) action += '-';
+		provider.options.push({
+			value: action,
+			label: '+ Add provider',
+			select: () => setSetup(projectControls.projectId),
+		});
+	}
 	const ownModel = props.projectControls?.modelScope === 'thread';
 	const modelTarget = ownModel
 		? `this thread in project ${props.projectName}`
@@ -204,13 +233,22 @@ export function Composer(props: ComposerProps) {
 				: null);
 	const emptyDraft = !props.draft.trim();
 	const queueLabel = props.followUp ? 'replace follow-up' : 'queue follow-up';
+	const voice = useDictation(
+		input,
+		props.historyScope,
+		props.draft,
+		props.active !== false && props.editable && !props.waitingForDecision,
+		props.onDraft,
+	);
 	const canQueue =
+		!voice.active &&
 		props.running &&
 		!blockedReason &&
 		!emptyDraft &&
 		!props.followUpPending &&
 		props.onQueueFollowUp !== undefined;
-	const canSend = !props.running && !blockedReason && !emptyDraft;
+	const canSend =
+		!voice.active && !props.running && !blockedReason && !emptyDraft;
 	const canManualSend =
 		!props.running &&
 		props.editable &&
@@ -225,7 +263,7 @@ export function Composer(props: ComposerProps) {
 		running: props.running,
 		waitingForDecision: props.waitingForDecision === true,
 		queuedStatus: props.followUp?.status ?? null,
-		sendReason: props.sendReason,
+		sendReason: blockedReason,
 		editable: props.editable,
 		draftOverLimit,
 	});
@@ -256,25 +294,35 @@ export function Composer(props: ComposerProps) {
 		: 0;
 	return (
 		<>
+			{projectControls && setup === projectControls.projectId && (
+				<ProviderDialog
+					controls={projectControls}
+					onAdded={props.onProviderAdded}
+					onClose={() => setSetup(null)}
+				/>
+			)}
+			{voice.notice}
 			{props.error && (
 				<p className="composer-alert" role="alert">
 					{props.error}
 				</p>
 			)}
-			{blockedReason && (
-				<div className="composer-hint-row">
-					<p className="gate-hint">{hint}</p>
-					{props.onReconnect && (
-						<button
-							type="button"
-							className="composer-reconnect"
-							onClick={props.onReconnect}
-						>
-							Reconnect
-						</button>
-					)}
-				</div>
-			)}
+			{!props.loadingConversation &&
+				(props.startupStatus ??
+					(blockedReason && (
+						<div className="composer-hint-row">
+							<p className="gate-hint">{hint}</p>
+							{props.onReconnect && (
+								<button
+									type="button"
+									className="composer-reconnect"
+									onClick={props.onReconnect}
+								>
+									Reconnect
+								</button>
+							)}
+						</div>
+					)))}
 			{props.emptyThread && (
 				<p className="composer-project">
 					<Icon name="folder" />
@@ -282,8 +330,8 @@ export function Composer(props: ComposerProps) {
 				</p>
 			)}
 			<form
-				className="gate-composer composer"
-				aria-label="composer"
+				className={props.sideChat ? 'composer' : 'gate-composer composer'}
+				aria-label={props.sideChat ? 'Side chat composer' : 'composer'}
 				data-unavailable={!props.editable || undefined}
 				onSubmit={event => {
 					event.preventDefault();
@@ -341,7 +389,11 @@ export function Composer(props: ComposerProps) {
 								className="composer-chip"
 								data-page={chip.page ? true : undefined}
 							>
-								<Icon name={chip.page ? 'browser' : 'file'} size={14} />
+								{chip.thumbnail ? (
+									<img width="24" height="24" alt="" src={chip.thumbnail} />
+								) : (
+									<Icon name={chip.page ? 'browser' : 'file'} size={14} />
+								)}
 								{chip.page ? (
 									<span className="composer-page-label">
 										<strong>{chip.page.title}</strong>
@@ -363,12 +415,35 @@ export function Composer(props: ComposerProps) {
 					</ul>
 				)}
 				<label className="composer-message">
-					<span className="sr-only">message</span>
+					<span className="sr-only">
+						{props.sideChat ? 'Side chat message' : 'message'}
+					</span>
 					<textarea
+						onPaste={event => {
+							const file = Array.from(event.clipboardData.files).find(file =>
+								file.type.startsWith('image/'),
+							);
+							if (file && props.onPicture) {
+								event.preventDefault();
+								props.onPicture(file);
+							}
+						}}
+						onDragOver={event => {
+							if (event.dataTransfer.types.includes('Files'))
+								event.preventDefault();
+						}}
+						onDrop={event => {
+							const file = event.dataTransfer.files[0];
+							if (file) {
+								event.preventDefault();
+								props.onPicture?.(file);
+							}
+						}}
+						readOnly={voice.active}
 						className="composer-inactive-control"
 						data-region-focus-target=""
 						ref={input}
-						value={props.draft}
+						value={voice.value}
 						onChange={event => {
 							if (historyState.walk.index !== null)
 								setHistoryState({
@@ -378,6 +453,7 @@ export function Composer(props: ComposerProps) {
 							props.onDraft(event.currentTarget.value);
 						}}
 						onKeyDown={event => {
+							if (voice.active) return;
 							const keyEvent = {
 								key: event.key,
 								shiftKey: event.shiftKey,
@@ -421,7 +497,7 @@ export function Composer(props: ComposerProps) {
 						disabled={!props.editable}
 						placeholder={statusCopy.placeholder}
 						aria-describedby={`${descriptionId} ${helpId}`}
-						rows={2}
+						rows={props.sideChat ? 1 : 2}
 					/>
 				</label>
 				<SlashSuggestions
@@ -440,21 +516,65 @@ export function Composer(props: ComposerProps) {
 				/>
 				<div className="composer-control-rail">
 					<div className="composer-control-group composer-input-actions">
-						{props.onOpenFiles && (
-							<Button
-								aria-label="open files to attach context"
-								disabled={!!props.filesDisabledReason}
-								aria-description={props.filesDisabledReason}
-								title={props.filesDisabledReason ?? 'Attach from Files'}
-								onClick={props.onOpenFiles}
-							>
-								<Icon name="plus" />
-							</Button>
+						{(props.onOpenFiles || props.onPicture) && (
+							<>
+								<Button
+									aria-label="Add attachment"
+									title={props.filesDisabledReason ?? 'Add attachment'}
+									disabled={!!props.filesDisabledReason}
+									aria-description={props.filesDisabledReason}
+									popoverTarget={menuId}
+								>
+									<Icon name="plus" />
+								</Button>
+								<div
+									id={menuId}
+									ref={menu}
+									popover="auto"
+									className="dropdown-list attachment-menu"
+								>
+									{props.onOpenFiles && (
+										<Button
+											onClick={() => {
+												menu.current?.hidePopover();
+												props.onOpenFiles?.();
+											}}
+										>
+											<FilePlus size={16} aria-hidden="true" />
+											Attach file
+										</Button>
+									)}
+									{props.onPicture && (
+										<Button
+											onClick={() => {
+												menu.current?.hidePopover();
+												picker.current?.click();
+											}}
+										>
+											<ImagePlus size={16} aria-hidden="true" />
+											Attach picture
+										</Button>
+									)}
+								</div>
+								<input
+									hidden
+									type="file"
+									accept="image/png,image/jpeg,image/gif,image/webp"
+									ref={picker}
+									onChange={event => {
+										const file = event.target.files?.[0];
+										event.target.value = '';
+										if (file) props.onPicture?.(file);
+									}}
+								/>
+							</>
 						)}
 						<Dropdown
 							className="composer-pill composer-mode"
 							placement="up"
-							aria-label="mode for this thread"
+							aria-label={
+								props.sideChat ? 'Side chat mode' : 'mode for this thread'
+							}
 							aria-describedby={noteId}
 							value={props.mode}
 							disabled={!!modeReason}
@@ -498,22 +618,37 @@ export function Composer(props: ComposerProps) {
 							</div>
 						)}
 						{controls.length ? (
-							controls.map(control => (
-								<Dropdown
-									key={control.id}
-									className={`composer-pill composer-${control.id === 'reasoning_effort' ? 'effort' : control.id}`}
-									placement="up"
-									align="end"
-									aria-label={`${control.name} for ${modelTarget}`}
-									aria-describedby={noteId}
-									heading={control.heading}
-									value={control.value}
-									valueLabel={control.valueLabel}
-									disabled={!!modelReason}
-									options={control.options}
-									onChange={value => props.onConfig(control.id, value)}
-								/>
-							))
+							controls
+								.filter(c => c.id !== 'reasoning_effort')
+								.map(control => (
+									<Dropdown
+										key={control.id}
+										className={`composer-pill composer-${control.id === 'reasoning_effort' ? 'effort' : control.id}`}
+										placement="up"
+										align="end"
+										aria-label={`${control.name} for ${modelTarget}`}
+										aria-describedby={noteId}
+										valueTitle={
+											control.id === 'model' ? effort?.valueLabel : undefined
+										}
+										submenu={
+											control.id === 'model' && effort
+												? {
+														label: 'Effort',
+														value: effort.value,
+														options: effort.options,
+														onChange: value =>
+															props.onConfig('reasoning_effort', value),
+													}
+												: undefined
+										}
+										value={control.value}
+										valueLabel={control.valueLabel}
+										disabled={!!modelReason}
+										options={control.options}
+										onChange={value => props.onConfig(control.id, value)}
+									/>
+								))
 						) : (
 							<Button
 								disabled={!props.onPrepareModels || preparing}
@@ -530,7 +665,11 @@ export function Composer(props: ComposerProps) {
 										? 'Choose model'
 										: (modelReason ?? undefined)
 								}
-								aria-label={`model and provider for ${modelTarget}`}
+								aria-label={
+									props.sideChat
+										? 'Choose model'
+										: `model and provider for ${modelTarget}`
+								}
 								aria-describedby={noteId}
 							>
 								<Icon name="runtime" size={14} />
@@ -552,38 +691,48 @@ export function Composer(props: ComposerProps) {
 							</span>
 						)}
 						<div className="composer-turn-actions">
+							{voice.buttons}
 							{props.running && (
 								<Button
 									className="composer-cancel"
+									aria-label={props.sideChat ? 'Stop side chat' : undefined}
 									disabled={props.stopping}
 									onClick={props.onCancel}
 								>
 									{props.stopping ? 'cancelling turn' : 'cancel turn'}
 								</Button>
 							)}
-							<Button
-								className="composer-send"
-								type="submit"
-								aria-label={props.running ? queueLabel : 'send'}
-								title={
-									!props.running
-										? 'Send message'
-										: props.followUp
-											? 'Replace the follow-up for the next turn'
-											: 'Queue for the next turn'
-								}
-								data-state={
-									props.running
-										? 'queue'
-										: props.editable
-											? 'ready'
-											: 'unavailable'
-								}
-								disabled={!(canSend || canQueue)}
-								aria-describedby={descriptionId}
-							>
-								{props.running ? queueLabel : <Icon name="send" size={18} />}
-							</Button>
+							{(!props.sideChat || !props.running || props.onQueueFollowUp) && (
+								<Button
+									className="composer-send"
+									type="submit"
+									aria-label={
+										props.running
+											? queueLabel
+											: props.sideChat
+												? 'Send side chat'
+												: 'send'
+									}
+									title={
+										!props.running
+											? 'Send message'
+											: props.followUp
+												? 'Replace the follow-up for the next turn'
+												: 'Queue for the next turn'
+									}
+									data-state={
+										props.running
+											? 'queue'
+											: props.editable
+												? 'ready'
+												: 'unavailable'
+									}
+									disabled={!(canSend || canQueue)}
+									aria-describedby={descriptionId}
+								>
+									{props.running ? queueLabel : <Icon name="send" size={18} />}
+								</Button>
+							)}
 						</div>
 					</div>
 				</div>

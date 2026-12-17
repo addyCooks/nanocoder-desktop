@@ -83,17 +83,7 @@ export function ShellFrame({
 				className="shell-project-rail"
 				aria-label={settings ? 'settings navigation' : 'project rail'}
 				data-focus-region={settings ? undefined : 'rail'}
-				onPointerMove={event => {
-					const bounds = event.currentTarget.getBoundingClientRect();
-					const edge =
-						getComputedStyle(event.currentTarget).direction === 'rtl'
-							? bounds.left
-							: bounds.right;
-					if (Math.abs(event.clientX - edge) <= 10)
-						revealHandlers.onPointerEnter();
-					else if (railReveal) setRailReveal(false);
-				}}
-				onPointerLeave={revealHandlers.onPointerLeave}
+				{...revealHandlers}
 			>
 				<ResizeHandle
 					label="resize sidebar"

@@ -32,14 +32,14 @@ test('orders provider, model and effort whatever order Nanocoder sends (CHAT-10)
 	);
 });
 
-test('a single provider offers no choice and is left out (CHAT-10)', t => {
+test('a single provider keeps the provider picker available for setup (CHAT-10)', t => {
 	const controls = modelControls([
 		select('provider', ['chatgpt']),
 		select('model', ['gpt-6-luna', 'gpt-6-sol']),
 	]);
 	t.deepEqual(
 		controls.map(control => control.id),
-		['model'],
+		['provider', 'model'],
 	);
 });
 

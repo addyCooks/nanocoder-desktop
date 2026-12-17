@@ -32,7 +32,7 @@ A user-visible preview for a running application or a reference page. The user c
 | BRW-16 | Agent control of public sites only while the session is in `normal` mode; localhost in every mode. | Decided (`DEC-15`); built in phase 3.9 |
 | BRW-17 | Advertise agent browser control only when the adapter and the browser view are both ready; otherwise it is unavailable, with no privileged fallback. | Decided ([whitepaper][wp-arch]). Built as: the server only while it runs (phase 3.7), and a check of the view on every call (phase 3.8), because a session's tool list is fixed |
 | BRW-18 | Nanocoder's built-in `browser` tool stays available beside the in-app browser, under Nanocoder's own approvals. The public-site rules (`BRW-03`, `BRW-16`) cover the in-app browser only, and a desktop setting turns Nanocoder's browser off for a session. | Decided (`DEC-48`); released in Nanocoder 1.32.0; built in phase 3.10, off by default |
-| BRW-19 | Annotations: select an element or region, record URL, viewport, selector or rectangle and comment, send to chat. User-authored annotations work even with agent control off. | Decided as a follow-up, not v1 ([whitepaper][wp-browser]) |
+| BRW-19 | Capture the visible page, circle a detail or mark a rectangle, add a comment and review before attaching the whole image. No page script or agent control is required. | Region marking implemented. Selector metadata deferred. |
 | BRW-20 | Pages that need the user's regular profile open externally without agent control. | Decided ([whitepaper][wp-browser-sec]). Met by the user's "open outside" (`BRW-09`); no agent tool opens a page outside the app |
 
 ## Find in the current page
@@ -181,7 +181,7 @@ IDs. The native page keeps its sandbox and has no preload or desktop IPC
 
 ## Explicit deferrals
 
-Annotations (`BRW-19`), multiple tabs, browser extensions, raw CDP, arbitrary JavaScript, file uploads by the agent, blocking the plain file chooser (no Electron hook), unrestricted computer use.
+Element selectors for annotations (`BRW-19`), multiple tabs, browser extensions, raw CDP, arbitrary JavaScript, file uploads by the agent, blocking the plain file chooser (no Electron hook), unrestricted computer use.
 
 ## Edge cases and failure modes
 

@@ -283,7 +283,7 @@ for (const opener of [
 	'command palette',
 	'usage and stats',
 	'settings',
-	'switch project',
+	'Manage projects',
 	'thread actions',
 	'Thread details',
 ]) {

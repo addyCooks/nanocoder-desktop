@@ -1,5 +1,6 @@
 import {Ellipsis, Square} from 'lucide-react';
 import * as React from 'react';
+import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
 import {shouldAutoStartTerminal} from '@/renderer/settings-controller';
 import type {
@@ -13,6 +14,74 @@ import {useOncePerOpen} from '@/renderer/use-settings';
 import {useTerminalOutput} from '@/renderer/use-terminal';
 import {latestLocalUrl} from '@/shared/local-url';
 import type {TerminalSnapshot} from '@/shared/terminal';
+
+import {
+	connectionArgs,
+	type TerminalConnection,
+	terminalConnection,
+} from '@/shared/terminal-connection';
+
+function RemoteShell({
+	connect,
+}: {
+	connect: (connection: TerminalConnection) => void;
+}) {
+	const [kind, setKind] = React.useState<TerminalConnection['kind']>('ssh');
+	const [target, setTarget] = React.useState('');
+	const connection = terminalConnection.safeParse({kind, target});
+	return (
+		<details className="terminal-connection">
+			<summary>
+				<Icon name="terminal" size={15} />
+				Remote shell
+				<Icon name="expand" size={14} />
+			</summary>
+			<div className="terminal-kind">
+				Connection
+				<Dropdown
+					aria-label="Connection"
+					value={kind}
+					options={[
+						{value: 'ssh', label: 'SSH'},
+						{value: 'docker', label: 'Docker'},
+					]}
+					onChange={value => {
+						if (value === kind) return;
+						setKind(value === 'ssh' ? 'ssh' : 'docker');
+						setTarget('');
+					}}
+				/>
+			</div>
+			<label>
+				{kind === 'ssh' ? 'Host or user@host' : 'Running container name or ID'}
+				<input
+					aria-invalid={!!target && !connection.success}
+					value={target}
+					maxLength={255}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={event => setTarget(event.currentTarget.value)}
+				/>
+			</label>
+			<p>Only this terminal connects. Files and chat stay local.</p>
+			<div role="status">
+				{connection.success ? (
+					<code>{[kind, ...connectionArgs(connection.data)].join(' ')}</code>
+				) : target ? (
+					'Enter a single target without spaces, passwords or options.'
+				) : null}
+			</div>
+			<Button
+				disabled={!connection.success}
+				onClick={() => {
+					if (connection.success) connect(connection.data);
+				}}
+			>
+				Connect
+			</Button>
+		</details>
+	);
+}
 
 type TerminalPanelProps = {
 	active?: boolean;
@@ -125,7 +194,9 @@ export function TerminalPanel({
 		try {
 			if (
 				(await runAction(action)) &&
-				(action === 'start' || action === 'restart') &&
+				(typeof action === 'object' ||
+					action === 'start' ||
+					action === 'restart') &&
 				focus.canReturn()
 			)
 				view.current?.focus();
@@ -221,6 +292,19 @@ export function TerminalPanel({
 						role="group"
 						aria-label="terminal options"
 					>
+						{snapshot && !running && !busy && !disabledReason && (
+							<RemoteShell
+								key={snapshot.projectId}
+								connect={connection => {
+									options.current?.hidePopover();
+									const target = optionsButton.current;
+									if (target) {
+										target.focus();
+										void run(connection, target);
+									}
+								}}
+							/>
+						)}
 						{running && (
 							<div className="terminal-info">
 								{projectName} · {snapshot?.shell?.split(/[\\/]/u).at(-1)} ·

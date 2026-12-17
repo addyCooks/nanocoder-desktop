@@ -97,3 +97,26 @@ test('DEC-51 selecting no thread clears the controls', async t => {
 	await controller.select('p', null);
 	t.is(controller.getState().controls, null);
 });
+
+test('CHAT-10 a newly added provider is confirmed before the first send', async t => {
+	const {controller} = setup();
+	await controller.select('p', 'draft');
+	await controller.reload('beta');
+	t.deepEqual(controller.startFor('draft'), {
+		provider: 'beta',
+		model: 'beta-1',
+	});
+});
+
+test('CHAT-10 a failed provider switch keeps the previously confirmed selection', async t => {
+	const {controller, fail} = setup();
+	await controller.select('p', 'draft');
+	await controller.setConfig('model', 'alpha-2');
+	fail();
+	t.false(await controller.setConfig('provider', 'beta'));
+	t.deepEqual(controller.startFor('draft'), {
+		provider: 'alpha',
+		model: 'alpha-2',
+	});
+	t.is(controller.getState().controls?.configOptions[0]?.currentValue, 'alpha');
+});

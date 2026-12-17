@@ -201,6 +201,10 @@ export class GitService {
 		return work;
 	}
 
+	async freshStatus(projectId: string) {
+		return this.scan(await authorisedRoot(this.options.project(projectId)));
+	}
+
 	private async scan(root: string): Promise<GitStatus> {
 		const found = await this.git();
 		if (!found.ok) return {available: false, reason: found.reason};
