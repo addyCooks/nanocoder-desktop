@@ -839,6 +839,23 @@ test('BRW-03 a refused address entered again after staying on localhost asks aga
 	).toBeVisible();
 });
 
+test('BRW-03 an address that is not valid shows its own error instead of an earlier refusal', async () => {
+	await openBrowserTab();
+	const address = page.getByRole('textbox', {name: 'address'});
+	await address.fill(publicUrl('/a'));
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect(
+		page.getByRole('alert').filter({hasText: 'public site'}),
+	).toBeVisible();
+	for (let attempt = 0; attempt < 2; attempt++) {
+		await address.fill('hello world');
+		await page.getByRole('button', {name: 'go', exact: true}).click();
+		await expect(page.getByRole('alert')).toHaveText(
+			'That address is not valid',
+		);
+	}
+});
+
 test('BRW-01 after switching project with the browser tab open the next page is placed and visible', async () => {
 	await openBrowserTab();
 	const second = path.join(work, 'project-two');
