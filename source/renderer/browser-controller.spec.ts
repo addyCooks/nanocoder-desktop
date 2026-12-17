@@ -281,6 +281,24 @@ test('BRW-02 an address is normalised, an empty one is ignored and a refusal is 
 	);
 });
 
+test('BRW-02 a request that a newer one replaced neither shows its refusal nor ends the wait', async t => {
+	const first = deferred<IpcResult<BrowserSnapshot>>();
+	const second = deferred<IpcResult<BrowserSnapshot>>();
+	let sent = 0;
+	const f = fixture({open: () => (sent++ === 0 ? first : second).promise});
+	await f.controller.select('one');
+	const slow = f.controller.open('localhost:1');
+	const next = f.controller.open('localhost:2');
+	first.resolve(failure('The browser belongs to the active project only'));
+	t.false(await slow);
+	t.like(f.controller.getState(), {error: null, pending: true});
+	second.resolve(
+		ok(snapshot('one', 3, {status: 'ready', url: 'http://localhost:2'})),
+	);
+	t.true(await next);
+	t.like(f.controller.getState(), {error: null, pending: false});
+});
+
 test('BRW-02 back, forward, reload and stop go to the bridge for the project', async t => {
 	const f = fixture();
 	await f.controller.select('one');

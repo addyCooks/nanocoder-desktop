@@ -399,7 +399,7 @@ function BrowserPanel({
 						type="submit"
 						aria-label="go"
 						title="go to address"
-						disabled={pending || loading}
+						disabled={(pending && !busy) || loading}
 					>
 						<CornerDownLeft size={16} aria-hidden="true" />
 					</Button>
