@@ -768,6 +768,58 @@ test('BRW-04 loading starts and stops from the view and a failure carries no net
 	t.false(JSON.stringify(snapshot).includes('ERR_'));
 });
 
+test('BRW-04 a failed load names the common causes in words, and the code is never shown', async t => {
+	const causes: Array<[number | undefined, string]> = [
+		[-102, 'Nothing is listening at that address'],
+		[-105, 'That address could not be found'],
+		[-201, "The site's certificate has expired"],
+		[-202, "The site's certificate is not trusted"],
+		[-312, 'That port is blocked by the browser'],
+		[-999, 'The page could not load'],
+		[undefined, 'The page could not load'],
+	];
+	for (const [errorCode, reason] of causes) {
+		const f = fixture(t);
+		f.service.activate(first);
+		await f.service.open({projectId: first, url: 'http://localhost:3000/'});
+		f.views[0].hooks.failed(errorCode);
+		const snapshot = f.service.get({projectId: first});
+		t.is(snapshot.reason, reason);
+		t.false(JSON.stringify(snapshot).includes('ERR_'));
+	}
+});
+
+test('BRW-04 an address that fails to load gives its cause as the error, and the generic text when none is known', async t => {
+	const f = fixture(t);
+	f.hold();
+	f.service.activate(first);
+	const pending = f.service.open({
+		projectId: first,
+		url: 'http://localhost:3000/',
+	});
+	await Promise.resolve();
+	// Electron reports the cause before the load itself is rejected.
+	f.views[0].hooks.failed(-102);
+	f.views[0].fail();
+	const error = await t.throwsAsync(pending);
+	t.is(code(error), 'UNAVAILABLE');
+	t.is(error?.message, 'Nothing is listening at that address');
+	t.like(f.service.get({projectId: first}), {
+		status: 'failed',
+		reason: 'Nothing is listening at that address',
+	});
+	const unknown = fixture(t);
+	unknown.hold();
+	unknown.service.activate(first);
+	const other = unknown.service.open({
+		projectId: first,
+		url: 'http://localhost:3000/',
+	});
+	await Promise.resolve();
+	unknown.views[0].fail();
+	t.is((await t.throwsAsync(other))?.message, 'The page could not load');
+});
+
 test('BRW-02 back, forward, reload and stop reach the view of the active project', async t => {
 	const f = fixture(t);
 	f.service.activate(first);

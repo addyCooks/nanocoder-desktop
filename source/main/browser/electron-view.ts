@@ -136,7 +136,7 @@ export function createElectronViewFactory(
 				} satisfies BrowserRegionFocus);
 		});
 		contents.on('did-fail-load', (_event, code, _text, _url, isMainFrame) => {
-			if (isMainFrame && code !== ERR_ABORTED) hooks.failed();
+			if (isMainFrame && code !== ERR_ABORTED) hooks.failed(code);
 		});
 		contents.on('render-process-gone', () => hooks.failed());
 		contents.on('destroyed', () => hooks.failed());

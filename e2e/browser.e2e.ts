@@ -566,6 +566,24 @@ test('BRW-02/BRW-04 the address bar opens a page and shows its origin and securi
 	await expect(page.getByRole('button', {name: 'reload'})).toBeEnabled();
 });
 
+test('BRW-04 an address nothing is listening at says so', async () => {
+	const closed = await new Promise<number>(resolve => {
+		const idle = createServer();
+		idle.listen(0, '127.0.0.1', () => {
+			const {port: free} = idle.address() as AddressInfo;
+			idle.close(() => resolve(free));
+		});
+	});
+	await openBrowserTab();
+	await page
+		.getByRole('textbox', {name: 'address'})
+		.fill(`127.0.0.1:${closed}/`);
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect(page.getByRole('alert')).toHaveText(
+		'Nothing is listening at that address',
+	);
+});
+
 test('BRW-03 a public address in the bar stops, asks, and opens after the user turns the setting on', async () => {
 	await openBrowserTab();
 	await page.getByRole('textbox', {name: 'address'}).fill(publicUrl('/a'));
