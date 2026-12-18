@@ -1445,8 +1445,22 @@ test('BRW-04 New tab keeps browser pages, history and icons independent', async 
 	await search.press('Enter');
 	await expect(pages).toHaveCount(3);
 	await expect(address).toHaveValue(origin + '/branded?third');
+	await first.evaluate(tab => {
+		const strip = tab.closest('[role="tablist"]');
+		if (!strip) throw new Error('Missing tab list');
+		const observer = new MutationObserver(() => {
+			if (strip.querySelectorAll('[role="tab"]').length !== 2) return;
+			observer.disconnect();
+			tab.focus();
+		});
+		observer.observe(strip, {childList: true});
+	});
 	await pages.nth(2).press('Delete');
 	await expect(pages).toHaveCount(2);
+	await page.evaluate(
+		() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())),
+	);
+	await expect(first).toBeFocused();
 	await expect(address).toHaveValue(origin + '/find');
 	await first.press('Delete');
 	await expect(pages).toHaveCount(1);

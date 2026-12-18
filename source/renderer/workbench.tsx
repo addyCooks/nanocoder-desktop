@@ -192,11 +192,12 @@ export function Workbench({
 			tabs.current.get(id)?.parentElement?.contains(document.activeElement);
 		onCloseTab(id);
 		if (restoreFocus)
-			requestAnimationFrame(() =>
-				document
-					.querySelector<HTMLElement>('.workbench-tab[aria-selected="true"]')
-					?.focus(),
-			);
+			requestAnimationFrame(() => {
+				if (document.activeElement !== document.body) return;
+				tabList.current
+					?.querySelector<HTMLElement>('.workbench-tab[aria-selected="true"]')
+					?.focus();
+			});
 	};
 	const tabList = React.useRef<HTMLDivElement>(null);
 	React.useLayoutEffect(() => {
