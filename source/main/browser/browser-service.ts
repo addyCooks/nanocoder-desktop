@@ -493,8 +493,14 @@ export class BrowserService {
 			publicSites: this.options.publicSites(),
 		});
 		if (!verdict.allowed) {
-			if (verdict.reason === 'invalid')
+			if (verdict.reason === 'invalid') {
+				// The user has moved on, so an earlier refusal must not hide this error.
+				if (this.state.blocked) {
+					this.state = {...this.state, blocked: null};
+					this.publish();
+				}
 				throw new IpcFailure('VALIDATION', 'That address is not valid');
+			}
 			this.block(request.url, verdict.reason);
 			throw new IpcFailure(
 				'DENIED',

@@ -645,6 +645,20 @@ test('BRW-03 a public URL is refused until public browsing is on, and the refusa
 	t.is(opened.blocked, null);
 });
 
+test('BRW-03 an address that is not valid replaces the refusal of the one before it', async t => {
+	const f = fixture(t);
+	f.service.activate(first);
+	await t.throwsAsync(
+		f.service.open({projectId: first, url: 'https://example.com/a'}),
+	);
+	t.is(f.service.get({projectId: first}).blocked?.reason, 'public-off');
+	const invalid = await t.throwsAsync(
+		f.service.open({projectId: first, url: 'not a url'}),
+	);
+	t.is(code(invalid), 'VALIDATION');
+	t.is(f.service.get({projectId: first}).blocked, null);
+});
+
 test('BRW-03 the setting is read at each decision, so turning it off again refuses at once', async t => {
 	const f = fixture(t, {publicSites: true});
 	f.service.activate(first);
