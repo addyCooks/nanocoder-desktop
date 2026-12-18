@@ -326,6 +326,82 @@
 	grid-column: 1 / -1;
 	overflow-wrap: anywhere;
 }
+
+.stream-attachments {
+	grid-column: 1 / -1;
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--spacing-sm);
+	margin: 0;
+	padding: 0;
+	min-width: 0;
+	list-style: none;
+}
+
+.stream-plain + .stream-attachments {
+	margin-top: var(--spacing-xs);
+}
+
+.stream-attachments > .stream-plain {
+	flex-basis: 100%;
+	overflow-wrap: anywhere;
+}
+
+.stream-file {
+	display: flex;
+	align-items: center;
+	gap: var(--spacing-md);
+	min-width: min(128px, 100%);
+	max-width: min(250px, 100%);
+	padding: var(--spacing-xs) var(--spacing-md);
+	border: 1px solid var(--colors-stroke);
+	border-radius: var(--rounded-lg);
+	background: var(--colors-surface-elevated);
+}
+
+.stream-file-icon {
+	display: grid;
+	flex: 0 0 26px;
+	height: 26px;
+	place-items: center;
+	border-radius: var(--rounded-md);
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface-muted);
+}
+
+.stream-file[data-file-kind="pdf"] .stream-file-icon {
+	color: var(--colors-error);
+}
+
+.stream-file[data-file-kind="image"] .stream-file-icon {
+	color: var(--colors-success);
+}
+
+.stream-file[data-file-kind="code"] .stream-file-icon {
+	color: var(--colors-mention);
+}
+
+.stream-file-info {
+	display: grid;
+	min-width: 0;
+}
+
+.stream-file-name {
+	overflow: hidden;
+	color: var(--colors-on-surface);
+	font-size: var(--typography-body-sm-font-size);
+	font-weight: 500;
+	line-height: 1.35;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.stream-file-type {
+	color: var(--colors-on-surface-muted);
+	font-size: var(--typography-meta-font-size);
+	line-height: 1.35;
+}
+
 @keyframes stream-pulse {
 	50% {
 		opacity: 0.5;

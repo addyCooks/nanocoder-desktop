@@ -578,7 +578,10 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 	await expect(
 		page.getByText('read src/a.ts: export const a = 1;'),
 	).toBeVisible();
-	await expect(page.getByText('attached: src/a.ts')).toBeVisible();
+	const sent = page.getByRole('list', {name: 'Attachments', exact: true});
+	await expect(sent.getByRole('listitem')).toHaveCount(1);
+	await expect(sent.getByText('a.ts', {exact: true})).toBeVisible();
+	await expect(sent.getByText('Code', {exact: true})).toBeVisible();
 	await expect(chips()).toHaveCount(0);
 	// Attached context is not stored with the thread.
 	const stored = readdirSync(profile)
@@ -586,6 +589,34 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 		.map(name => readFileSync(path.join(profile, name)).toString('latin1'))
 		.join('');
 	expect(stored).not.toContain('export const a = 1;');
+});
+
+test('CHAT-05 sent attachments stay separate from attachment-like prose without enabling file-only sends', async () => {
+	await start();
+	const note =
+		'a-very-long-synthetic-filename-for-an-attachment-in-the-conversation.txt';
+	put(note, 'Local fixture notes.');
+	await openFiles();
+	await item(note).press('Shift+Enter');
+	await item('README.md').press('Shift+Enter');
+	const prose = 'attached: this is ordinary message text';
+	await send(prose);
+	const row = page.locator('.gate-message-user').filter({hasText: prose});
+	const sent = row.getByRole('list', {name: 'Attachments', exact: true});
+	await expect(row.getByText(prose, {exact: true})).toBeVisible();
+	await expect(sent.getByRole('listitem')).toHaveCount(2);
+	await expect(sent.getByText(note, {exact: true})).toBeVisible();
+	await expect(sent.getByText('README.md', {exact: true})).toBeVisible();
+	await expect(sent.getByRole('button')).toHaveCount(0);
+	await expect(row.getByRole('button', {name: 'copy text'})).toHaveCount(1);
+	await expect(chips()).toHaveCount(0);
+	await item(note).press('Shift+Enter');
+	await expect(chips().getByText(note, {exact: true})).toBeVisible();
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeDisabled();
+	await composer().press('Enter');
+	await expect(page.locator('.gate-message-user')).toHaveCount(1);
 });
 
 test('adding an overflowing chip reveals it inside the list and preserves file-tree focus', async () => {

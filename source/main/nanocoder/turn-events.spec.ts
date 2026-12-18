@@ -43,7 +43,55 @@ test('maps a user message only when building history', t => {
 			},
 			{history: true},
 		),
-		{type: 'user', text: '[image not displayed]'},
+		{
+			type: 'user',
+			text: '[image not displayed]',
+			displayText: '',
+			attachmentSummary: [{name: 'Attached image', mimeType: 'image/png'}],
+		},
+	);
+});
+
+test('CHAT-05 structured file replay projects only a leaf name and media type', t => {
+	const replay = (
+		content: Extract<
+			SessionUpdate,
+			{sessionUpdate: 'user_message_chunk'}
+		>['content'],
+	) =>
+		toTurnEvent(
+			{sessionUpdate: 'user_message_chunk', content},
+			{history: true},
+		);
+	t.like(
+		replay({
+			type: 'resource_link',
+			uri: 'file:///private/dir/test.pdf',
+			name: 'dir/test.pdf',
+			mimeType: 'application/pdf',
+		}),
+		{
+			displayText: '',
+			attachmentSummary: [{name: 'test.pdf', mimeType: 'application/pdf'}],
+		},
+	);
+	const embedded = replay({
+		type: 'resource',
+		resource: {uri: 'file:///private/dir/a%20b.txt', text: 'private text'},
+	});
+	t.deepEqual(embedded, {
+		type: 'user',
+		text: '[embedded resource not displayed]',
+		displayText: '',
+		attachmentSummary: [{name: 'a b.txt'}],
+	});
+	t.deepEqual(
+		replay({
+			type: 'resource_link',
+			uri: 'https://example.invalid/private.pdf',
+			name: 'external link',
+		}),
+		{type: 'user', text: '[resource: external link (not opened)]'},
 	);
 });
 

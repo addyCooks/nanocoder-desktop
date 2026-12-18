@@ -7,12 +7,13 @@ import type {ProjectInfo, PromptAttachment} from '@/shared/ipc';
 import {MAX_IMAGE_DATA, MAX_PROMPT_IMAGES} from '@/shared/ipc';
 
 import {reviewedPageTitle} from '@/shared/page-title';
+import type {UserMessagePresentation} from '@/shared/user-message-presentation';
 
 export interface ResolvedAttachments {
 	// Content for this prompt only; nothing here is stored (CHAT-16).
 	blocks: ContentBlock[];
-	// One line per attachment, shown under the user's message.
-	summary: string[];
+	// Display metadata in prompt order, without any file contents.
+	summary: NonNullable<UserMessagePresentation['attachmentSummary']>;
 }
 
 const refuse = (path: string, why: string) =>
@@ -35,13 +36,12 @@ export async function resolveAttachments(
 	pages?: BrowserPages,
 ): Promise<ResolvedAttachments> {
 	const blocks: ContentBlock[] = [];
-	const summary: string[] = [];
+	const summary: ResolvedAttachments['summary'] = [];
 	let images = 0;
 	const addImage = (
 		data: string,
 		mimeType: string,
-		label: string,
-		note?: string,
+		{label, name = label, note}: {label: string; name?: string; note?: string},
 	) => {
 		if (!project.trusted)
 			throw new IpcFailure(
@@ -67,11 +67,14 @@ export async function resolveAttachments(
 				text: 'User annotation for the next image: ' + note,
 			});
 		blocks.push({type: 'image', data, mimeType});
-		summary.push('attached: ' + label);
+		summary.push({name, mimeType});
 	};
 	for (const item of attachments) {
 		if (item.kind === 'image') {
-			addImage(item.data, item.mimeType, 'image ' + (images + 1), item.note);
+			addImage(item.data, item.mimeType, {
+				label: 'image ' + (images + 1),
+				note: item.note,
+			});
 			continue;
 		}
 		if (item.kind === 'browser-page') {
@@ -99,7 +102,10 @@ export async function resolveAttachments(
 				path: item.path,
 			});
 			if (preview.kind === 'image') {
-				addImage(preview.data, preview.mime, preview.path);
+				addImage(preview.data, preview.mime, {
+					label: preview.path,
+					name: preview.name,
+				});
 				continue;
 			}
 			if (preview.kind !== 'text')
@@ -125,7 +131,7 @@ export async function resolveAttachments(
 							size: preview.size,
 						},
 			);
-			summary.push(`attached: ${preview.path}`);
+			summary.push({name: preview.name, mimeType: 'text/plain'});
 			continue;
 		}
 		// A comment may be on a file that was deleted, so the file need not exist,

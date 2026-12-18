@@ -5,6 +5,7 @@ import type {
 	ProviderSetupResult,
 } from '@/shared/provider-setup';
 import type {RetentionWarnings} from '@/shared/retention';
+import type {UserMessagePresentation} from '@/shared/user-message-presentation';
 
 export type ErrorCode =
 	| 'VALIDATION'
@@ -225,15 +226,14 @@ export interface StreamConfigOption {
 }
 
 export type TurnEvent = (
-	| {
+	| ({
 			type: 'user';
 			text: string;
 			messageId?: string;
-			attachmentSummary?: string[];
 			composerTurnToken?: string;
 			// Set on replayed user messages whose attachment provenance cannot be confirmed.
 			excludeFromHistory?: true;
-	  }
+	  } & UserMessagePresentation)
 	| {type: 'text'; text: string; messageId?: string}
 	| {type: 'thought'; text: string; messageId?: string}
 	| {type: 'commands'; commands: StreamCommand[]}

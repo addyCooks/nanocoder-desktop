@@ -680,7 +680,9 @@ test('CHAT-08 CHAT-16 recall after prefix removal requires a surviving tool anch
 			await enter(page, attached);
 			await expect(userMessages(page, attached)).toHaveCount(1);
 			await expect(
-				page.getByText('attached: notes.txt', {exact: true}),
+				page
+					.getByRole('list', {name: 'Attachments', exact: true})
+					.getByText('notes.txt', {exact: true}),
 			).toBeVisible();
 			await expect(
 				page

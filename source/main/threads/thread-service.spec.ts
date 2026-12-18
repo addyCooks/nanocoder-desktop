@@ -2369,7 +2369,7 @@ test('CHAT-16 user text remains separate from transient attachment display summa
 	const f = await fixture(t, true, undefined, false, {
 		resolveAttachments: async () => ({
 			blocks: [],
-			summary: ['attached: fixture.ts'],
+			summary: [{name: 'fixture.ts', mimeType: 'text/plain'}],
 		}),
 	});
 	const thread = await f.service.createThread({projectId: f.project.id});
@@ -2391,7 +2391,7 @@ test('CHAT-16 user text remains separate from transient attachment display summa
 	t.like(snapshot.events[0], {
 		type: 'user',
 		text: 'original fixture',
-		attachmentSummary: ['attached: fixture.ts'],
+		attachmentSummary: [{name: 'fixture.ts', mimeType: 'text/plain'}],
 	});
 });
 

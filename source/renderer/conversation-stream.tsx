@@ -6,6 +6,7 @@ import {
 } from '@/renderer/agent-markdown';
 import {Icon} from '@/renderer/icons';
 import {clockTime, dayLabel, timeStamp} from '@/renderer/message-time';
+import {SentAttachments} from '@/renderer/sent-attachments';
 import {StreamAnnouncements} from '@/renderer/stream-announcements';
 import {SubagentRunCard} from '@/renderer/subagent-run-card';
 import {type Transcript, type TranscriptItem} from '@/renderer/transcript';
@@ -257,7 +258,8 @@ const StreamRow = React.memo(function StreamRow({
 	const openFile = React.useContext(ProjectFileContext);
 	let content: React.ReactNode;
 	switch (item.kind) {
-		case 'user':
+		case 'user': {
+			const displayText = item.displayText ?? item.text;
 			content = (
 				<>
 					{item.at !== undefined && (
@@ -268,20 +270,19 @@ const StreamRow = React.memo(function StreamRow({
 						</div>
 					)}
 					<CopyMessage text={item.text} />
-					<div
-						className="stream-plain"
-						data-find-id={transcriptFieldId(rowKey, 'user')}
-					>
-						{item.text}
-					</div>
-					{item.attachmentSummary?.length ? (
-						<div className="stream-plain">
-							{item.attachmentSummary.join('\n')}
+					{displayText && (
+						<div
+							className="stream-plain"
+							data-find-id={transcriptFieldId(rowKey, 'user')}
+						>
+							{displayText}
 						</div>
-					) : null}
+					)}
+					<SentAttachments attachmentSummary={item.attachmentSummary} />
 				</>
 			);
 			break;
+		}
 		case 'agent':
 			content = (
 				<>

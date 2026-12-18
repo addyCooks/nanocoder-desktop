@@ -60,7 +60,7 @@ test('FILE-08 CHAT-16 a file is embedded when the agent accepts embedded context
 			},
 		},
 	]);
-	t.deepEqual(result.summary, ['attached: src/a.ts']);
+	t.deepEqual(result.summary, [{name: 'a.ts', mimeType: 'text/plain'}]);
 });
 
 test('FILE-08 ACP-11 otherwise the file is linked so Nanocoder reads it through the checked handler', async t => {
@@ -439,7 +439,10 @@ test('CHAT-16 image pixels travel as ACP image blocks, never as text or in the s
 		}),
 	);
 	t.true(JSON.stringify(blocks[0]).includes('Change this button'));
-	t.false(summary.join('').includes(screenshot.data));
+	t.deepEqual(summary, [
+		{name: 'image 1', mimeType: 'image/png'},
+		{name: 'sample.png', mimeType: 'image/png'},
+	]);
 });
 test('CHAT-16 refuse spoofed, excessive and untrusted images', async t => {
 	const {files, project} = fixture(t);

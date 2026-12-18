@@ -67,6 +67,41 @@ test('CHAT-05 separate messages, user rows and metadata are never joined away', 
 	]);
 });
 
+test('CHAT-05 snapshots keep structured replay attachments in order without changing canonical message text', t => {
+	const messageId = 'replayed';
+	const log = sameTranscript(t, [
+		{type: 'user', messageId, text: 'Check '},
+		{
+			type: 'user',
+			messageId,
+			text: '[image not displayed]',
+			displayText: '',
+			attachmentSummary: [{name: 'Attached image', mimeType: 'image/png'}],
+		},
+		{type: 'user', messageId, text: 'and '},
+		{
+			type: 'user',
+			messageId,
+			text: '[resource: report.pdf (not opened)]',
+			displayText: '',
+			attachmentSummary: [{name: 'report.pdf', mimeType: 'application/pdf'}],
+		},
+		{type: 'user', messageId, text: 'compare.'},
+	]);
+	t.deepEqual(log, [
+		{
+			type: 'user',
+			messageId,
+			text: 'Check [image not displayed]and [resource: report.pdf (not opened)]compare.',
+			displayText: 'Check and compare.',
+			attachmentSummary: [
+				{name: 'Attached image', mimeType: 'image/png'},
+				{name: 'report.pdf', mimeType: 'application/pdf'},
+			],
+		},
+	]);
+});
+
 test('CHAT-05 repeated tool, compaction and session message updates fold into one', t => {
 	const events: TurnEvent[] = [
 		{type: 'user', text: 'prompt'},

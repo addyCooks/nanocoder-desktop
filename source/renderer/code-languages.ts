@@ -1,4 +1,4 @@
-import {StreamLanguage} from '@codemirror/language';
+import type {StreamParser} from '@codemirror/language';
 import type {Extension} from '@codemirror/state';
 
 export type LanguageKey =
@@ -85,6 +85,14 @@ export function languageKey(path: string): LanguageKey | null {
 	return Object.hasOwn(EXTENSIONS, ext) ? (EXTENSIONS[ext] ?? null) : null;
 }
 
+async function legacyLanguage<State>(parser: Promise<StreamParser<State>>) {
+	const [{StreamLanguage}, mode] = await Promise.all([
+		import('@codemirror/language'),
+		parser,
+	]);
+	return StreamLanguage.define(mode);
+}
+
 // Each language is its own chunk, loaded only when a file of that kind opens.
 export async function loadLanguage(key: LanguageKey): Promise<Extension> {
 	switch (key) {
@@ -126,20 +134,20 @@ export async function loadLanguage(key: LanguageKey): Promise<Extension> {
 		case 'sql':
 			return (await import('@codemirror/lang-sql')).sql();
 		case 'ruby':
-			return StreamLanguage.define(
-				(await import('@codemirror/legacy-modes/mode/ruby')).ruby,
+			return legacyLanguage(
+				import('@codemirror/legacy-modes/mode/ruby').then(mode => mode.ruby),
 			);
 		case 'swift':
-			return StreamLanguage.define(
-				(await import('@codemirror/legacy-modes/mode/swift')).swift,
+			return legacyLanguage(
+				import('@codemirror/legacy-modes/mode/swift').then(mode => mode.swift),
 			);
 		case 'shell':
-			return StreamLanguage.define(
-				(await import('@codemirror/legacy-modes/mode/shell')).shell,
+			return legacyLanguage(
+				import('@codemirror/legacy-modes/mode/shell').then(mode => mode.shell),
 			);
 		case 'kotlin':
-			return StreamLanguage.define(
-				(await import('@codemirror/legacy-modes/mode/clike')).kotlin,
+			return legacyLanguage(
+				import('@codemirror/legacy-modes/mode/clike').then(mode => mode.kotlin),
 			);
 		case 'xml':
 			return (await import('@codemirror/lang-xml')).xml();
