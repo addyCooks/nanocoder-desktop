@@ -24,7 +24,6 @@ const props: Parameters<typeof ThreadRail>[0] = {
 	pending: false,
 	now: new Date(2026, 9, 29, 13),
 	onOpen: () => {},
-	onOpenArchives: () => {},
 };
 const render = (patch: Partial<typeof props> = {}) =>
 	renderToStaticMarkup(createElement(ThreadRail, {...props, ...patch}));
@@ -56,7 +55,6 @@ test('plain-prop rail renders scoped groups selected semantics and literal title
 		html,
 		/<h3 class="thread-group-heading"><span>earlier<\/span><span class="thread-group-count">1<\/span><\/h3>/,
 	);
-	t.regex(html, /<span class="sidebar-link-count">1<\/span>/);
 	t.true(html.includes('&lt;script&gt;fixture&lt;/script&gt;'));
 	t.notRegex(html, /<script\b/i);
 	t.false(html.includes('other project fixture'));
@@ -67,7 +65,12 @@ test('plain-prop rail renders scoped groups selected semantics and literal title
 	t.false(html.includes('fixture archived'));
 });
 
-test('archived rows stay out of the rail; the archived link opens their dialog (CHAT-13, A-03)', t => {
+test('empty projects have no placeholder or archive row', t => {
+	const html = render({threads: []});
+	t.notRegex(html, /no threads yet|sidebar-link/);
+});
+
+test('archived rows stay out of the rail (CHAT-13, A-03)', t => {
 	const archived = {
 		...thread,
 		id: 'archived',
@@ -75,19 +78,16 @@ test('archived rows stay out of the rail; the archived link opens their dialog (
 		archiveState: 'archived' as const,
 	};
 	const html = render({threads: [thread, archived]});
-	t.regex(
-		html,
-		/<button type="button" class="sidebar-link"[^>]*>[\s\S]*?archived[\s\S]*?sidebar-link-count">1</,
-	);
+	t.false(html.includes('sidebar-link'));
 	t.false(html.includes('fixture archived'));
 	t.false(html.includes('aria-label="archived threads"'));
 	t.false(html.includes('thread-archived'));
 	t.false(html.includes('aria-expanded'));
 });
 
-test('thread status glyph, title and age share a single row', t => {
+test('idle thread rows show just title and age', t => {
 	const html = render();
-	t.true(html.includes('thread-glyph thread-glyph--muted'));
+	t.false(html.includes('thread-glyph'));
 	t.regex(html, /<time class="thread-age"[^>]*>1h<\/time>/);
 	t.true(html.includes('aria-label="fixture thread · ready"'));
 });

@@ -1,4 +1,10 @@
-import {ExternalLink, FileText, Keyboard, RotateCw, Search} from 'lucide-react';
+import {
+	ExternalLink,
+	GitBranch,
+	Keyboard,
+	RotateCw,
+	Search,
+} from 'lucide-react';
 import * as React from 'react';
 import {
 	type DiffFindTarget,
@@ -23,6 +29,7 @@ import {
 	scrollTopForRow,
 } from '@/renderer/diff-virtual';
 import {Dropdown} from '@/renderer/dropdown';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import {FindBar} from '@/renderer/find-bar';
 import {
 	closeFind,
@@ -33,6 +40,7 @@ import {
 	setFindQuery,
 	stepFind,
 } from '@/renderer/find-model';
+import {GitActions, GitSelection} from '@/renderer/git-actions';
 import {keyHint} from '@/renderer/overlay-model';
 import {
 	defaultSide,
@@ -112,6 +120,8 @@ function findHighlights(
 
 function DiffView({
 	diff,
+	projectId,
+	running,
 	loading,
 	agent,
 	commentReason,
@@ -125,6 +135,8 @@ function DiffView({
 	targetLine,
 }: {
 	diff: Extract<ReviewDiff, {kind: 'text'}>;
+	projectId: string | null;
+	running: boolean;
 	loading: boolean;
 	agent: boolean;
 	commentReason: string | null;
@@ -139,7 +151,7 @@ function DiffView({
 }): React.ReactElement {
 	const rows = React.useMemo(() => parseDiff(diff.diff), [diff.diff]);
 	const shown = React.useMemo(() => rows.slice(0, MAX_DIFF_ROWS), [rows]);
-	const fingerprint = diff.diff;
+	const fingerprint = diff.selectionId ?? diff.diff;
 	const {cursor, comment} = interaction;
 	const diffRoot = React.useRef<HTMLDivElement | null>(null);
 	const scroller = React.useRef<HTMLDivElement | null>(null);
@@ -296,13 +308,21 @@ function DiffView({
 	const high = activeCursor
 		? Math.max(activeCursor.anchor, activeCursor.cursor)
 		: -1;
+	const selectedRows = React.useMemo(
+		() => (low >= 0 ? shown.slice(low, high + 1) : []),
+		[shown, low, high],
+	);
+	const changedLines = selectedRows.some(
+		row => row.kind === 'add' || row.kind === 'remove',
+	);
+	const multipleHunks = selectedRows.some(row => row.kind === 'hunk');
 	const first = shown.findIndex(row => row.selectable);
 	const tabbable = activeCursor?.cursor ?? focusedIndex ?? first;
 	const side = diff.staged ? 'staged' : 'unstaged';
 	const label = agent ? 'agent changes' : side;
 	const described = agent ? 'agent changes' : `${side} changes`;
 	const scrollToRow = React.useCallback(
-		(index: number) => {
+		(index: number, alignment: 'nearest' | 'center' = 'nearest') => {
 			const element = scroller.current;
 			if (!element) return;
 			const top = scrollTopForRow(
@@ -310,6 +330,7 @@ function DiffView({
 				element.scrollTop,
 				element.clientHeight,
 				shown.length - headerCount,
+				alignment,
 			);
 			if (top !== element.scrollTop) element.scrollTop = top;
 			updateWindow(top, element.clientHeight);
@@ -489,7 +510,7 @@ function DiffView({
 		navigatedRevision.current = targetLine.revision;
 		pendingHorizontalReveal.current = null;
 		setFocusedIndex(targetRow);
-		scrollToRow(targetRow);
+		scrollToRow(targetRow, 'center');
 	}, [
 		targetLine,
 		loading,
@@ -592,7 +613,7 @@ function DiffView({
 				ref={scroller}
 				className="diff-lines"
 				role="listbox"
-				aria-label={`${described} in ${displayName(diff.path)}. select lines to comment on them`}
+				aria-label={`${described} in ${displayName(diff.path)}. select lines to comment on them${diff.selectionId ? ' or ' + (diff.staged ? 'unstage' : 'stage') + ' them' : ''}`}
 				aria-multiselectable="true"
 				onScroll={event =>
 					updateWindow(
@@ -755,6 +776,17 @@ function DiffView({
 							{selectionReason}
 						</p>
 					)}
+					{changedLines && agent && (
+						<p className="files-hint">
+							Choose <strong>every change</strong> to stage lines from the Git
+							diff.
+						</p>
+					)}
+					{changedLines && diff.selectionId && multipleHunks && (
+						<p className="files-hint">
+							Select lines in a single hunk to stage or unstage them.
+						</p>
+					)}
 					<div className="review-comment-actions">
 						<Button
 							type="submit"
@@ -766,6 +798,24 @@ function DiffView({
 						>
 							add to next message
 						</Button>
+						{projectId &&
+							!agent &&
+							diff.selectionId &&
+							changedLines &&
+							!multipleHunks && (
+								<GitSelection
+									key={`${diff.selectionId}:${low}:${high}`}
+									disabled={loading || running}
+									request={{
+										projectId,
+										path: diff.path,
+										action: diff.staged ? 'unstageSelection' : 'stageSelection',
+										selectionId: diff.selectionId,
+										first: low,
+										last: high,
+									}}
+								/>
+							)}
 						<Button
 							onClick={() =>
 								onInteraction({
@@ -836,12 +886,27 @@ export function ReviewPanel({
 	if (!value.available)
 		return (
 			<div className="review-unavailable" role="status">
-				<p>review is unavailable</p>
+				<GitBranch aria-hidden="true" size={22} />
+				<strong>Review unavailable</strong>
 				<p className="files-hint">{value.reason}</p>
-				<p className="files-hint">the file browser still works.</p>
 			</div>
 		);
 	const entries = visibleEntries(value, state.filter);
+	const totals = {added: 0, removed: 0};
+	for (const entry of entries) {
+		const counts =
+			state.filter === 'staged'
+				? entry.stagedCounts
+				: state.filter === 'unstaged'
+					? entry.unstagedCounts
+					: entry.staged !== 'none' && entry.unstaged !== 'none'
+						? entry.netCounts
+						: (entry.stagedCounts ?? entry.unstagedCounts);
+		if (counts) {
+			totals.added += counts.added;
+			totals.removed += counts.removed;
+		}
+	}
 	const selected = state.selected;
 	const current: ReviewEntry | undefined = selected
 		? visibleEntries(value, 'all').find(entry => entry.path === selected.path)
@@ -921,6 +986,8 @@ export function ReviewPanel({
 			{state.diff?.status === 'error' && <p role="alert">{state.diff.error}</p>}
 			{state.diff?.value?.kind === 'text' && interactionIdentity && (
 				<DiffView
+					projectId={state.projectId}
+					running={!!turn?.running}
 					key={interactionKey(interactionIdentity)}
 					scrollPositions={scrollPositions}
 					scrollKey={interactionKey(interactionIdentity)}
@@ -932,7 +999,7 @@ export function ReviewPanel({
 					interaction={interactionFor(
 						interactions,
 						interactionIdentity,
-						state.diff.value.diff,
+						state.diff.value.selectionId ?? state.diff.value.diff,
 					)}
 					onInteraction={next => onInteraction(interactionIdentity, next)}
 					onComment={onComment}
@@ -987,6 +1054,21 @@ export function ReviewPanel({
 				>
 					<RotateCw size={15} aria-hidden="true" />
 				</Button>
+				<span
+					className="diff-counts review-totals"
+					title="Line changes in listed, tracked text files"
+				>
+					<span className="diff-count--add">+{totals.added}</span>{' '}
+					<span className="diff-count--remove">−{totals.removed}</span>
+				</span>
+				{state.projectId && (
+					<GitActions
+						key={state.projectId}
+						projectId={state.projectId}
+						status={value}
+						selected={current}
+					/>
+				)}
 				<details className="review-source">
 					<summary>review source</summary>
 					<div className="review-source-body">
@@ -1088,7 +1170,7 @@ export function ReviewPanel({
 										onShow(entry.path, defaultSide(entry, state.filter))
 									}
 								>
-									<FileText size={14} aria-hidden="true" />
+									<FileTypeIcon path={entry.path} />
 									<span className="review-path" title={displayName(entry.path)}>
 										<bdi>{displayName(entry.path)}</bdi>
 									</span>
@@ -1102,12 +1184,12 @@ export function ReviewPanel({
 										</span>
 									)}
 								</button>
-								{expanded && selectedDiff}
 							</li>
 						);
 					})}
 				</ul>
 			)}
+			{selectedDiff}
 			{value.notShown > 0 && (
 				<p className="files-hint" role="status">
 					{value.notShown.toLocaleString('en')} more changed{' '}

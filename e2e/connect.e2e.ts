@@ -866,7 +866,7 @@ test('reload during new or resumed mode preparation frees the latch before anoth
 				);
 			})
 			.toBe(true);
-		await expect(page.locator('.conversation-stream')).not.toContainText(
+		await expect(page.locator('.technical-gate')).not.toContainText(
 			'mode waiting',
 		);
 		expect((await bridge('prompt', 'not ready')).error?.code).toBe('BUSY');
@@ -910,6 +910,9 @@ test('idle reconnect replays all feature reasons and the version warning before 
 	await page.keyboard.press('Escape');
 	await expect(capabilitiesDialog()).toBeHidden();
 	await page.reload();
+	await expect(page.getByLabel('project trust feedback')).toContainText(
+		'project ready',
+	);
 	await recordRecoveryProjects();
 	await openFolder(root);
 	await showCapabilities();

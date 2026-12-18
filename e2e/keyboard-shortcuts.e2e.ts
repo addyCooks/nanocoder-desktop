@@ -20,7 +20,7 @@ import {
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {turnEnded} from './qa/turn-state';
-import {workbenchToggle} from './qa/workbench';
+import {openWorkbenchTab, workbenchToggle} from './qa/workbench';
 
 const mac = process.platform === 'darwin';
 const mod = mac ? 'Meta' : 'Control';
@@ -48,8 +48,7 @@ const paletteButton = (page: Page) =>
 	page.getByRole('button', {name: 'command palette', exact: true});
 const newThreadButton = (page: Page) =>
 	page.getByRole('button', {name: 'new thread', exact: true});
-const terminalButton = (page: Page) =>
-	page.getByRole('button', {name: 'open terminal', exact: true});
+
 const terminal = (page: Page) =>
 	page.getByRole('region', {name: 'your project terminal', exact: true});
 const terminalInput = (page: Page) =>
@@ -162,7 +161,6 @@ async function expectBindingLabels(panel: Locator, binding: Binding) {
 async function expectWorkspaceBindingLabels(page: Page, binding: Binding) {
 	for (const [button, keys, title] of [
 		[paletteButton(page), commands.palette[binding], 'Command palette'],
-		[terminalButton(page), commands.terminal[binding], 'Toggle terminal'],
 	] as const) {
 		await expect(button).toHaveAttribute('aria-keyshortcuts', `${mod}+${keys}`);
 		await expect(button).toHaveAttribute(
@@ -260,7 +258,7 @@ async function exercisePanelToggles(page: Page, binding: Binding) {
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 	}
 
-	const terminalHeader = terminalButton(page);
+	const terminalHeader = workbenchToggle(page);
 	await message(page).focus();
 	if (binding === 'rebound') {
 		await pressMod(page, commands.terminal.initial);
@@ -405,14 +403,13 @@ test('#74 F6 moves in both directions, remembers controls and skips closed panel
 	await forward();
 	await expect(address(page)).toBeFocused();
 
-	await terminalButton(page).click();
-	await expect(
-		terminal(page).getByRole('button', {name: 'stop', exact: true}),
-	).toBeEnabled();
+	await openWorkbenchTab(page, 'terminal');
+	await expect(terminal(page).locator('.terminal-state')).toContainText(
+		'running',
+	);
 	await message(page).focus();
 
 	for (const target of [
-		address(page),
 		terminalInput(page),
 		newThreadButton(page),
 		transcript(page),
@@ -425,7 +422,6 @@ test('#74 F6 moves in both directions, remembers controls and skips closed panel
 		transcript(page),
 		newThreadButton(page),
 		terminalInput(page),
-		address(page),
 		message(page),
 	]) {
 		await back();
@@ -433,10 +429,6 @@ test('#74 F6 moves in both directions, remembers controls and skips closed panel
 	}
 
 	await workbenchToggle(page).click();
-	await message(page).focus();
-	await forward();
-	await expect(terminalInput(page)).toBeFocused();
-	await terminalButton(page).click();
 	await message(page).focus();
 	await forward();
 	await expect(newThreadButton(page)).toBeFocused();
@@ -531,11 +523,11 @@ test('#74 repeated Ctrl+D toggles Files once and never reaches the PTY', async (
 		shortcutRow(settings, commands.files.label).locator('kbd'),
 	).toHaveText(mac ? '⌃D' : 'Ctrl+D');
 	await page.keyboard.press('Escape');
-	await terminalButton(page).click();
+	await openWorkbenchTab(page, 'terminal');
 	const input = terminalInput(page);
-	await expect(
-		terminal(page).getByRole('button', {name: 'stop', exact: true}),
-	).toBeEnabled();
+	await expect(terminal(page).locator('.terminal-state')).toContainText(
+		'running',
+	);
 	await input.focus();
 	await expect(input).toBeFocused();
 	const view = page.locator('.terminal-view');
@@ -551,14 +543,16 @@ test('#74 repeated Ctrl+D toggles Files once and never reaches the PTY', async (
 	await page.keyboard.down('Control');
 	await page.keyboard.down('d');
 	await expect(files).toBeVisible();
-	await expect(input).toBeFocused();
+	await expect(input).toBeHidden();
 	await page.keyboard.down('d');
 	await page.keyboard.down('d');
 	await page.keyboard.up('d');
 	await page.keyboard.up('Control');
+	await expect(files).toBeVisible();
+	await openWorkbenchTab(page, 'terminal');
+	await input.focus();
 	await page.keyboard.press('q');
 	await expect(view).toContainText('repeat_seen');
-	await expect(files).toBeVisible();
 	await expect(view).not.toContainText('repeat_eof');
 });
 
@@ -650,10 +644,10 @@ test('#74 fixed chords still belong to find, files, the composer, approvals, Und
 	await expect(selected).toHaveAttribute('data-thread-id', id ?? '');
 
 	await newThreadButton(page).focus();
-	await terminalButton(page).click();
-	await expect(
-		terminal(page).getByRole('button', {name: 'stop', exact: true}),
-	).toBeEnabled();
+	await openWorkbenchTab(page, 'terminal');
+	await expect(terminal(page).locator('.terminal-state')).toContainText(
+		'running',
+	);
 	await terminalInput(page).focus();
 	await pressMod(page, 'p');
 	await expect(terminalInput(page)).toBeFocused();

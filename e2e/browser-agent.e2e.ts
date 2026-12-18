@@ -22,6 +22,7 @@ import {
 import type {DesktopApi} from '@/shared/desktop-api';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
+import {openWorkbenchTab} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 let work: string;
@@ -172,7 +173,7 @@ test.beforeEach(async () => {
 	await page
 		.getByRole('button', {name: 'Toggle workbench', exact: true})
 		.click();
-	await page.getByRole('tab', {name: 'browser', exact: true}).click();
+	await openWorkbenchTab(page, 'browser');
 	await expect(page.getByRole('textbox', {name: 'address'})).toBeVisible();
 });
 

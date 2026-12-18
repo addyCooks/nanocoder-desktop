@@ -300,7 +300,7 @@ export const states: CaptureState[] = [
 		stem: 'archives',
 		manifestId: 'archives',
 		fixture: 'extensions, no edits',
-		how: `send "earlier export research", new thread "keyboard navigation", new thread "${MAIN}" (each permission allowed), archive the first two from the header thread actions and confirm each archive dialog, open the rail's "archived 2" link to show the inline archived threads list with unarchive`,
+		how: `send "earlier export research", new thread "keyboard navigation", new thread "${MAIN}" (each permission allowed), archive the first two from the header thread actions and confirm each archive dialog, choose Archived threads from the project menu to show the inline archived threads list with unarchive`,
 		async reach(capture) {
 			const page = await openProject(capture, 'extensions');
 			await finishedTurn(page, 'earlier export research');
@@ -321,16 +321,17 @@ export const states: CaptureState[] = [
 					.getByRole('button', {name: 'archive thread', exact: true})
 					.click();
 				await expect(confirmation).toBeHidden();
-				// Archived rows leave the rail for the archived link, so check the active groups only.
+				// Archived rows leave the rail for the project menu, so check the active groups only.
 				await expect(
 					page
 						.locator('section.thread-group .thread-row')
 						.filter({has: page.locator('.thread-title', {hasText: title})}),
 				).toHaveCount(0);
 			}
-			const opener = page.getByRole('button', {name: /^archived/});
-			await expect(opener).toContainText('2');
-			await opener.click();
+			await page
+				.getByRole('button', {name: 'Project actions', exact: true})
+				.click();
+			await page.getByRole('menuitem', {name: 'Archived threads'}).click();
 			const archivePage = page.getByRole('region', {
 				name: 'archived threads',
 				exact: true,

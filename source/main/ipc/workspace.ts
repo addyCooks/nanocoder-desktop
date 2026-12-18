@@ -16,6 +16,7 @@ import {
 } from '@/shared/composer';
 import {
 	CHANNELS,
+	MAX_IMAGE_DATA,
 	MAX_PROMPT_LENGTH,
 	MAX_REVIEW_EXCERPT,
 	MAX_REVIEW_LINE_SPAN,
@@ -23,8 +24,8 @@ import {
 	type WorkspaceRequests,
 	type WorkspaceValues,
 } from '@/shared/ipc';
-
 import {PAGE_TITLE_LIMIT} from '@/shared/page-title';
+import {providerSetupRequest} from '@/shared/provider-setup';
 
 const id = z.uuid();
 const project = {projectId: id};
@@ -41,6 +42,12 @@ const threadRequest = z.strictObject(thread);
 const relativePath = z.string().min(1).max(4096);
 const attachmentSchema = z.discriminatedUnion('kind', [
 	z.strictObject({kind: z.literal('file'), path: relativePath}),
+	z.strictObject({
+		kind: z.literal('image'),
+		mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
+		data: z.string().min(1).max(MAX_IMAGE_DATA),
+		note: z.string().trim().min(1).max(2000).optional(),
+	}),
 	z.strictObject({
 		kind: z.literal('citation'),
 		quote: z.string().min(1).max(MAX_CITATION_QUOTE_LENGTH),
@@ -81,12 +88,26 @@ const workspaceSchemas: {
 	locateProject: projectRequest,
 	removeProject: projectRequest,
 	setProjectDefaultMode: z.strictObject({...project, mode: defaultMode}),
-	getProjectControls: projectRequest,
+	getProjectControls: z.strictObject({...project, threadId: id.optional()}),
 	setProjectConfigOption: z.strictObject({
+		threadId: id.optional(),
 		...project,
 		revision: id,
 		configId: z.enum(['provider', 'model', 'reasoning_effort']),
 		value: choice,
+	}),
+	providerSetup: z.strictObject({...project, request: providerSetupRequest}),
+	addProvider: z.strictObject({
+		...project,
+		preset: z.enum([
+			'Google',
+			'Anthropic',
+			'Ollama',
+			'LM Studio',
+			'OpenAI',
+			'OpenRouter',
+		]),
+		model: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._:+/-]{0,199}$/),
 	}),
 	listStartModels: z.strictObject({...project, provider: choice.optional()}),
 	getSupervisorState: projectRequest,
@@ -101,8 +122,15 @@ const workspaceSchemas: {
 		archiveState: z.enum(['active', 'archived']),
 	}),
 	getRetentionWarnings: empty,
-	createThread: z.strictObject({...project, reuseDraftId: id.optional()}),
-	openThread: threadRequest,
+	createThread: z.strictObject({
+		...project,
+		reuseDraftId: id.optional(),
+		backgroundRoot: z.string().min(1).max(4096).optional(),
+	}),
+	openThread: z.strictObject({
+		...thread,
+		prepareModels: z.boolean().optional(),
+	}),
 	getThreadSnapshot: threadRequest,
 	renameThread: z.strictObject({
 		...thread,
@@ -116,7 +144,11 @@ const workspaceSchemas: {
 		...thread,
 		text: z.string().trim().min(1).max(MAX_PROMPT_LENGTH),
 		start: z
-			.strictObject({provider: choice.optional(), model: choice.optional()})
+			.strictObject({
+				provider: choice.optional(),
+				model: choice.optional(),
+				requireConfirmation: z.literal(true).optional(),
+			})
 			.optional(),
 		// Cited passages have their own limit on top of the 20 other attachments.
 		attachments: z
@@ -189,6 +221,9 @@ export function registerWorkspaceHandlers(
 			available(services.projects).removeProject(request),
 		setProjectDefaultMode: request =>
 			available(services.projects).setProjectDefaultMode(request),
+		providerSetup: request =>
+			available(services.controls).providerSetup(request),
+		addProvider: request => available(services.controls).addProvider(request),
 		listStartModels: request =>
 			available(services.controls).listStartModels(request),
 		getProjectControls: request =>

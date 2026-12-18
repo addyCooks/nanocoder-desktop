@@ -34,7 +34,7 @@ const props = {
 	onLocate: () => {},
 };
 
-test('project switch escapes the selected name and root and opens a dialog', t => {
+test('the active folder and name share one session toggle with escaped text', t => {
 	const html = renderToStaticMarkup(
 		createElement(ProjectSwitch, {
 			selected: project,
@@ -46,15 +46,20 @@ test('project switch escapes the selected name and root and opens a dialog', t =
 			onNew() {},
 			onFiles() {},
 			onImport() {},
+			onArchives() {},
 			onOpen() {},
 		}),
 	);
 	t.notRegex(html, /<script\b/i);
 	t.true(html.includes('&lt;script&gt;fixture&lt;/script&gt;'));
-	t.true(html.includes('aria-label="switch project"'));
-	t.true(html.includes('aria-haspopup="dialog"'));
+	t.regex(
+		html,
+		/<button[^>]*class="project-switch"[^>]*aria-expanded="true"[^>]*>.*?project-switch-name/,
+	);
+	t.false(html.includes('aria-label="switch project"'));
 	t.true(html.includes('aria-label="Project actions"'));
-	t.is(html.match(/role="menuitem"/g)?.length, 4);
+	t.is(html.match(/role="menuitem"/g)?.length, 6);
+	t.true(html.includes('Archived threads'));
 	t.regex(
 		html,
 		/role="menuitem"[^>]*disabled[^>]*>[\s\S]*?Import saved sessions…/,

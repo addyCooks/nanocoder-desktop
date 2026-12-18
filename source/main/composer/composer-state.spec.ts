@@ -121,6 +121,24 @@ function refused(
 	t.is(t.throws(work, {instanceOf: IpcFailure})?.code, code);
 }
 
+test('CHAT-22 only full quit discards held follow-ups and stashes, while a window close loses the live draft', t => {
+	const {service} = fixture();
+	const empty = {drafts: false, followUps: false};
+	t.deepEqual(service.unsentText(true), empty);
+	service.queueFollowUp({...ref, text: 'private follow-up'});
+	t.deepEqual(service.unsentText(true), {drafts: false, followUps: true});
+	service.stashDraft({projectId: projectB, threadId: threadC, text: 'note'});
+	t.deepEqual(service.unsentText(true), {drafts: true, followUps: true});
+	t.deepEqual(service.unsentText(false), empty);
+	service.setDraftPresence({present: true});
+	t.deepEqual(service.unsentText(false), {drafts: true, followUps: false});
+	service.clearFollowUp(ref);
+	service.clearProject(projectB);
+	t.deepEqual(service.unsentText(true), {drafts: true, followUps: false});
+	service.setDraftPresence({present: false});
+	t.deepEqual(service.unsentText(true), empty);
+});
+
 test('a held follow-up requires a fresh manual claim after an automatic claim', t => {
 	const text = 'wait for a fresh manual claim';
 	const {service, consumeClaim} = endedFollowUp(text);
@@ -918,6 +936,15 @@ test('citation limits are the ones set for issue #73', t => {
 	t.is(MAX_CITATIONS, 5);
 	t.is(MAX_CITATION_QUOTE_LENGTH, 2_000);
 	t.is(MAX_CITATION_COMMENT_LENGTH, 200);
+});
+
+test('CHAT-16 warn about unsent citations only when the app quits', t => {
+	const {service} = fixture();
+	service.setCitations({...ref, citations: [quoted(1, 'quote', 'note')]});
+	t.false(service.unsentText(false).drafts);
+	t.true(service.unsentText(true).drafts);
+	service.setCitations({...ref, citations: []});
+	t.false(service.unsentText(true).drafts);
 });
 
 test('setCitations replaces the thread list, keeps exact text and frees it when emptied (#73)', t => {

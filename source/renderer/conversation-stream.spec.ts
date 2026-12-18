@@ -78,7 +78,67 @@ test('empty streaming rows have no copy action and attachment summaries remain s
 		html,
 		/<div class="stream-plain" data-find-id="[^"]+">original<\/div>/,
 	);
-	t.true(html.includes('<div class="stream-plain">attached: fixture.ts</div>'));
+	t.true(html.includes('>attached: fixture.ts</li>'));
+});
+
+test('CHAT-05 sent attachments are typed static items and literal attachment prose stays in the message', t => {
+	const html = render([
+		{
+			kind: 'user',
+			text: 'attached: not-a-file.pdf',
+			attachmentSummary: [
+				{name: 'report.pdf', mimeType: 'application/pdf'},
+				{name: 'notes.txt', mimeType: 'text/plain'},
+				{name: 'fixture.ts', mimeType: 'text/plain'},
+				{name: 'diagram.jpg', mimeType: 'image/png'},
+				{name: 'unknown'},
+				'browser page: localhost',
+				'review comment: src/a.ts:1-2',
+			],
+		},
+		{kind: 'user', text: '', attachmentSummary: [{name: 'notes.txt'}]},
+	]);
+	t.regex(html, /data-find-id="[^"]+">attached: not-a-file\.pdf<\/div>/);
+	t.is(html.match(/aria-label="Attachments"/g)?.length, 2);
+	t.is(html.match(/class="stream-file"/g)?.length, 6);
+	for (const label of ['PDF', 'Text file', 'Code', 'Image', 'File'])
+		t.true(html.includes(`>${label}</span>`), label);
+	t.true(html.includes('>browser page: localhost</li>'));
+	t.true(html.includes('>review comment: src/a.ts:1-2</li>'));
+	t.notRegex(html, /<(?:button|a|img)\b/);
+	t.notRegex(html, /data-find-id="[^"]+"><\/div>/);
+});
+
+test('CHAT-05 replayed attachment chunks keep copy text but render only the actual prose and file tiles', t => {
+	const messageId = 'fixture-user';
+	const transcript = applyEvents(emptyTranscript, [
+		{type: 'user', messageId, text: 'Compare '},
+		{
+			type: 'user',
+			messageId,
+			text: '[resource: report.pdf (not opened)]',
+			displayText: '',
+			attachmentSummary: [{name: 'report.pdf'}],
+		},
+		{type: 'user', messageId, text: 'and '},
+		{
+			type: 'user',
+			messageId,
+			text: '[image not displayed]',
+			displayText: '',
+			attachmentSummary: [{name: 'Image', mimeType: 'image/png'}],
+		},
+		{type: 'user', messageId, text: 'these notes.'},
+	]);
+	t.like(transcript.items[0], {
+		text: 'Compare [resource: report.pdf (not opened)]and [image not displayed]these notes.',
+		displayText: 'Compare and these notes.',
+	});
+	const html = render(transcript.items);
+	t.regex(html, /data-find-id="[^"]+">Compare and these notes\.<\/div>/);
+	t.false(html.includes('[image not displayed]'));
+	t.false(html.includes('(not opened)]'));
+	t.is(html.match(/class="stream-file"/g)?.length, 2);
 });
 
 test('reported token and cost metadata show, with no agent label (CHAT-05 CHAT-19)', t => {
@@ -157,7 +217,8 @@ test('assistant-less turns show reported usage in their own turn row (CHAT-19)',
 });
 
 test('a cursor belongs only to the currently streaming last agent message (CHAT-05)', t => {
-	const agent: TranscriptItem = {kind: 'agent', text: 'answer'};
+	const agent: TranscriptItem = {kind: 'agent', text: 'answer', at: 10000};
+	t.false(render([agent], true).includes('stream-message-actions'));
 	t.true(render([agent], true).includes('stream-cursor'));
 	t.false(render([agent]).includes('stream-cursor'));
 	t.false(
@@ -309,13 +370,13 @@ test('the agent footer shows the message time before copy, with no agent label (
 	t.true(html.includes('reasoning · reported by Nanocoder'));
 });
 
-test('untimed history shows a saved-history day label and no times (A2)', t => {
+test('untimed history omits the day label and times (A2)', t => {
 	const html = render([
 		{kind: 'user', text: 'old question'},
 		{kind: 'agent', text: 'old answer'},
 	]);
-	t.true(html.includes('saved history'));
-	t.true(html.includes('times are not saved in Nanocoder history'));
+	t.false(html.includes('saved history'));
+	t.false(html.includes('stream-day-label'));
 	t.false(html.includes('<time'));
 });
 
@@ -562,21 +623,6 @@ test('FILE-03 only main-annotated project locations and plan file URIs render as
 			'plan file not opened: <code>https://example.com/plan.md</code>',
 		),
 	);
-});
-
-test('an empty thread restoring its history shows a loading row', t => {
-	const html = renderToStaticMarkup(
-		createElement(ConversationStream, {
-			transcript: emptyTranscript,
-			running: false,
-			restoring: true,
-		}),
-	);
-	t.regex(
-		html,
-		/<p role="status" class="ui-loading[^"]*">.*restoring saved history…<\/p>/,
-	);
-	t.notRegex(render([]), /restoring saved history/);
 });
 
 test('the connected stream shows the transcript it reads from its store (CHAT-03, PERF-04)', t => {

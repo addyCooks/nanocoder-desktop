@@ -71,7 +71,22 @@ export function useTranscriptView<T>(
 	return useSyncExternalStore(subscribeTranscript, read, read);
 }
 
-export function useThreads(projectId: string | null, ready: boolean) {
+const draftOwners = new Set<object>();
+
+export function reportDraftPresence(owner: object, present: boolean) {
+	const hadDraft = draftOwners.size > 0;
+	if (present) draftOwners.add(owner);
+	else draftOwners.delete(owner);
+	const hasDraft = draftOwners.size > 0;
+	if (hadDraft !== hasDraft)
+		void window.desktop.composer.setDraftPresence({present: hasDraft});
+}
+
+export function useThreads(
+	projectId: string | null,
+	ready: boolean,
+	side = false,
+) {
 	const [state, setState] = useState<ThreadWorkspaceState | null>(null);
 	const model = useRef<ReturnType<typeof createThreadWorkspace> | null>(null);
 	useEffect(() => {
@@ -88,15 +103,20 @@ export function useThreads(projectId: string | null, ready: boolean) {
 			onChange: show,
 		});
 		model.current = current;
+		const unsubscribe = current.subscribeDraft(() =>
+			reportDraftPresence(current, current.hasDraft()),
+		);
 		show(current.getState());
 		return () => {
+			unsubscribe();
+			reportDraftPresence(current, false);
 			current.dispose();
 			if (model.current === current) model.current = null;
 		};
 	}, []);
 	useEffect(() => {
-		void model.current?.selectProject(projectId);
-	}, [projectId]);
+		void model.current?.selectProject(projectId, side);
+	}, [projectId, side]);
 	const scoped = threadWorkspaceForProject(state, projectId);
 	const {workspace} = scoped;
 	useEffect(() => {

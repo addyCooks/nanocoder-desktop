@@ -147,16 +147,32 @@
 	color: var(--colors-on-surface);
 }
 .project-trust-feedback {
-	width: 100%;
+	box-sizing: border-box;
+	justify-self: center;
+	width: fit-content;
+	max-width: min(420px, calc(100% - 32px));
+	padding: 4px 6px 4px 12px;
 	font-size: 13px;
 	line-height: 1.8;
 	overflow-wrap: anywhere;
 	display: flex;
-	align-items: flex-start;
+	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
 }
+.shell-stream[data-composer-placement="centred"] .project-trust-feedback {
+	width: 100%;
+	max-width: none;
+	margin-bottom: 10px;
+	box-shadow: none;
+}
+.project-trust-feedback > p {
+	margin: 0;
+}
 .project-trust-feedback > button {
+	padding: 0;
+	min-height: 26px;
+	width: 26px;
 	flex: none;
 	border-color: transparent;
 	background: transparent;

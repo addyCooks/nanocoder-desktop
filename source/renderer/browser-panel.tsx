@@ -2,6 +2,7 @@ import {
 	ChevronLeft,
 	ChevronRight,
 	CornerDownLeft,
+	ExternalLink,
 	Paperclip,
 } from 'lucide-react';
 import * as React from 'react';
@@ -41,6 +42,7 @@ export interface BrowserPanelProps {
 	onNavigate(action: BrowserNavigation): void;
 	onBounds(bounds: BrowserBounds | null): void;
 	onStill?(): Promise<string | null>;
+	onAnnotate?(image: string): void;
 	onPublicSites(enabled: boolean): void;
 	onNanocoderBrowser(enabled: boolean): void;
 	onAgentPaused(paused: boolean): void;
@@ -234,6 +236,7 @@ function BrowserPanel({
 	onNavigate,
 	onBounds,
 	onStill,
+	onAnnotate,
 	onPublicSites,
 	onNanocoderBrowser,
 	onAgentPaused,
@@ -251,6 +254,7 @@ function BrowserPanel({
 }: BrowserPanelProps): React.ReactElement {
 	const nanocoderNote = React.useId();
 	const optionsId = React.useId();
+	const [captureFailed, setCaptureFailed] = React.useState(false);
 	const [optionsOpen, setOptionsOpen] = React.useState(false);
 	const viewport = React.useRef<HTMLDivElement>(null);
 	const address = React.useRef<HTMLInputElement>(null);
@@ -413,160 +417,207 @@ function BrowserPanel({
 					<Icon name="more" />
 				</Button>
 			</form>
-			<div id={optionsId} className="browser-options" hidden={!optionsOpen}>
-				<div className="browser-meta">
-					<span className="browser-origin" role="status">
-						{security && snapshot?.origin ? (
-							<>
-								<span
-									className={`browser-security browser-security--${security.tone}`}
-								>
-									<span aria-hidden="true">{security.glyph}</span>{' '}
-									{security.word}
-								</span>{' '}
-								<span>{snapshot.origin}</span>
-							</>
-						) : (
-							'no page open'
-						)}
-						{busy && (
-							<>
-								{' · '}
-								<LoadingMark /> loading…
-							</>
-						)}
-					</span>
-					<Button
-						aria-label="send page to chat"
-						title={
-							attachReason ??
-							'add this page address and title to your next message'
-						}
-						disabled={
-							snapshot?.status !== 'ready' ||
-							!snapshot.url ||
-							attachReason !== null
-						}
-						onClick={() => snapshot?.url && onSendToChat(snapshot.url)}
-					>
-						<Paperclip size={16} aria-hidden="true" />
-					</Button>
-					{pageAttached && (
-						<span className="browser-attachment-state">page in draft</span>
-					)}
-				</div>
-				<div className="browser-policies">
-					<label
-						className="browser-public"
-						title="lets this browser open public websites. localhost always works."
-					>
-						<input
-							type="checkbox"
-							checked={publicSites}
-							onChange={event => onPublicSites(event.target.checked)}
-						/>{' '}
-						allow public sites
-					</label>
-					<label
-						className="browser-public"
-						title="turns on the browser tool built into Nanocoder. it is separate from this panel and has its own approvals."
-					>
-						<input
-							type="checkbox"
-							checked={nanocoderBrowser}
-							aria-describedby={nanocoderBrowser ? nanocoderNote : undefined}
-							onChange={event => onNanocoderBrowser(event.target.checked)}
-						/>{' '}
-						Nanocoder's own browser
-					</label>
-				</div>
-				{nanocoderBrowser && (
-					<p id={nanocoderNote} className="browser-notice">
-						Nanocoder's own browser is on. it does not follow these settings,
-						can reach public sites, and asks for approval under Nanocoder's own
-						policy. the change applies when you start or reopen a chat.
-					</p>
-				)}
-				<div className="browser-profile">
-					<span className="browser-profile-label">profile</span>
-					<Dropdown
-						aria-label="browser profile"
-						value={current}
-						disabled={!profiles || pending}
-						options={profileOptions(profiles)}
-						onChange={value => {
-							setConfirming(null);
-							onProfile(value);
-						}}
-					/>
-
-					<Button
-						title="open this page in your system browser"
-						disabled={!open || !snapshot?.url}
-						onClick={onOpenExternal}
-					>
-						open in system browser
-					</Button>
-				</div>
-				<details className="browser-manage">
-					<summary>manage profiles and data</summary>
-					<form
-						className="browser-manage-row"
-						aria-label="new browser profile"
-						onSubmit={event => {
-							event.preventDefault();
-							void onCreateProfile(newName).then(done => {
-								if (done) setNewName('');
-							});
-						}}
-					>
-						<input
-							className="browser-address"
-							aria-label="new profile name"
-							placeholder="new profile name"
-							maxLength={40}
-							value={newName}
-							onChange={event => setNewName(event.target.value)}
-						/>
-						<Button type="submit" disabled={newName.trim() === '' || pending}>
-							add profile
-						</Button>
-					</form>
-					{confirming ? (
-						<div className="browser-manage-row" role="alert">
-							<span>
-								{confirming === 'clear'
-									? `clear cookies, sign-ins and site data for ${profileLabel(current, profiles)}? this cannot be undone.`
-									: `remove ${profileLabel(current, profiles)} and its data? projects using it go back to their own profile.`}
+			<div
+				id={optionsId}
+				className="browser-options"
+				hidden={!optionsOpen}
+				inert={!optionsOpen}
+			>
+				<div className="browser-options-inner">
+					<div className="browser-meta">
+						<span className="browser-origin" role="status">
+							{security && snapshot?.origin ? (
+								<>
+									<span
+										className={`browser-security browser-security--${security.tone}`}
+									>
+										<span aria-hidden="true">{security.glyph}</span>{' '}
+										{security.word}
+									</span>{' '}
+									<span>{snapshot.origin}</span>
+								</>
+							) : (
+								'no page open'
+							)}
+							{busy && (
+								<>
+									{' · '}
+									<LoadingMark /> loading…
+								</>
+							)}
+						</span>
+						{captureFailed && (
+							<span role="alert">
+								Could not capture the page. Try again when it is visible.
 							</span>
+						)}
+						{onAnnotate && onStill && (
 							<Button
-								onClick={() => {
-									if (confirming === 'clear') onClearData(current);
-									else onDeleteProfile(current);
-									setConfirming(null);
+								disabled={snapshot?.status !== 'ready' || !!attachReason}
+								title={attachReason ?? 'Capture the visible page for review'}
+								onClick={async () => {
+									const image = await onStill().catch(() => null);
+									setCaptureFailed(!image);
+									if (image) {
+										setOptionsOpen(false);
+										onAnnotate(image);
+									}
 								}}
 							>
-								{confirming === 'clear' ? 'yes, clear it' : 'yes, remove it'}
+								Annotate
 							</Button>
-							<Button onClick={() => setConfirming(null)}>keep it</Button>
-						</div>
-					) : (
-						<div className="browser-manage-row">
-							<Button
-								onClick={() => setConfirming('clear')}
-								disabled={!profiles}
+						)}
+						<Button
+							aria-label="send page to chat"
+							title={
+								attachReason ??
+								'add this page address and title to your next message'
+							}
+							disabled={
+								snapshot?.status !== 'ready' ||
+								!snapshot.url ||
+								attachReason !== null
+							}
+							onClick={() => snapshot?.url && onSendToChat(snapshot.url)}
+						>
+							<Paperclip size={16} aria-hidden="true" />
+						</Button>
+						<Button
+							title="open this page in your system browser"
+							disabled={!open || !snapshot?.url}
+							onClick={onOpenExternal}
+						>
+							<ExternalLink size={14} aria-hidden="true" /> open in system
+							browser
+						</Button>
+						{pageAttached && (
+							<span className="browser-attachment-state">page in draft</span>
+						)}
+					</div>
+					<div className="browser-preferences">
+						<div
+							className="browser-policies"
+							role="group"
+							aria-label="Site access"
+						>
+							<h3>Site access</h3>
+							<label
+								className="browser-public"
+								title="lets this browser open public websites. localhost always works."
 							>
-								clear data for this profile
-							</Button>
-							{named && (
-								<Button onClick={() => setConfirming('remove')}>
-									remove this profile
-								</Button>
+								<input
+									type="checkbox"
+									checked={publicSites}
+									onChange={event => onPublicSites(event.target.checked)}
+								/>{' '}
+								allow public sites
+							</label>
+							<label
+								className="browser-public"
+								title="turns on the browser tool built into Nanocoder. it is separate from this panel and has its own approvals."
+							>
+								<input
+									type="checkbox"
+									checked={nanocoderBrowser}
+									aria-describedby={
+										nanocoderBrowser ? nanocoderNote : undefined
+									}
+									onChange={event => onNanocoderBrowser(event.target.checked)}
+								/>{' '}
+								Nanocoder's own browser
+							</label>
+							{nanocoderBrowser && (
+								<p id={nanocoderNote} className="browser-policy-note">
+									Nanocoder's own browser is on. It can reach public sites
+									independently of this panel and uses its own approvals.
+									Changes apply when you start or reopen a chat.
+								</p>
 							)}
 						</div>
-					)}
-				</details>
-				{!agentActive && agentSection}
+						<div
+							className="browser-profile"
+							role="group"
+							aria-label="Browser profile"
+						>
+							<h3>Browser profile</h3>
+							<Dropdown
+								aria-label="browser profile"
+								value={current}
+								disabled={!profiles || pending}
+								options={profileOptions(profiles)}
+								onChange={value => {
+									setConfirming(null);
+									onProfile(value);
+								}}
+							/>
+
+							<details className="browser-manage">
+								<summary>manage profiles and data</summary>
+								<form
+									className="browser-manage-row"
+									aria-label="new browser profile"
+									onSubmit={event => {
+										event.preventDefault();
+										void onCreateProfile(newName).then(done => {
+											if (done) setNewName('');
+										});
+									}}
+								>
+									<input
+										className="browser-address"
+										aria-label="new profile name"
+										placeholder="new profile name"
+										maxLength={40}
+										value={newName}
+										onChange={event => setNewName(event.target.value)}
+									/>
+									<Button
+										type="submit"
+										disabled={newName.trim() === '' || pending}
+									>
+										add profile
+									</Button>
+								</form>
+								{confirming ? (
+									<div className="browser-manage-row" role="alert">
+										<span>
+											{confirming === 'clear'
+												? `clear cookies, sign-ins and site data for ${profileLabel(current, profiles)}? this cannot be undone.`
+												: `remove ${profileLabel(current, profiles)} and its data? projects using it go back to their own profile.`}
+										</span>
+										<Button
+											onClick={() => {
+												if (confirming === 'clear') onClearData(current);
+												else onDeleteProfile(current);
+												setConfirming(null);
+											}}
+										>
+											{confirming === 'clear'
+												? 'yes, clear it'
+												: 'yes, remove it'}
+										</Button>
+										<Button onClick={() => setConfirming(null)}>keep it</Button>
+									</div>
+								) : (
+									<div className="browser-manage-row">
+										<Button
+											onClick={() => setConfirming('clear')}
+											disabled={!profiles}
+										>
+											clear data for this profile
+										</Button>
+										{named && (
+											<Button onClick={() => setConfirming('remove')}>
+												remove this profile
+											</Button>
+										)}
+									</div>
+								)}
+							</details>
+						</div>
+					</div>
+					{!agentActive && agentSection}
+				</div>
 			</div>
 			{agentActive && agentSection}
 			{snapshot && snapshot.downloads.length > 0 && (
@@ -670,6 +721,7 @@ export function ConnectedBrowserPanel({
 	| 'onDeleteProfile'
 	| 'onClearData'
 	| 'attachReason'
+	| 'onAnnotate'
 > & {
 	projectId: string | null;
 	browser: BrowserActions;

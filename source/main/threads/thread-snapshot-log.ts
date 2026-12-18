@@ -1,4 +1,5 @@
 import type {TurnEvent} from '@/shared/ipc';
+import {joinUserMessagePresentation} from '@/shared/user-message-presentation';
 
 const SNAPSHOT_LIMIT = 16 * 1024 * 1024;
 const CHUNK_LIMIT = 64 * 1024;
@@ -45,6 +46,9 @@ function join(previous: TurnEvent, next: TurnEvent): TurnEvent | undefined {
 				previous.text.length < CHUNK_LIMIT
 				? {
 						...(next.type === 'user' ? {...next, ...previous} : next),
+						...(previous.type === 'user' && next.type === 'user'
+							? joinUserMessagePresentation(previous, next)
+							: {}),
 						text: previous.text + next.text,
 						...(next.metadata && {metadata: next.metadata}),
 					}
@@ -124,7 +128,16 @@ function add(log: TurnEvent[], event: TurnEvent): number {
 		const joined = join(previous, event);
 		if (joined) {
 			// Measuring only the added text keeps a long reply from costing O(n^2).
-			if (event.type !== 'tool' && 'text' in event && !event.metadata)
+			if (
+				event.type !== 'tool' &&
+				'text' in event &&
+				!event.metadata &&
+				!(
+					event.type === 'user' &&
+					(event.attachmentSummary ||
+						(joined.type === 'user' && joined.displayText !== undefined))
+				)
+			)
 				sizes.set(
 					joined,
 					sizeOf(previous) + JSON.stringify(event.text).length - 2,

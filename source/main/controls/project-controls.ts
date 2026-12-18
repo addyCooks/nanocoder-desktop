@@ -29,6 +29,11 @@ export interface ControlSessionContext {
 }
 
 interface ProjectControlOptions {
+	confirmProvider?(
+		request:
+			| WorkspaceRequests['addProvider']
+			| WorkspaceRequests['providerSetup'],
+	): Promise<boolean>;
 	operations: ReturnType<typeof createProjectOperations>;
 	runProjectOperation: ReturnType<
 		typeof createProjectOperations
@@ -106,15 +111,33 @@ export function createProjectControls(options: ProjectControlOptions) {
 			options.getConnection(owner.id) === source.connection
 		);
 	};
-	const refresh = (projectId: string, force = false) => {
+	const scopedOffers = new WeakMap<PreparedSession, OfferState>();
+	const refresh = (projectId: string, force = false, threadId?: string) => {
 		const owner = project(projectId);
-		const state = stateFor(projectId);
+		let state = stateFor(projectId);
 		for (const [id, source] of state.sessions) {
 			if (!eligible(owner, source)) state.sessions.delete(id);
 		}
 		const perSession = [...state.sessions.values()].some(
 			source => source.connection.agent.capabilities?.perSessionModel,
 		);
+		if (perSession && threadId) {
+			const session = state.sessions.get(threadId);
+			if (!session)
+				return {
+					...state,
+					activeThreadId: null,
+					configOptions: [],
+					reason: missingOffers,
+				};
+			state = scopedOffers.get(session) ?? {
+				...state,
+				selectedThreadId: threadId,
+				activeThreadId: null,
+				fingerprint: '',
+			};
+			scopedOffers.set(session, state);
+		}
 		const followed = state.selectedThreadId ?? state.activeThreadId;
 		const previous =
 			state.activeThreadId && state.sessions.get(state.activeThreadId);
@@ -166,14 +189,40 @@ export function createProjectControls(options: ProjectControlOptions) {
 		}
 		return state;
 	};
-	const snapshot = (projectId: string, ignoreBusy = false): ProjectControls => {
-		const state = refresh(projectId);
+	const readyForSetup = (
+		projectId: string,
+		connection: NanocoderConnection | undefined,
+	) => {
+		const owner = project(projectId);
+		return (
+			!disposed &&
+			owner.trusted &&
+			owner.availability === 'available' &&
+			owner.canonicalRoot === owner.sessionCwd &&
+			connection?.agent.root === owner.canonicalRoot &&
+			options.getConnection(projectId) === connection &&
+			!operations.isBusy(projectId)
+		);
+	};
+
+	const snapshot = (
+		projectId: string,
+		ignoreBusy = false,
+		threadId?: string,
+	): ProjectControls => {
+		const state = refresh(projectId, false, threadId);
 		const reason =
 			!ignoreBusy && operations.isBusy(projectId)
 				? 'stop the running turn first'
 				: state.reason;
 		return {
 			projectId,
+			...(options.getConnection(projectId)?.providerSetup
+				? {providerSetup: true}
+				: {}),
+			...(options.getConnection(projectId)?.addProvider
+				? {canAddProvider: true}
+				: {}),
 			revision: state.revision,
 			configOptions: structuredClone(state.configOptions),
 			modelScope: state.modelScope,
@@ -245,7 +294,7 @@ export function createProjectControls(options: ProjectControlOptions) {
 	const assertRequest = (
 		request: WorkspaceRequests['setProjectConfigOption'],
 	) => {
-		const state = refresh(request.projectId, true);
+		const state = refresh(request.projectId, true, request.threadId);
 		const option = state.configOptions.find(
 			option => option.id === request.configId,
 		);
@@ -287,8 +336,53 @@ export function createProjectControls(options: ProjectControlOptions) {
 		},
 		getProjectControls({
 			projectId,
+			threadId,
 		}: WorkspaceRequests['getProjectControls']): ProjectControls {
-			return snapshot(projectId);
+			return snapshot(projectId, false, threadId);
+		},
+		async providerSetup(input: WorkspaceRequests['providerSetup']) {
+			const {projectId, request} = input;
+			const connection = options.getConnection(projectId);
+			if (!connection?.providerSetup || !readyForSetup(projectId, connection))
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Provider setup needs an idle, trusted project and a compatible Nanocoder version.',
+				);
+			if (request.action !== 'templates') {
+				if (!options.confirmProvider || !(await options.confirmProvider(input)))
+					return null;
+				if (!readyForSetup(projectId, connection)) throw changed();
+			}
+			const result = await connection.providerSetup(request).catch(() => {
+				throw new IpcFailure(
+					'AGENT_UNAVAILABLE',
+					'Check the provider name, address and credentials. Choose a unique name for each provider.',
+				);
+			});
+			if (options.getConnection(projectId) !== connection || disposed)
+				throw changed();
+			return result;
+		},
+		async addProvider(request: WorkspaceRequests['addProvider']) {
+			const {projectId, preset, model} = request;
+			const connection = options.getConnection(projectId);
+			const ready = () => readyForSetup(projectId, connection);
+			if (!connection?.addProvider || !ready() || !options.confirmProvider)
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Provider setup requires an idle, trusted project and a compatible Nanocoder version.',
+				);
+			if (!(await options.confirmProvider(request))) return false;
+			if (!ready()) throw changed();
+			try {
+				await connection.addProvider(preset, model);
+			} catch {
+				throw new IpcFailure(
+					'AGENT_UNAVAILABLE',
+					'Could not add the provider. Check your Nanocoder settings and any required environment key.',
+				);
+			}
+			return true;
 		},
 		async listStartModels({
 			projectId,
@@ -329,7 +423,12 @@ export function createProjectControls(options: ProjectControlOptions) {
 				options.getConnection(projectId) !== connection
 			)
 				throw changed();
-			return {projectId, ...list};
+			return {
+				projectId,
+				...list,
+				...(connection.providerSetup ? {providerSetup: true} : {}),
+				...(connection.addProvider ? {canAddProvider: true} : {}),
+			};
 		},
 		setProjectConfigOption: (
 			request: WorkspaceRequests['setProjectConfigOption'],
@@ -365,8 +464,12 @@ export function createProjectControls(options: ProjectControlOptions) {
 							),
 						);
 						operations.assertCurrent(lease);
-						refresh(request.projectId, true);
-						const confirmed = snapshot(request.projectId, true);
+						refresh(request.projectId, true, request.threadId);
+						const confirmed = snapshot(
+							request.projectId,
+							true,
+							request.threadId,
+						);
 						publish(request.projectId);
 						return confirmed;
 					} catch (error) {

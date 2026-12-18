@@ -76,7 +76,7 @@ async function fixture(
 		const page = await app.firstWindow();
 		expect(page.url()).toMatch(/^app:\/\/renderer\//);
 		await page
-			.getByRole('button', {name: 'switch project', exact: true})
+			.getByRole('button', {name: 'Manage projects', exact: true})
 			.click();
 		const projects = page.getByRole('dialog', {name: 'your projects'});
 		await expect(projects).toBeVisible();
@@ -156,7 +156,7 @@ test('five fresh processes expose a usable project list within the startup media
 					})) as typeof dialog.showOpenDialog;
 				});
 				await page
-					.getByRole('button', {name: 'switch project', exact: true})
+					.getByRole('button', {name: 'Manage projects', exact: true})
 					.click();
 				const projects = page.getByRole('dialog', {name: 'your projects'});
 				await expect(
@@ -246,7 +246,7 @@ test('keyboard project, palette and approval journey exposes named roles and sta
 		await accessibleControls(page);
 		await selectFolder(app, project);
 		await page
-			.getByRole('button', {name: 'switch project', exact: true})
+			.getByRole('button', {name: 'Manage projects', exact: true})
 			.press('Enter');
 		await page
 			.getByRole('dialog', {name: 'your projects'})

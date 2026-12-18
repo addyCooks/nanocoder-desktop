@@ -33,6 +33,8 @@ export interface FollowUpReservation {
 }
 
 export interface ComposerStateService {
+	setDraftPresence(request: ComposerRequests['setDraftPresence']): null;
+	unsentText(quitting: boolean): {drafts: boolean; followUps: boolean};
 	get(request: ComposerRequests['get']): ComposerThreadState;
 	queueFollowUp(
 		request: ComposerRequests['queueFollowUp'],
@@ -143,6 +145,7 @@ export function createComposerStateService(
 	const entries = new Map<string, ThreadEntry>();
 	const cancellingTurns = new Set<string>();
 	let storedBytes = 0;
+	let draftPresent = false;
 
 	const pruneIfEmpty = (key: string) => {
 		const entry = entries.get(key);
@@ -264,6 +267,21 @@ export function createComposerStateService(
 	};
 
 	return {
+		setDraftPresence({present}) {
+			draftPresent = present;
+			return null;
+		},
+		unsentText(quitting) {
+			let drafts = draftPresent;
+			let followUps = false;
+			if (quitting) {
+				for (const entry of entries.values()) {
+					drafts ||= entry.stashes.length > 0 || entry.citations.length > 0;
+					followUps ||= entry.followUp !== null;
+				}
+			}
+			return {drafts, followUps};
+		},
 		get({projectId, threadId}) {
 			return viewOf(entries.get(keyOf(projectId, threadId)));
 		},
@@ -559,6 +577,7 @@ export function createComposerStateService(
 				if (entry.projectId === projectId) removeThread(key);
 		},
 		dispose() {
+			draftPresent = false;
 			entries.clear();
 			cancellingTurns.clear();
 			storedBytes = 0;

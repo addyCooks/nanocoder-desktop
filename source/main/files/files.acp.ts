@@ -347,3 +347,19 @@ test('GIT-12 with autoCommit on, the commit Nanocoder makes during the turn is l
 		files?.dispose();
 	}
 });
+
+test('CHAT-16 an image reaches the scripted provider as an image', async t => {
+	const data =
+		'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aKGQAAAAASUVORK5CYII=';
+	const {requests} = await turn('visual', [{text: 'received'}], {
+		blocks: root =>
+			attachmentBlocks(
+				root,
+				[{kind: 'image', mimeType: 'image/png', data}],
+				true,
+			),
+	});
+	const seen = seenByModel(requests);
+	t.true(seen.includes('image_url'));
+	t.true(seen.includes(data));
+});

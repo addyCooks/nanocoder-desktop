@@ -220,7 +220,21 @@ async function openStore(options: StoreOptions): Promise<DesktopStore> {
 				"UPDATE agent_run SET status = 'interrupted' WHERE status IN ('pending', 'running')",
 			)
 			.run();
-		return createStore(database, recoveredFrom);
+		const store = createStore(database, recoveredFrom);
+		const discarded = database
+			.prepare(
+				"DELETE FROM thread WHERE nanocoder_session_id IS NULL AND run_state = 'new' AND title = 'new thread' AND title_manually_set = 0 AND archive_state = 'active' AND removal_expires_at IS NULL RETURNING id",
+			)
+			.all();
+		if (discarded.length) {
+			const ids = new Set(discarded.map(row => row.id));
+			const ui = store.getUiState();
+			store.updateUiState({
+				activeThreadId: ids.has(ui.activeThreadId) ? null : ui.activeThreadId,
+				openThreadIds: ui.openThreadIds.filter(id => !ids.has(id)),
+			});
+		}
+		return store;
 	} catch (error) {
 		database?.close();
 		if (error instanceof IpcFailure) throw error;

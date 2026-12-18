@@ -87,6 +87,7 @@ export const projectHydrationHarness = {
 					onNew() {},
 					onFiles() {},
 					onImport() {},
+					onArchives() {},
 					onOpen: () => setOpen(true),
 				}),
 				open

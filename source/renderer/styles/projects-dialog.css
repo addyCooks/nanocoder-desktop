@@ -18,10 +18,6 @@
 	cursor: pointer;
 }
 
-.project-switch:hover {
-	background: var(--colors-surface-elevated);
-}
-
 .project-switch-name,
 .project-switch-root {
 	overflow: hidden;

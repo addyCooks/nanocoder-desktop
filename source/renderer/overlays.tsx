@@ -276,6 +276,7 @@ export function OverlayProvider({
 		onRegionFocus,
 		onSelectTheme,
 	});
+	const menuAnchor = useRef<HTMLElement | null>(null);
 	const returnFocus = useRef<(() => void) | null>(null);
 	const closingFocus = useRef<Element | null>(null);
 	const notifications = useRef<ReturnType<typeof toastQueue> | null>(null);
@@ -372,6 +373,14 @@ export function OverlayProvider({
 			if (showsSettings(request)) setThemeError('');
 			if (!dialog.current?.open) {
 				const target = opener === undefined ? document.activeElement : opener;
+				if (
+					typeof request === 'object' &&
+					request.kind === 'thread-menu' &&
+					opener?.matches('.thread-open')
+				) {
+					menuAnchor.current = opener;
+					opener.dataset.menuAnchor = 'true';
+				}
 				returnFocus.current = focusReturn(
 					target instanceof HTMLElement ? target : null,
 					document.querySelector<HTMLButtonElement>(
@@ -666,6 +675,8 @@ export function OverlayProvider({
 				aria-label={current ? dialogLabel(current) : 'command palette'}
 				onClose={() => {
 					if (dialog.current?.open) return;
+					if (menuAnchor.current) delete menuAnchor.current.dataset.menuAnchor;
+					menuAnchor.current = null;
 					const restore = returnFocus.current;
 					returnFocus.current = null;
 					const active = document.activeElement;

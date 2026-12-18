@@ -24,12 +24,24 @@ function toControls(
 	list: StartModels,
 	chosen: StartSelection | undefined,
 ): ProjectControls {
+	if (list.providerSetup && !list.providers.length)
+		return {
+			projectId,
+			providerSetup: true,
+			revision: '',
+			modelScope: 'thread',
+			threadId,
+			modelGate: {enabled: false, reason: 'Add a provider to send a message.'},
+			configOptions: [],
+		};
 	const model =
 		chosen?.model && list.models.includes(chosen.model)
 			? chosen.model
 			: list.model;
 	return {
 		projectId,
+		...(list.providerSetup ? {providerSetup: true} : {}),
+		...(list.canAddProvider ? {canAddProvider: true} : {}),
 		revision: '',
 		modelScope: 'thread',
 		threadId,
@@ -75,6 +87,7 @@ export function createStartModelsController(options: {
 		projectId: string,
 		threadId: string,
 		provider?: string,
+		requestedModel?: string,
 	): Promise<StartModels | null> => {
 		const scope = ++generation;
 		update({loading: true, error: null});
@@ -84,25 +97,37 @@ export function createStartModelsController(options: {
 				...(provider ? {provider} : {}),
 			});
 			if (disposed || scope !== generation) return null;
-			if (!result.ok || result.value.projectId !== projectId) {
+			if (
+				!result.ok ||
+				result.value.projectId !== projectId ||
+				(provider !== undefined && result.value.provider !== provider) ||
+				(requestedModel !== undefined &&
+					!result.value.models.includes(requestedModel))
+			) {
 				update({
-					controls: null,
 					error: result.ok ? 'models are unavailable' : result.error.message,
 				});
 				return null;
 			}
-			update({
-				controls: toControls(
-					projectId,
-					threadId,
-					result.value,
-					held.get(key(projectId, threadId)),
-				),
-			});
+			const at = key(projectId, threadId);
+			const previous = held.get(at);
+			const list = result.value;
+			if (provider !== undefined)
+				held.set(at, {
+					provider: list.provider,
+					model:
+						requestedModel ??
+						(previous?.provider === list.provider &&
+						previous.model &&
+						list.models.includes(previous.model)
+							? previous.model
+							: list.model),
+				});
+			update({controls: toControls(projectId, threadId, list, held.get(at))});
 			return result.value;
 		} catch {
 			if (!disposed && scope === generation)
-				update({controls: null, error: 'models are unavailable'});
+				update({error: 'models are unavailable'});
 			return null;
 		} finally {
 			if (!disposed && scope === generation) update({loading: false});
@@ -131,13 +156,17 @@ export function createStartModelsController(options: {
 				held.get(key(projectId, threadId))?.provider,
 			);
 		},
-		reload: async () => {
-			if (state.projectId && state.threadId)
-				await load(
-					state.projectId,
-					state.threadId,
-					held.get(key(state.projectId, state.threadId))?.provider,
-				);
+		reload: async (added?: string, model?: string) => {
+			const {projectId, threadId} = state;
+			if (!projectId || !threadId) return null;
+			const at = key(projectId, threadId);
+			const result = await load(
+				projectId,
+				threadId,
+				added ?? held.get(at)?.provider,
+				model,
+			);
+			return result ? (held.get(at)?.model ?? result.model) : null;
 		},
 		setConfig: async (
 			id: ProjectConfigSelect['id'],
@@ -152,14 +181,8 @@ export function createStartModelsController(options: {
 			const at = key(projectId, threadId);
 			if (id === 'provider') {
 				if (offered.currentValue === value) return false;
-				held.set(at, {provider: value});
-				const list = await load(projectId, threadId, value);
-				if (!list) {
-					held.delete(at);
-					return false;
-				}
-				held.set(at, {provider: list.provider, model: list.model});
-				return true;
+
+				return !!(await load(projectId, threadId, value));
 			}
 			if (id !== 'model') return false;
 			const provider = controls.configOptions.find(
@@ -194,6 +217,8 @@ function listFrom(controls: ProjectControls, model: string): StartModels {
 	const models = controls.configOptions.find(o => o.id === 'model');
 	return {
 		projectId: controls.projectId,
+		...(controls.providerSetup ? {providerSetup: true} : {}),
+		...(controls.canAddProvider ? {canAddProvider: true} : {}),
 		providers: provider?.options.map(o => o.value) ?? [],
 		provider: provider?.currentValue ?? '',
 		model,

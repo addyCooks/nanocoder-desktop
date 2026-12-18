@@ -1,6 +1,7 @@
 import type {BrowserApi} from '@/shared/browser';
 import type {ComposerApi} from '@/shared/composer';
 import type {FilesApi} from '@/shared/files';
+import type {GitActionApi} from '@/shared/git-actions';
 import type {
 	AppInfo,
 	ConnectResult,
@@ -20,12 +21,22 @@ export type WorkspaceApi = {
 	) => Promise<IpcResult<WorkspaceValues[K]>>;
 };
 
+import type {CheckpointApi} from '@/shared/checkpoints';
 export interface DesktopApi extends WorkspaceApi {
+	gitAction: GitActionApi;
+	checkpoint: CheckpointApi;
 	composer: ComposerApi;
 	files: FilesApi;
 	review: ReviewApi;
 	terminal: TerminalApi;
 	browser: BrowserApi;
+	onDictationPartial?(
+		listener: (value: {id: string; text: string}) => void,
+	): () => void;
+	dictation?(request: {
+		id: string;
+		action: 'start' | 'finish' | 'cancel';
+	}): Promise<IpcResult<string | null>>;
 	getAppInfo(): Promise<IpcResult<AppInfo>>;
 	writeClipboard(request: {text: string}): Promise<IpcResult<null>>;
 	getNanocoderRuntime(): Promise<IpcResult<NanocoderRuntime>>;

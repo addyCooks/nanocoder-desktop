@@ -17,8 +17,6 @@ import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {turnEnded} from './qa/turn-state';
 
-const restoring =
-	'restoring saved history; sending and controls will be available when it finishes';
 const failed = 'Nanocoder could not resume the session';
 const missing =
 	"Nanocoder no longer has this chat's history. By default it deletes chats not opened for 30 days, and the oldest once there are more than 100. You can change this in Nanocoder's session settings.";
@@ -176,7 +174,20 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 					),
 				)
 				.toContain('begin');
-			await expect(page.locator('.composer-hint-row')).toContainText(restoring);
+			const area = page.locator('.shell-stream-scroll');
+			const spinner = area.locator('.ui-loading-mark');
+			await expect(spinner).toBeVisible();
+			await expect(page.locator('.composer-hint-row')).toHaveCount(0);
+			const rect = await area.boundingBox();
+			const mark = await spinner.boundingBox();
+			if (!rect || !mark)
+				throw new Error('Missing conversation or loading indicator');
+			expect(
+				Math.abs(mark.x + mark.width / 2 - rect.x - rect.width / 2),
+			).toBeLessThan(4);
+			expect(
+				Math.abs(mark.y + mark.height / 2 - rect.y - rect.height / 2),
+			).toBeLessThan(4);
 			await expect(input).toBeEnabled();
 			await input.fill('editable memory-only draft');
 			await input.press('Enter');
@@ -237,6 +248,7 @@ for (const outcome of ['complete', 'fail', 'missing'] as const) {
 				() => (window as unknown as GateWindow).replayRestart,
 			);
 			expect(restarted?.ok).toBe(true);
+			await expect(spinner).toHaveCount(0);
 			expect(restarted?.ok && restarted.value.status).toBe('ready');
 			if (outcome !== 'complete') {
 				if (outcome === 'missing') {

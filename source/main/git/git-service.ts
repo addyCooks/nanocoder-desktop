@@ -1,3 +1,4 @@
+import {createHmac, randomBytes} from 'node:crypto';
 import {refuseGitFolder} from '@/main/files/file-service';
 import {FILE_LIMITS} from '@/main/files/limits';
 import {authorisedRoot} from '@/main/files/project-access';
@@ -61,6 +62,7 @@ const OWNERSHIP = /dubious ownership|unsafe repository/iu;
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/gu;
 
 export class GitService {
+	private readonly selectionKey = randomBytes(32);
 	private readonly cache = new Map<string, Cached>();
 	private readonly reviewCache = new WeakMap<
 		GitStatus & {available: true},
@@ -120,7 +122,7 @@ export class GitService {
 		return work;
 	}
 
-	// Only Review needs line counts. Reuse one pair of bounded numstat reads for
+	// Only Review needs line counts. Reuse bounded numstat reads for
 	// the lifetime of this status snapshot, independently of tree decorations.
 	async reviewStatus(projectId: string): Promise<GitStatus> {
 		const status = await this.status(projectId);
@@ -128,9 +130,18 @@ export class GitService {
 		const cwd = await authorisedRoot(this.options.project(projectId));
 		const cached = this.reviewCache.get(status);
 		if (cached) return cached;
-		const counts = async (side: 'staged' | 'unstaged') => {
+		const counts = async (side: 'staged' | 'unstaged' | 'net') => {
 			const paths = new Map<string, LineCounts>();
-			if (!status.entries.some(entry => entry[side] !== 'none')) return paths;
+			if (side === 'net') {
+				if (
+					!status.head ||
+					!status.entries.some(
+						entry => entry.staged !== 'none' && entry.unstaged !== 'none',
+					)
+				)
+					return paths;
+			} else if (!status.entries.some(entry => entry[side] !== 'none'))
+				return paths;
 			const result = await this.run()(
 				{
 					git: status.git.path,
@@ -147,7 +158,11 @@ export class GitService {
 					'--no-ext-diff',
 					'--no-textconv',
 					'--ignore-submodules=all',
-					...(side === 'staged' ? ['--cached'] : []),
+					...(side === 'staged'
+						? ['--cached']
+						: side === 'net'
+							? ['HEAD']
+							: []),
 					'--',
 					'.',
 				],
@@ -171,18 +186,25 @@ export class GitService {
 			}
 			return paths;
 		};
-		const work = Promise.all([counts('staged'), counts('unstaged')]).then(
-			([staged, unstaged]) => ({
-				...status,
-				entries: status.entries.map(entry => ({
-					...entry,
-					stagedCounts: staged.get(entry.path),
-					unstagedCounts: unstaged.get(entry.path),
-				})),
-			}),
-		);
+		const work = Promise.all([
+			counts('staged'),
+			counts('unstaged'),
+			counts('net'),
+		]).then(([staged, unstaged, net]) => ({
+			...status,
+			entries: status.entries.map(entry => ({
+				...entry,
+				netCounts: net.get(entry.path),
+				stagedCounts: staged.get(entry.path),
+				unstagedCounts: unstaged.get(entry.path),
+			})),
+		}));
 		this.reviewCache.set(status, work);
 		return work;
+	}
+
+	async freshStatus(projectId: string) {
+		return this.scan(await authorisedRoot(this.options.project(projectId)));
 	}
 
 	private async scan(root: string): Promise<GitStatus> {
@@ -347,12 +369,13 @@ export class GitService {
 		projectId: string,
 		input: string,
 		staged: boolean,
+		freshStatus?: GitStatus,
 	): Promise<ReviewDiff> {
 		const project = this.options.project(projectId);
 		const root = await authorisedRoot(project);
 		relativeSegments(input);
 		if (!input) throw new IpcFailure('VALIDATION', 'Choose a file to compare');
-		const status = await this.status(projectId);
+		const status = freshStatus ?? (await this.status(projectId));
 		if (!status.available) throw new IpcFailure('UNAVAILABLE', status.reason);
 		const entries = status.entries.filter(
 			candidate => candidate.path === input,
@@ -391,6 +414,9 @@ export class GitService {
 				'--no-ext-diff',
 				'--no-textconv',
 				'--no-color',
+				'--full-index',
+				'--src-prefix=a/',
+				'--dst-prefix=b/',
 				'-M',
 				'--',
 				...paths,
@@ -427,7 +453,41 @@ export class GitService {
 				kind: 'binary',
 				reason: 'This is a binary file, so there is no text diff.',
 			};
-		return {path: input, staged, kind: 'text', diff, ...countLines(diff)};
+		const value: ReviewDiff = {
+			path: input,
+			staged,
+			kind: 'text',
+			diff,
+			...countLines(diff),
+		};
+		if (
+			status.head &&
+			!entry.oldPath &&
+			!entry.conflicted &&
+			!entry.untracked &&
+			entry.staged !== 'added' &&
+			(staged ? entry.staged : entry.unstaged) === 'modified' &&
+			Buffer.from(diff).equals(result.stdout) &&
+			!diff.includes('\0') &&
+			/^diff --git [^\n]+\nindex [a-f0-9]+\.\.[a-f0-9]+ 100(?:644|755)\n/u.test(
+				diff,
+			)
+		) {
+			value.selectionId = createHmac('sha256', this.selectionKey)
+				.update(
+					JSON.stringify([
+						projectId,
+						root,
+						status.head,
+						status.branch,
+						input,
+						staged,
+					]),
+				)
+				.update(result.stdout)
+				.digest('hex');
+		}
+		return value;
 	}
 
 	// Compares one file as it is now with text held in memory (GIT-09). The before-image goes to Git on

@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import {realpathSync} from 'node:fs';
 import test from 'ava';
 import {IpcFailure} from '@/main/ipc/handle-request';
@@ -82,7 +83,10 @@ function resumeFixture(t: Parameters<typeof threadHistoryFixture>[0]) {
 		return stored;
 	};
 	const coordinator = createResumeCoordinator({
-		store: {retention: {get: () => undefined, set: () => {}}} as never,
+		store: {
+			retention: {get: () => undefined, set: () => {}},
+			threadHistory: f.repository,
+		} as never,
 		operations,
 		supervisor: {getConnection: () => connection},
 		recorder,
@@ -284,6 +288,22 @@ test('CHAT-09 another resume failure marks the thread failed with its message', 
 	f.save({...f.stored(), runState: 'ready'});
 	f.coordinator.markResumeFailure(request, new Error('boom'));
 	t.is(f.stored().viewOnlyReason, 'Nanocoder could not resume this thread');
+});
+
+test('CHAT-08 a failed resume keeps an interruption for the next replay', t => {
+	const f = resumeFixture(t);
+	f.repository.apply(f.scope, f.patch);
+	const request = {projectId: f.project.id, threadId: f.stored().id};
+	f.save({...f.stored(), runState: 'interrupted'});
+	f.coordinator.markResumeFailure(request, new Error('boom'));
+	t.is(f.stored().runState, 'failed');
+	f.recorder.commitReplay(f.stored(), history, lease(), randomUUID(), () =>
+		t.fail(),
+	);
+	t.like(f.recorder.log(f.stored().id)?.events.at(-1), {
+		type: 'notice',
+		title: 'the previous turn was interrupted',
+	});
 });
 
 test('ACP-06 prepared sessions are kept per thread and cleared when the thread is forgotten', async t => {

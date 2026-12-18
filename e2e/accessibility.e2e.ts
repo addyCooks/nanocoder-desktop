@@ -23,6 +23,7 @@ import {
 } from './qa/accessibility';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
+import {openWorkbenchTab} from './qa/workbench';
 
 const root = path.resolve(import.meta.dirname, '..');
 let work: string;
@@ -164,7 +165,7 @@ const areas: Array<{
 	{
 		name: 'files',
 		open: async () => {
-			await page.getByRole('button', {name: 'Toggle workbench'}).click();
+			await openWorkbenchTab(page, 'files');
 			await expect(page.getByRole('tab', {name: 'files'})).toBeVisible();
 		},
 		close: async () => {},
@@ -172,7 +173,7 @@ const areas: Array<{
 	{
 		name: 'review',
 		open: async () => {
-			await page.getByRole('tab', {name: 'review'}).click();
+			await openWorkbenchTab(page, 'review');
 			await expect(page.getByRole('tab', {name: 'review'})).toHaveAttribute(
 				'aria-selected',
 				'true',
@@ -183,7 +184,7 @@ const areas: Array<{
 	{
 		name: 'browser',
 		open: async () => {
-			await page.getByRole('tab', {name: 'browser'}).click();
+			await openWorkbenchTab(page, 'browser');
 			await expect(page.getByRole('tab', {name: 'browser'})).toHaveAttribute(
 				'aria-selected',
 				'true',
@@ -194,7 +195,7 @@ const areas: Array<{
 	{
 		name: 'terminal',
 		open: async () => {
-			await page.getByRole('button', {name: 'open terminal'}).click();
+			await openWorkbenchTab(page, 'terminal');
 			await expect(
 				page.getByRole('button', {name: 'close terminal panel'}),
 			).toBeVisible();
@@ -232,7 +233,7 @@ test('A11Y-01 the keyboard can move through and out of chat, files, review, brow
 });
 
 test('A11Y-01 TERM-11 the terminal documents its escape key on screen and to assistive technology, and the key works', async () => {
-	await page.getByRole('button', {name: 'open terminal'}).click();
+	await openWorkbenchTab(page, 'terminal');
 	await expect(
 		page.getByText('ctrl+shift+tab leaves terminal focus'),
 	).toBeVisible();
@@ -282,7 +283,7 @@ for (const opener of [
 	'command palette',
 	'usage and stats',
 	'settings',
-	'switch project',
+	'Manage projects',
 	'thread actions',
 	'Thread details',
 ]) {

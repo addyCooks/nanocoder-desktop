@@ -280,35 +280,40 @@ test('model controls use the confirmed provider response and remain available on
 	).toBe(1);
 });
 
-test('reasoning effort offers only the levels Nanocoder sent, names the level on its pill and resets with the model (CHAT-10 ACP-14)', async () => {
+test('reasoning effort offers only the levels Nanocoder sent, opens inside the model menu and resets with the model (CHAT-10 ACP-14)', async () => {
 	const input = page.getByRole('textbox', {name: 'message', exact: true});
 	await input.fill('fixture request');
 	await input.press('Enter');
 	const model = page.getByRole('combobox', {
 		name: /^model for every thread in project/,
 	});
-	const effort = page.getByRole('combobox', {
-		name: /^reasoning effort for every thread in project/,
-	});
-	await expect(effort).toBeEnabled();
-	await expectValue(effort, 'default');
-	await expect(effort).toHaveText('default effort');
-	await effort.click();
-	const list = effort.locator('xpath=..').getByRole('listbox');
+	await expect(page.locator('.composer-effort')).toHaveCount(0);
+	await choose(model, {label: 'Effort Default'});
+	const list = page.getByRole('listbox', {name: 'Effort'});
 	await expect(list.getByRole('option')).toHaveText([
-		'Defaultthe provider decides',
-		'Lowquicker, lighter reasoning',
-		'Mediumbalanced speed and depth',
-		'Highdeeper, slower reasoning',
+		'Default',
+		'Low',
+		'Medium',
+		'High',
 	]);
-	await list.locator('[role="option"][data-value="high"]').click();
-	await expectValue(effort, 'high');
-	await expect(effort).toHaveText('high effort');
+	const parent = page.getByRole('listbox', {name: /^model for/});
+	await expect(list).toBeInViewport();
+	const rect = await list.boundingBox();
+	const models = await parent.boundingBox();
+	expect(rect && models && rect.x + rect.width <= models.x + 1).toBeTruthy();
+	await model.press('Escape');
+	await expect(list).toBeHidden();
+	await expect(parent).toBeVisible();
+	await model.press('End');
+	await model.press('ArrowLeft');
+	await expect(list).toBeVisible();
+	await list.locator('[data-value="high"]').click();
+	await expect(model).toHaveAttribute('title', 'high effort');
 	const other =
 		(await model.getAttribute('data-value')) === 'old' ? 'confirmed' : 'old';
 	await choose(model, other);
 	await expectValue(model, other);
-	await expectValue(effort, 'default');
+	await expect(model).toHaveAttribute('title', 'default effort');
 });
 
 test('native yolo cancellation is the default and accepted pending yolo is never restored on restart (DEC-31)', async () => {
@@ -385,7 +390,7 @@ test('native yolo cancellation is the default and accepted pending yolo is never
 		expect([call.defaultId, call.cancelId]).toEqual([0, 0]);
 });
 
-test('New Thread preserves an empty confirmed yolo draft and focuses a fresh draft with the project mode', async () => {
+test('New Thread hides an empty confirmed yolo draft and focuses a fresh draft with the project mode', async () => {
 	await app.evaluate(({dialog}) => {
 		dialog.showMessageBox = (async () => ({
 			response: 1,
@@ -415,10 +420,7 @@ test('New Thread preserves an empty confirmed yolo draft and focuses a fresh dra
 	await expect.poll(activeThread).not.toBe(original);
 	await expect(input).toHaveValue('');
 	await expectValue(mode, 'normal');
-	await page
-		.locator(`.thread-row[data-thread-id="${original}"] .thread-open`)
-		.click();
-	await expectValue(mode, 'yolo');
+	await expect(page.locator('.thread-row')).toHaveCount(0);
 	const drafts = await page.evaluate(async () => {
 		const {desktop} = window as unknown as {desktop: DesktopApi};
 		const ui = await desktop.getUiState({});
@@ -496,12 +498,19 @@ test('inactive composer controls and reasons retain readable contrast in both th
 		await expect(
 			page
 				.locator('.composer-hint-row')
-				.getByText('Nanocoder is not ready. retry before sending.', {
+				.getByText('Nanocoder is disconnected.', {
 					exact: true,
 				}),
 		).toHaveCSS('opacity', '1');
 		expect(await visibleTextContrast(page, theme)).toEqual([]);
 	}
+	await page
+		.getByRole('button', {name: 'Reconnect', exact: true})
+		.click({timeout: 3000});
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeEnabled();
+	await expect(input).toHaveValue('keep this unsent draft');
 });
 
 test('an unprompted current config notification updates the mounted selection and revision without another read (ACP-14)', async () => {

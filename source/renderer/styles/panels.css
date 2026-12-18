@@ -1,6 +1,5 @@
 .shell-project-rail,
-.shell-workbench,
-.shell-bottom-panel {
+.shell-workbench {
 	position: relative;
 }
 
@@ -42,10 +41,6 @@
 	left: 0;
 }
 
-.shell-bottom-resize {
-	top: 0;
-}
-
 .resize-handle::after {
 	content: "";
 	position: absolute;
@@ -56,7 +51,7 @@
 .resize-handle--x::after {
 	top: 0;
 	bottom: 0;
-	width: 2px;
+	width: 1px;
 }
 
 .shell-rail-resize::after {
@@ -71,13 +66,16 @@
 	left: 0;
 	right: 0;
 	top: 0;
-	height: 2px;
+	height: 1px;
 }
 
 .resize-handle:hover::after,
-.resize-handle[data-dragging]::after,
-.resize-handle:focus-visible::after {
-	background: var(--colors-primary);
+.resize-handle[data-dragging]::after {
+	background: var(--colors-stroke);
+}
+
+.resize-handle:focus-visible:not([data-dragging])::after {
+	background: var(--focus-ring);
 }
 
 .resize-handle:focus-visible {
@@ -88,16 +86,7 @@
 	user-select: none;
 }
 
-@media (max-width: 1050px) {
-	.app-shell {
-		grid-template-columns: var(--shell-rail-width, 232px) minmax(0, 1fr);
-	}
-}
-
 @media (max-width: 840px) {
-	.app-shell {
-		grid-template-columns: var(--shell-rail-width, 212px) minmax(0, 1fr);
-	}
 	.shell-workbench {
 		flex-basis: 100%;
 	}
@@ -159,7 +148,7 @@
 }
 
 .dropdown-trigger:focus-visible {
-	outline: 2px solid var(--colors-primary);
+	outline: 2px solid var(--focus-ring);
 	outline-offset: 0;
 }
 

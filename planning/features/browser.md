@@ -17,7 +17,7 @@ A user-visible preview for a running application or a reference page. The user c
 | BRW-01 | A dedicated `WebContentsView` with a persistent partition for each profile (`DEC-49`), sandboxed, with no Node, preload or desktop IPC. | Decided ([whitepaper][wp-browser-sec]) |
 | BRW-02 | Open from a clicked chat or terminal URL or an address bar; back, forward, reload, stop. | Decided ([whitepaper][wp-browser]) |
 | BRW-03 | Localhost by default; public HTTP(S) only after the user enables it in settings. | Decided ([whitepaper][wp-browser]) |
-| BRW-04 | Expose the current origin and loading and security state. | Decided ([whitepaper][wp-browser]) |
+| BRW-04 | Expose the current origin and loading and security state. Each Page or URL opened from New tab has separate history. Show its title and a small raster site icon on the tab, with hostname and globe fallbacks. | Decided ([whitepaper][wp-browser]) |
 | BRW-05 | Browser profiles separate from the user's normal browser: a persistent Default, named profiles and an in-memory Incognito, with each project starting on its own persistent profile. | Decided ([whitepaper][wp-browser]); profile model in `DEC-49` |
 | BRW-06 | Visible downloads with destination confirmation. | Decided ([whitepaper][wp-browser]) |
 | BRW-07 | Default-deny browser permissions, popups, external protocols and file uploads (`SEC-10`). | Decided ([whitepaper][wp-browser]) |
@@ -32,7 +32,7 @@ A user-visible preview for a running application or a reference page. The user c
 | BRW-16 | Agent control of public sites only while the session is in `normal` mode; localhost in every mode. | Decided (`DEC-15`); built in phase 3.9 |
 | BRW-17 | Advertise agent browser control only when the adapter and the browser view are both ready; otherwise it is unavailable, with no privileged fallback. | Decided ([whitepaper][wp-arch]). Built as: the server only while it runs (phase 3.7), and a check of the view on every call (phase 3.8), because a session's tool list is fixed |
 | BRW-18 | Nanocoder's built-in `browser` tool stays available beside the in-app browser, under Nanocoder's own approvals. The public-site rules (`BRW-03`, `BRW-16`) cover the in-app browser only, and a desktop setting turns Nanocoder's browser off for a session. | Decided (`DEC-48`); released in Nanocoder 1.32.0; built in phase 3.10, off by default |
-| BRW-19 | Annotations: select an element or region, record URL, viewport, selector or rectangle and comment, send to chat. User-authored annotations work even with agent control off. | Decided as a follow-up, not v1 ([whitepaper][wp-browser]) |
+| BRW-19 | Capture the visible page, circle a detail or mark a rectangle, add a comment and review before attaching the whole image. No page script or agent control is required. | Region marking implemented. Selector metadata deferred. |
 | BRW-20 | Pages that need the user's regular profile open externally without agent control. | Decided ([whitepaper][wp-browser-sec]). Met by the user's "open outside" (`BRW-09`); no agent tool opens a page outside the app |
 
 ## Find in the current page
@@ -131,7 +131,7 @@ IDs. The native page keeps its sandbox and has no preload or desktop IPC
 - **Denied by default (`BRW-07`, `SEC-10`).** Every permission request and check is refused without a prompt, so camera, microphone, location and notifications never ask. A popup is denied and leaves a notice in the panel. A link or redirect to a non-web scheme (`mailto:` and the like) is refused by the origin policy and never reaches the operating system. The File System Access pickers (`showOpenFilePicker`, `showSaveFilePicker`, `showDirectoryPicker`) are removed from the view.
 - **Uploads, a known limit.** Electron has no hook for the native chooser behind `<input type="file">`, and a preload is not allowed (`SEC-12`). A page can therefore still open that operating system dialog, but it only receives a file the user picked there. Agent-driven uploads do not exist (see the typed operations) and stay deferred.
 - **Downloads (`BRW-06`).** A download follows the same origin policy as a page, including `blob:` addresses, and a refused one is cancelled before anything is saved. The file name is made safe, and the operating system's save dialog opens at the downloads folder, so the user confirms the destination every time. The last five downloads show in the panel with their state.
-- **Profiles (`BRW-05`, `DEC-49`).** Each project starts on its own persistent profile. Both the browser panel and the Browser section in Settings (#71) can switch it to the shared Default, a named profile or incognito, which is an in-memory partition wiped when its page closes. Switching closes the current page. Named profiles are created, removed and cleared from either entry point through the same main-process actions.
+- **Profiles (`BRW-05`, `DEC-49`).** Each project starts on its own persistent profile. Both the browser panel and the Browser section in Settings (#71) can switch it to the shared Default, a named profile or incognito, which is an in-memory partition wiped when its last page closes. Switching closes the current page. Named profiles are created, removed and cleared from either entry point through the same main-process actions.
 - **Clearing data (`BRW-08`).** Clearing a profile asks first, then removes its cookies, storage and cache and closes any page using it. Removing a named profile does the same and sends its projects back to their own profile. Removing a project leaves its profile alone.
 - **Open outside (`BRW-09`, `SEC-16`).** The address is taken from the browser's own state, never from the renderer, only `http:` and `https:` are accepted, and a native question shows the exact address with Cancel as the default.
 
@@ -181,7 +181,7 @@ IDs. The native page keeps its sandbox and has no preload or desktop IPC
 
 ## Explicit deferrals
 
-Annotations (`BRW-19`), multiple tabs, browser extensions, raw CDP, arbitrary JavaScript, file uploads by the agent, blocking the plain file chooser (no Electron hook), unrestricted computer use.
+Element selectors for annotations (`BRW-19`), multiple tabs, browser extensions, raw CDP, arbitrary JavaScript, file uploads by the agent, blocking the plain file chooser (no Electron hook), unrestricted computer use.
 
 ## Edge cases and failure modes
 

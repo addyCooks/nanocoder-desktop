@@ -286,3 +286,28 @@ test('TERM-07 trimmed terminal output reports where the kept text starts', async
 	});
 	t.is(model.getState().outputStart, 0);
 });
+
+test('TERM-01 the shell starts at the measured panel width', async t => {
+	const {model, calls} = fixture();
+	await model.select('one');
+	await model.resize(52, 38);
+	await model.action('start');
+	t.deepEqual(calls, ['resize:52:38', 'start']);
+});
+
+test('TERM-14 explicit connection starts a new client without writing input or retaining the target', async t => {
+	const requests: unknown[] = [];
+	const {model, calls} = fixture({
+		start: async request => {
+			requests.push(request);
+			return {ok: true, value: snapshot()};
+		},
+	});
+	await model.select('one');
+	const connection = {kind: 'docker' as const, target: 'worker_1'};
+	t.true(await model.action(connection));
+	t.true(await model.action('start'));
+	t.deepEqual(requests, [{projectId: 'one', connection}, {projectId: 'one'}]);
+	t.deepEqual(calls, []);
+	model.dispose();
+});

@@ -8,7 +8,7 @@ export interface ExitGuardOptions {
 	enabled(): boolean;
 	// Projects with a turn that is running or waiting for the user.
 	unfinished(): readonly string[];
-	confirm(projectIds: readonly string[]): Promise<ExitChoice>;
+	confirm(projectIds: readonly string[], scope: string): Promise<ExitChoice>;
 	// Calls back whenever any project's activity changes; returns a function that stops it.
 	onChange(listener: () => void): () => void;
 }
@@ -23,7 +23,7 @@ export function createExitGuard(options: ExitGuardOptions) {
 	const ask = (ids: readonly string[], proceed: () => void, scope: string) => {
 		prompting = true;
 		options
-			.confirm(ids)
+			.confirm(ids, scope)
 			.catch((): ExitChoice => 'stay')
 			.then(choice => {
 				prompting = false;

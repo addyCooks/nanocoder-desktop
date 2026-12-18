@@ -125,6 +125,8 @@ export function TerminalView(props: {
 				rows: 8,
 				scrollback: 10_000,
 				cursorBlink: false,
+				cursorStyle: 'block',
+				cursorInactiveStyle: 'block',
 				fontWeight: 'normal',
 				fontWeightBold: 'normal',
 				allowProposedApi: true, // SearchAddon uses registerDecoration.
@@ -146,10 +148,10 @@ export function TerminalView(props: {
 					css.getPropertyValue('--components-terminal-line-height'),
 				);
 				terminal.options.theme = {
-					background: color('surface-panel'),
+					background: color('surface'),
 					foreground: color('on-surface'),
-					cursor: color('primary'),
-					cursorAccent: color('surface-panel'),
+					cursor: color('on-surface'),
+					cursorAccent: color('surface'),
 					selectionBackground: color('primary-soft'),
 					selectionForeground: color('on-surface'),
 					black: color('on-surface-muted'),
@@ -279,8 +281,8 @@ export function TerminalView(props: {
 			sync.current = () => {
 				terminal.options.disableStdin = !latest.current.running;
 				terminal.options.screenReaderMode = latest.current.screenReader;
-				output?.update(latest.current.output, latest.current.outputStart);
 				fit();
+				output?.update(latest.current.output, latest.current.outputStart);
 			};
 			resize = new ResizeObserver(() => {
 				cancelAnimationFrame(frame);

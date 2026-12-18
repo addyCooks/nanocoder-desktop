@@ -5,6 +5,29 @@ import path from 'node:path';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {canonicalPath, isInside} from '@/main/paths';
 
+import {
+	connectionArgs,
+	type TerminalConnection,
+} from '@/shared/terminal-connection';
+
+function clientPaths(
+	kind: TerminalConnection['kind'],
+	platform: NodeJS.Platform,
+): string[] {
+	if (platform === 'win32')
+		return [
+			kind === 'ssh'
+				? String.raw`C:\Windows\System32\OpenSSH\ssh.exe`
+				: String.raw`C:\Program Files\Docker\Docker\resources\bin\docker.exe`,
+		];
+	if (kind === 'ssh') return ['/usr/bin/ssh'];
+	return [
+		'/usr/bin/docker',
+		'/usr/local/bin/docker',
+		'/opt/homebrew/bin/docker',
+		'/Applications/Docker.app/Contents/Resources/bin/docker',
+	];
+}
 export interface Shell {
 	file: string;
 	args: string[];
@@ -15,6 +38,7 @@ export async function discoverShell(options: {
 	env?: NodeJS.ProcessEnv;
 	platform?: NodeJS.Platform;
 	accountShell?: string;
+	connection?: TerminalConnection;
 	validate?: (file: string) => Promise<string>;
 }): Promise<Shell> {
 	const platform = options.platform ?? process.platform;
@@ -27,8 +51,10 @@ export async function discoverShell(options: {
 		} catch {}
 	}
 	const windows = env.SystemRoot ?? 'C:\\Windows';
-	const candidates =
-		platform === 'win32'
+	const {connection} = options;
+	const candidates = connection
+		? clientPaths(connection.kind, platform)
+		: platform === 'win32'
 			? [
 					env.ComSpec,
 					env.COMSPEC,
@@ -67,6 +93,7 @@ export async function discoverShell(options: {
 				isInside(file, options.roots, platform)
 			)
 				continue;
+			if (connection) return {file, args: connectionArgs(connection)};
 			const name = flavour.basename(file).toLowerCase();
 			if (platform === 'win32') {
 				if (!['pwsh.exe', 'powershell.exe', 'cmd.exe'].includes(name)) continue;
@@ -83,7 +110,9 @@ export async function discoverShell(options: {
 	}
 	throw new IpcFailure(
 		'UNAVAILABLE',
-		'No available shell outside the project folders',
+		connection
+			? `Could not find ${connection.kind} outside the project folders`
+			: 'No available shell outside the project folders',
 	);
 }
 
@@ -101,5 +130,6 @@ export function terminalEnvironment(
 			clean[key] = value;
 	}
 	clean.TERM = 'xterm-256color';
+	clean.COLORTERM = 'truecolor';
 	return clean;
 }

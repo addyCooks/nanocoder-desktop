@@ -17,6 +17,7 @@ import {
 import {build} from 'vite';
 import {commandModifier} from '@/renderer/overlay-model';
 import type {DesktopApi} from '@/shared/desktop-api';
+import {choose, expectValue} from './qa/dropdown';
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import {openFolderFromPalette, startFolderFromPalette} from './qa/open-folder';
@@ -156,8 +157,6 @@ test('ACP readiness is replayed on reopening after a renderer reload', async () 
 	await open(folder);
 	await expectRuntimeProcess(page, '✓ ACP connected');
 	await page.reload();
-	await expectRuntimeProcess(page, '○ not started');
-	await open(folder);
 	await expectRuntimeProcess(page, '✓ ACP connected');
 });
 
@@ -247,7 +246,7 @@ test('shell geometry and pinned composer follow all three widths without an empt
 			}, theme);
 			for (const width of [1240, 1050, 1020, 840, 841, 839]) {
 				await page.setViewportSize({width, height: 900});
-				const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
+				const railWidth = 260;
 				await expect(page.locator('.shell-project-rail')).toHaveCSS(
 					'width',
 					`${railWidth}px`,
@@ -315,12 +314,12 @@ test('shell geometry and pinned composer follow all three widths without an empt
 				});
 				expect(geometry.rail.width).toBe(railWidth);
 				expect(geometry.stream.x).toBe(railWidth + 5);
-				expect(geometry.stream.width).toBe(width - railWidth - 10);
+				expect(geometry.stream.width).toBe(width - railWidth - 5);
 				expect(geometry.composer.bottom).toBe(
-					width <= 840 ? 878 : width <= 1050 ? 877 : 875,
+					width <= 840 ? 883 : width <= 1050 ? 882 : 880,
 				);
-				expect(geometry.header.height).toBe(52);
-				expect(geometry.title.y).toBeCloseTo(18.5, 1);
+				expect(geometry.header.height).toBe(46);
+				expect(geometry.title.y).toBeCloseTo(10.5, 1);
 				expect(geometry.palette.width).toBe(width <= 840 ? 30 : 36);
 				expect(geometry.paletteIcon.width).toBe(16);
 				expect(
@@ -377,7 +376,7 @@ test('the compact shell exposes real controls and omits unused later surfaces', 
 		page.locator('.shell-workbench,.shell-bottom-panel,.shell-placeholder'),
 	).toHaveCount(0);
 	const switcher = page.getByRole('button', {
-		name: 'switch project',
+		name: 'Manage projects',
 		exact: true,
 	});
 	const projects = page.getByRole('dialog', {name: 'your projects'});
@@ -388,21 +387,51 @@ test('the compact shell exposes real controls and omits unused later surfaces', 
 	await page.keyboard.press('Escape');
 	await expect(projects).toBeHidden();
 });
+test('the open sidebar reveals its toggle across the whole rail', async () => {
+	await open(project('sidebar-hover'));
+	const toggle = page.locator('.shell-rail-toggle');
+	await page.locator('.project-switch-name').first().hover();
+	await expect(toggle).toHaveCSS('opacity', '1');
+	await page.locator('.shell-brand').hover();
+	await expect(toggle).toHaveCSS('opacity', '1');
+	await page.mouse.move(600, 300);
+	await expect(toggle).toHaveCSS('opacity', '0');
+	await page.locator('.shell-brand').hover();
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+	await page.mouse.move(600, 300);
+	await expect(toggle).toHaveCSS('opacity', '0');
+	await page.mouse.move(1, 300);
+	await expect(toggle).toHaveCSS('opacity', '1');
+	await toggle.click();
+	await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+});
+
 test('project actions support arrow keys, scoped commands and focus return', async () => {
 	await open(project('project-menu'));
 	const trigger = page.getByRole('button', {name: 'Project actions'});
 	const menu = page.getByRole('menu', {name: 'Project actions'});
+	const folder = page.locator('.project-switch');
+	await folder.locator('.project-switch-name').click();
+	await expect(folder).toHaveAttribute('aria-expanded', 'false');
+	await expect(page.getByRole('dialog', {name: 'your projects'})).toBeHidden();
+	await folder.locator('.project-folder-mark').click();
+	await expect(folder).toHaveAttribute('aria-expanded', 'true');
+	await folder.hover();
+	await expect(folder).not.toHaveAttribute('title');
+	await expect(folder).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	await trigger.press('ArrowDown');
 	await expect(menu.getByRole('menuitem')).toHaveText([
 		'New thread',
-		'Show files',
+		'Pin',
+		'Browse files',
 		'Import saved sessions…',
-		'Manage projects…',
+		'Archived threads',
+		'Remove from sidebar',
 	]);
 	await expect(menu.getByRole('menuitem').first()).toBeFocused();
 	await page.keyboard.press('End');
-	await page.keyboard.press('Enter');
-	await expect(page.getByRole('dialog', {name: 'your projects'})).toBeVisible();
+	await expect(menu.getByRole('menuitem').last()).toBeFocused();
 	await page.keyboard.press('Escape');
 	await expect(trigger).toBeFocused();
 	await trigger.press('ArrowUp');
@@ -431,7 +460,7 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 			await expect(palette).toBeFocused();
 			await expect(palette).toHaveCSS('outline-width', '2px');
 			const switcher = page.getByRole('button', {
-				name: 'switch project',
+				name: 'Manage projects',
 				exact: true,
 			});
 			const projects = page.getByRole('dialog', {name: 'your projects'});
@@ -468,20 +497,34 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 			});
 			const focusOrder = [
 				page.getByRole('button', {name: 'new thread', exact: true}),
+				page.getByRole('button', {name: 'Tasks and activity', exact: true}),
+				page.getByRole('button', {name: 'Manage projects', exact: true}),
+				...(await page
+					.locator(
+						'.project-navigation-row:has(.project-other) > button:enabled',
+					)
+					.all()),
 				page.getByRole('button', {name: 'Collapse project threads'}),
-				switcher,
 				page.getByRole('button', {name: 'Project actions'}),
+				page.locator(
+					'.project-navigation-row:has(.project-switch) .project-compose',
+				),
 				...(await rail.locator('.thread-open').all()),
-				rail.locator('.sidebar-link', {hasText: 'archived'}),
+
 				page.getByRole('button', {name: 'usage and stats', exact: true}),
 				page.getByRole('button', {name: 'settings', exact: true}),
 				page.getByRole('button', {name: 'hide sidebar', exact: true}),
 				page.getByRole('button', {name: 'thread actions', exact: true}),
 				page.getByRole('button', {name: 'Thread details', exact: true}),
-				page.getByRole('button', {name: 'open terminal', exact: true}),
 				page.getByRole('button', {name: 'Toggle workbench', exact: true}),
 				palette,
 				stream,
+				...((await stream.locator('.turn-ticks button[tabindex="0"]').count())
+					? [
+							stream.locator('.turn-ticks button[tabindex="0"]'),
+							stream.getByRole('button', {name: 'Bookmark turn'}),
+						]
+					: []),
 				...(await page
 					.getByRole('button', {name: 'dismiss notice', exact: true})
 					.all()),
@@ -489,12 +532,16 @@ test('keyboard controls remain reachable and visibly focused inside the stream i
 					.getByRole('button', {name: 'copy text', exact: true})
 					.all()),
 				input,
-				page.getByRole('button', {name: 'open files to attach context'}),
+				page.getByRole('button', {name: 'Add attachment'}),
 				mode,
 				page.getByRole('button', {
 					name: 'mode and project default details',
 					exact: true,
 				}),
+				...(await page
+					.locator('.composer button[aria-label^="model and provider"]:enabled')
+					.all()),
+				...(await page.getByRole('button', {name: 'Dictate in English'}).all()),
 				send,
 			];
 			await expect(stream).toHaveAccessibleName('conversation');
@@ -605,11 +652,14 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 				await page.setViewportSize({width, height: 900});
 				const rail = page.getByRole('complementary', {name: 'project rail'});
 				const handle = rail.getByRole('separator', {name: 'resize sidebar'});
-				const initial = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
+				const initial = 260;
 				await expect(rail).toHaveCSS('width', `${initial}px`);
 				await expect(handle).toHaveAttribute('aria-valuenow', String(initial));
 				await handle.press('ArrowRight');
 				expect((await rail.boundingBox())?.width).toBe(initial + 16);
+				await handle.press('Home');
+				await handle.press('ArrowLeft');
+				await expect(rail).toHaveCSS('width', '260px');
 				await handle.press('Enter');
 				expect((await rail.boundingBox())?.width).toBe(initial);
 				const typedDraft = `typed ${theme} ${width} draft`;
@@ -629,13 +679,10 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 					includeHidden: true,
 				});
 				await expect(draft).toHaveValue(typedDraft);
-				const narrow = width <= 840 || width - initial - 15 < 860;
+				const narrow = width <= 840 || width - initial - 5 < 860;
 				if (narrow) {
 					await expect(chat).toBeHidden();
-					const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
-					expect((await panel.boundingBox())?.width).toBe(
-						width - railWidth - 10,
-					);
+					expect((await panel.boundingBox())?.width).toBe(width - initial - 5);
 				} else {
 					await expect(chat).toBeVisible();
 					expect((await chat.boundingBox())?.width).toBeGreaterThanOrEqual(420);
@@ -646,9 +693,9 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 					if (!panelBox || !headerBox) throw new Error('Missing split header');
 					expect(panelBox.y).toBe(headerBox.y);
 					expect(panelBox.width).toBeGreaterThanOrEqual(440);
-					expect(panelBox.y).toBe(5);
-					expect(panelBox.height).toBe(890);
-					expect(headerBox.x + headerBox.width + 5).toBe(panelBox.x);
+					expect(panelBox.y).toBe(0);
+					expect(panelBox.height).toBe(900);
+					expect(headerBox.x + headerBox.width).toBe(panelBox.x);
 					const edge = page.getByRole('separator', {
 						name: 'resize side panel',
 					});
@@ -688,4 +735,113 @@ test('the mounted workbench takes the narrow canvas and returns to the same chat
 			(window as unknown as {unmountShell(): void}).unmountShell(),
 		);
 	}
+});
+
+test('CHAT-02 removing a folder from the sidebar keeps the draft and allows restoring it', async () => {
+	await open(project('sidebar-folder'));
+	const message = page.getByRole('textbox', {name: 'message', exact: true});
+	await message.fill('keep my draft');
+	await page.getByRole('button', {name: 'Project actions'}).click();
+	await page
+		.getByRole('menuitem', {name: 'Remove from sidebar'})
+		.click({timeout: 3000});
+	await expect(
+		page.locator('.project-switch-name').filter({hasText: 'sidebar-folder'}),
+	).toHaveCount(0);
+	await expect(message).toHaveValue('keep my draft');
+	await page
+		.getByRole('button', {name: 'Manage projects', exact: true})
+		.click();
+	await page
+		.getByRole('button', {name: 'open sidebar-folder', exact: true})
+		.click();
+	await expect(page.locator('.project-switch')).toHaveText('sidebar-folder');
+	await expect(message).toHaveValue('keep my draft');
+});
+
+test('English dictation edits the selection without sending and Escape discards a recording', async () => {
+	test.skip(
+		process.platform !== 'darwin',
+		'Native speech recognition on macOS',
+	);
+	await open(project('dictation'));
+	await app.evaluate(({ipcMain}) => {
+		ipcMain.removeHandler('composer:dictation');
+		ipcMain.handle('composer:dictation', (_event, {action}) => ({
+			ok: true,
+			value: action === 'finish' ? 'my' : null,
+		}));
+	});
+	const message = page.getByRole('textbox', {name: 'message', exact: true});
+	await message.fill('Check this file');
+	await message.evaluate((field: HTMLTextAreaElement) =>
+		field.setSelectionRange(6, 10),
+	);
+	const mic = page.getByRole('button', {name: 'Dictate in English'});
+	await mic.click();
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeDisabled();
+	await page.getByRole('button', {name: 'Insert dictated text'}).click();
+	await expect(message).toHaveValue('Check my file');
+	await expect(message).toBeFocused();
+	await mic.click();
+	await expect(
+		page.getByRole('button', {name: 'Insert dictated text'}),
+	).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(mic).toBeEnabled();
+	await expect(message).toHaveValue('Check my file');
+	await page.getByRole('button', {name: 'Toggle workbench'}).click();
+	await page.locator('.launch-actions').getByText('Side chat').click();
+	const side = page.locator('.side-chat');
+	await side.getByRole('button', {name: 'Dictate in English'}).click();
+	await side.getByRole('button', {name: 'Insert dictated text'}).click();
+	await expect(side.getByRole('textbox')).toHaveValue('my');
+	await page.getByRole('button', {name: 'Toggle workbench'}).click();
+	await expect(message).toHaveValue('Check my file');
+	await expect(page.locator('.thread-open')).toHaveCount(0);
+});
+
+test('approved local plan runs separately from an unsent draft (DEC-58)', async () => {
+	await open(project('local-tasks', 'files'));
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	await input.fill('keep draft');
+	const btn = page.getByRole('button', {name: 'Tasks and activity'});
+	await btn.click();
+	const dialog = page.getByRole('dialog', {name: 'Tasks and activity'});
+	await dialog.getByRole('textbox', {name: 'Task plan'}).fill('review fixture');
+	await dialog.getByRole('button', {name: 'Review plan'}).click();
+	await expect(page.locator('.thread-open')).toHaveCount(0);
+	await dialog.getByRole('button', {name: 'Approve and run'}).click();
+	await expect(dialog).toBeHidden();
+	await btn.click();
+	await expect(dialog.getByText(/Last run finished/)).toBeVisible();
+	await dialog.getByRole('button', {name: 'Close tasks'}).click();
+	await expect(input).toHaveValue('keep draft');
+});
+
+test('task controls use the workspace menus and require a date when scheduled', async () => {
+	await open(project('task-menus', 'files'));
+	await page.getByRole('button', {name: 'Tasks and activity'}).click();
+	const dialog = page.getByRole('dialog', {name: 'Tasks and activity'});
+	await expect(dialog.locator('select')).toHaveCount(0);
+	await dialog
+		.getByRole('textbox', {name: 'Task plan'})
+		.fill('Check for regressions');
+	const repeat = dialog.getByRole('combobox', {name: 'Repeat task'});
+	await choose(repeat, '3600000');
+	await expectValue(repeat, '3600000');
+	const start = dialog.getByRole('combobox', {name: 'Start plan'});
+	await choose(start, 'scheduled');
+	const review = dialog.getByRole('button', {name: 'Review plan'});
+	await expect(review).toBeDisabled();
+	await dialog.getByLabel('Start time').fill('2035-12-20T11:00');
+	await expect(review).toBeEnabled();
+	await choose(start, 'now');
+	await expect(dialog.getByLabel('Start time')).toHaveCount(0);
+	await repeat.press('ArrowDown');
+	await repeat.press('Escape');
+	await expect(dialog).toBeVisible();
+	await dialog.getByRole('button', {name: 'Close tasks'}).click();
 });

@@ -7,7 +7,28 @@ import {
 import type {ProjectFeedback} from '@/renderer/trust-feedback';
 import type {IpcResult, ProjectChoiceResult, ProjectInfo} from '@/shared/ipc';
 
+export function useProjectIds(key: string) {
+	const [ids, setIds] = useState<string[]>(() => {
+		try {
+			const saved: unknown = JSON.parse(localStorage.getItem(key) ?? '[]');
+			if (Array.isArray(saved))
+				return saved.filter(id => typeof id === 'string');
+		} catch {}
+		return [];
+	});
+	const update = (id: string, include: boolean) => {
+		if (ids.includes(id) === include) return;
+		const next = include ? [...ids, id] : ids.filter(value => value !== id);
+		setIds(next);
+		try {
+			localStorage.setItem(key, JSON.stringify(next));
+		} catch {}
+	};
+	return {ids, update};
+}
+
 export function useProjects(onOpened?: () => void) {
+	const hidden = useProjectIds('hidden-projects');
 	const [projects, setProjects] = useState<ProjectInfo[]>([]);
 	const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
 	const [feedback, setFeedback] = useState<ProjectFeedback | null>(null);
@@ -45,14 +66,16 @@ export function useProjects(onOpened?: () => void) {
 		};
 	}, [refresh]);
 
-	const open = async (projectId: string, quiet = false) => {
+	const open = async (projectId: string, quiet = false, after?: () => void) => {
 		const result = await window.desktop.openProject({projectId});
 		if (quiet && !(result.ok && result.value.status === 'opened')) return;
 		if (!result.ok) report({status: 'failed', message: result.error.message});
 		else if (result.value.status === 'opened') {
 			if (mounted.current) {
+				if (!quiet) hidden.update(projectId, false);
 				setActiveProjectId(result.value.project.id);
 				onOpened?.();
+				after?.();
 			}
 			report({
 				status: 'ready',
@@ -93,6 +116,8 @@ export function useProjects(onOpened?: () => void) {
 		void run(() => open(id, true));
 	};
 	return {
+		hidden: hidden.ids,
+		hide: (id: string) => hidden.update(id, true),
 		projects,
 		activeProjectId,
 		pending,
@@ -104,8 +129,8 @@ export function useProjects(onOpened?: () => void) {
 		onAdd: () => {
 			void run(async () => selected(await window.desktop.addProject({})));
 		},
-		onOpen: (id: string) => {
-			void run(() => open(id, true));
+		onOpen: (id: string, after?: () => void) => {
+			void run(() => open(id, false, after));
 		},
 		onLocate: (id: string) => {
 			void run(async () =>

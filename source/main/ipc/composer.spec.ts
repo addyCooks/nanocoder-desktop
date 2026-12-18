@@ -84,6 +84,8 @@ test('composer schemas refuse extra fields, bad IDs and unknown modes before the
 	const recorded = recorder();
 	const f = fixture(recorded.service);
 	const refusals: Array<[Channel, unknown]> = [
+		['setDraftPresence', {present: true, text: 'private draft'}],
+		['setDraftPresence', {present: 'true'}],
 		['get', {projectId, threadId, root: '/secret'}],
 		['get', {projectId: 'not-a-project', threadId}],
 		['get', {projectId}],

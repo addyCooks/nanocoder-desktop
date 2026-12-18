@@ -85,6 +85,25 @@ export function touchesStyle(record: {
 	);
 }
 
+// The style policy blocks xterm's RGB style attributes. Only replay literal cell colours.
+function paintCellColours(record: MutationRecord): void {
+	if (
+		!(record.target instanceof HTMLElement) ||
+		!record.target.parentElement?.classList.contains('xterm-rows')
+	)
+		return;
+	for (const cell of record.target.querySelectorAll<HTMLElement>(
+		'span[style*="#"]',
+	)) {
+		const value = cell.getAttribute('style') ?? '';
+		for (const [, property, colour] of value.matchAll(
+			/(?:^|;)\s*(color|background-color):\s*(#[a-f0-9]{6})\s*(?=;|$)/gi,
+		)) {
+			cell.style.setProperty(property, colour);
+		}
+	}
+}
+
 export function mirrorTerminalStyles(root: HTMLElement): () => void {
 	const document = root.ownerDocument;
 	return mirrorStyles<CSSStyleSheet, HTMLStyleElement>({
@@ -99,6 +118,7 @@ export function mirrorTerminalStyles(root: HTMLElement): () => void {
 		watch: onChange => {
 			const observer = new MutationObserver(records => {
 				if (records.some(touchesStyle)) onChange();
+				for (const record of records) paintCellColours(record);
 			});
 			observer.observe(root, {
 				childList: true,

@@ -145,11 +145,11 @@ export function createThreadWorkspace(options: {
 	};
 	return {
 		getState,
-		selectProject: async (projectId: string | null) => {
+		selectProject: async (projectId: string | null, side = false) => {
 			if (disposed) return;
 			const current = ++selection;
 			const selecting = controller.selectProject(projectId);
-			if (!projectId) return selecting;
+			if (!projectId || side) return selecting;
 			const [, ui] = await Promise.all([
 				selecting,
 				options.bridge.getUiState({}).catch(() => null),
@@ -178,7 +178,16 @@ export function createThreadWorkspace(options: {
 				if (!disposed && current === selection) await create();
 				return;
 			}
-			if (!disposed && current === selection) await controller.read(id);
+			if (!disposed && current === selection) {
+				const selected = rows.find(row => row.id === id);
+				if (
+					selected?.runState === 'new' &&
+					!selected.nanocoderSessionId &&
+					preferred?.id !== id
+				)
+					await controller.open(id);
+				else await controller.read(id);
+			}
 		},
 		ensureThread: async () => {
 			if (
@@ -205,6 +214,7 @@ export function createThreadWorkspace(options: {
 		},
 		setDraft: conversations.setDraft,
 		getDraft: () => getConversation().draft,
+		hasDraft: conversations.hasDraft,
 		subscribeDraft: conversations.subscribeDraft,
 		getTranscript: () => getConversation().transcript,
 		subscribeTranscript: conversations.subscribeTranscript,

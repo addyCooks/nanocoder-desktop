@@ -9,15 +9,13 @@ export function threadGroups(
 	projectId: string | null,
 	threads: readonly ThreadInfo[],
 	now: Date,
-	hasDraft: (threadId: string) => boolean = () => false,
-	defaultMode: DefaultMode = 'normal',
 ): ThreadGroup[] {
 	if (!projectId) return [];
 	const sorted = threads
 		.filter(
 			thread =>
 				thread.projectId === projectId &&
-				!(untouchedThread(thread, defaultMode) && !hasDraft(thread.id)),
+				!(thread.runState === 'new' && thread.title === 'new thread'),
 		)
 		.sort(
 			(a, b) =>

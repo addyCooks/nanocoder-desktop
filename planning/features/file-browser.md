@@ -21,7 +21,7 @@ Help the user understand, reference and make small edits to the project ([whitep
 | FILE-05 | Refresh from file watching with debouncing, plus a manual refresh that reconciles the whole open tree. | Decided ([whitepaper][wp-files]) |
 | FILE-06 | "Open in editor" launches the user's chosen editor with an argument array. | Decided ([whitepaper][wp-files]); editors decided in `DEC-43` |
 | FILE-07 | "Reveal in file manager". | Decided ([whitepaper][wp-files]) |
-| FILE-08 | Insert the selected file into the composer as an ACP resource. | Decided ([whitepaper][wp-files]) |
+| FILE-08 | Attach a selected text file as an ACP resource or a PNG, JPEG, GIF or WebP image up to 3 MiB as an image block. | Decided ([whitepaper][wp-files]) |
 | FILE-09 | All privileged file operations run in the main process; the renderer receives data only. | Decided ([whitepaper][wp-files]) |
 | FILE-10 | Links that resolve outside the root are listed but never followed (`SEC-03`). | Decided ([whitepaper][wp-files]) |
 | FILE-11 | The tree is keyboard operable with tree semantics for assistive technology (`A11Y-01` to `A11Y-03`). | Decided as a v1 goal ([whitepaper, Milestone 4][wp-next]) |

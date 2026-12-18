@@ -3,7 +3,7 @@
 Real Git status and diffs, honest last-turn labelling, and the proposed baseline from #109.
 
 - Status: Draft
-- Last updated: 2026-10-26
+- Last updated: 2026-12-18
 - Drafted by: @akramcodez
 
 ## Purpose
@@ -27,7 +27,9 @@ Review must represent the repository, not only what the agent says it changed ([
 | GIT-11 | Every Git call uses an argument array, no pager, no external diff, no text conversion, and repository execution hooks off (`SEC-06`). | Decided in part ([whitepaper][wp-git]) |
 | GIT-12 | Record `HEAD` before and after each turn; if it moved (for example Nanocoder's `autoCommit`), show the commits made during the turn. | Suggestion (not discussed) |
 | GIT-13 | Without Git, review is disabled with a reason; the file browser still works. | Suggestion (not discussed) |
-| GIT-14 | No staging, discarding, committing, branching or worktrees in v1. | Decided ([whitepaper][wp-git]) |
+| GIT-14 | Background review stays read-only. See GIT-15 for explicit user actions. | Decided ([whitepaper][wp-git]) |
+| GIT-15 | Confirm individual stage and unstage actions, unsigned local commits, clean branch changes and isolated worktree creation. List worktrees, copy a push command and open GitHub comparisons, pull requests and checks in the system browser. | Decided (DEC-56) |
+| GIT-16 | Stage or unstage one contiguous selection in a single hunk of a tracked text file with native confirmation. Leave the work tree and unrelated staged changes intact. | Decided (DEC-56) |
 
 ## Behaviour
 
@@ -47,6 +49,12 @@ All with an argument array, `--no-pager` behaviour (`GIT_PAGER=cat`), and `-c co
 Every diff command also turns off Git's ANSI escape output with the matching `git diff` option, because a repository's configuration can force it on even when output is not a terminal.
 
 Status and diff never look inside a submodule: they run with `--ignore-submodules=dirty`, and diff also with `--submodule=short`, so a submodule shows only a change to its recorded commit. Otherwise Git would run status or diff inside the submodule, where filter drivers and text conversion commands defined in the submodule's own config are never switched off (`SEC-06`).
+
+### Selected lines
+
+In a Git diff, the same keyboard and pointer selection used for comments can stage unstaged lines or unstage staged lines. Selecting part of a replacement requires extending the selection to include the entire removal and addition. Whole-file actions name their scope explicitly.
+
+Main supplies an identifier for eligible Git diffs only. It binds the project, repository root, branch, HEAD, path, side and exact diff bytes. The renderer returns that identifier and the first and last diff row. Main reads the diff again before and after native consent, refuses stale or ambiguous selections, and constructs the patch in memory. The confirmed action passes it on standard input to `git apply --cached`, adding `--reverse` to unstage. Agent snapshots stay read-only.
 
 ### Status mapping
 
@@ -88,7 +96,7 @@ The whitepaper lists exact per-turn attribution under "Later" ([Next steps][wp-n
 
 ## Explicit deferrals
 
-Destructive Git actions, branch comparison, GitHub comments, worktrees, merge and handoff flows ([whitepaper][wp-git]).
+Destructive Git actions, in-app GitHub comments, network writes, merge and handoff flows ([whitepaper][wp-git]).
 
 ## Edge cases and failure modes
 
@@ -121,6 +129,7 @@ Destructive Git actions, branch comparison, GitHub comments, worktrees, merge an
 | After a turn edits files, the review lists them as touched and shows the real diff. | `SP-08` |
 | Changes the user made outside the agent appear too. | `SP-08` |
 | A selected range with a comment reaches the next prompt. | `SP-09` |
+| With two adjacent additions, staging one includes just that line in the index. Unstaging it restores the original index and both edits stay on disk. | `SP-08` |
 
 [wp-git]: https://github.com/Nano-Collective/docs/blob/3ec3b1c6a21277556a9df3000f4e0f244e35e3bb/content/collective/whitepapers/nanocoder-desktop.md?plain=1#L424-L452
 [wp-next]: https://github.com/Nano-Collective/docs/blob/3ec3b1c6a21277556a9df3000f4e0f244e35e3bb/content/collective/whitepapers/nanocoder-desktop.md?plain=1#L687-L696

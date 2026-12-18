@@ -43,6 +43,8 @@ const payloads = {
 		configId: 'model',
 		value: 'fixture-model',
 	},
+	providerSetup: {...project, request: {action: 'templates'}},
+	addProvider: {...project, preset: 'Ollama', model: 'qwen:7b'},
 	listStartModels: {...project, provider: 'beta'},
 	getSupervisorState: project,
 	startProject: project,
@@ -226,7 +228,7 @@ test('project control schemas refuse arbitrary config authority before reaching 
 		{value: 'x'.repeat(513)},
 		{value: 'model\nsuffix'},
 		{sessionId: 'renderer-session'},
-		{threadId},
+		{threadId: 'invalid'},
 		{confirmed: true},
 		{cwd: '/renderer-root'},
 	]) {
@@ -266,6 +268,14 @@ test('typed project control handlers return the service snapshot unchanged (CHAT
 			setProjectConfigOption: payload => {
 				seen.push(payload);
 				return confirmed;
+			},
+			providerSetup: scope => {
+				seen.push(scope);
+				return {templates: []};
+			},
+			addProvider: scope => {
+				seen.push(scope);
+				return true;
 			},
 			listStartModels: scope => {
 				seen.push(scope);

@@ -5,6 +5,8 @@ import type {CodeViewHandle} from '@/renderer/code-editor';
 // start of the app. Until it is ready, and if it cannot load, the text is shown
 // plainly, so a preview is never empty.
 export function CodeView({
+	editorRef,
+	wrap = false,
 	text,
 	path,
 	highlight,
@@ -15,6 +17,8 @@ export function CodeView({
 	onDirty,
 	onSave,
 }: {
+	editorRef?: React.Ref<{save(): void}>;
+	wrap?: boolean;
 	text: string;
 	path: string;
 	highlight: boolean;
@@ -27,6 +31,11 @@ export function CodeView({
 }): React.ReactElement {
 	const host = React.useRef<HTMLDivElement>(null);
 	const handleRef = React.useRef<CodeViewHandle | null>(null);
+	React.useImperativeHandle(
+		editorRef,
+		() => ({save: () => handleRef.current?.save()}),
+		[],
+	);
 	const lineRef = React.useRef(line);
 	lineRef.current = line;
 	const textRef = React.useRef(text);
@@ -66,6 +75,9 @@ export function CodeView({
 			handle?.destroy();
 		};
 	}, [path, highlight, label, editable]);
+	React.useEffect(() => {
+		if (ready) handleRef.current?.setWrap(wrap);
+	}, [ready, wrap]);
 	React.useEffect(() => {
 		if (ready) handleRef.current?.setSaved(text);
 	}, [ready, text]);

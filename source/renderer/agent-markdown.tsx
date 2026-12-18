@@ -237,12 +237,50 @@ const MarkdownBlock = React.memo(function MarkdownBlock({
 // Swappable while DEC-39 is proposed. Only localhost links act, and only through the opener; main still applies the origin policy.
 export const AgentMarkdown = React.memo(function AgentMarkdown({
 	text,
+	streaming = false,
 }: {
 	text: string;
+	streaming?: boolean;
 }) {
+	const [shown, setShown] = React.useState(text);
+	const tail = React.useRef(text);
+	React.useLayoutEffect(() => {
+		tail.current = text;
+		if (
+			!streaming ||
+			!text.startsWith(shown) ||
+			text.length - shown.length > 180 ||
+			window.matchMedia('(prefers-reduced-motion: reduce)').matches
+		) {
+			setShown(text);
+		}
+	}, [text, streaming, shown]);
+	const caughtUp = shown === text;
+	React.useEffect(() => {
+		if (!streaming || caughtUp) return;
+		const frame = requestAnimationFrame(() => {
+			const next = tail.current;
+			const end =
+				shown.length + Math.max(4, Math.ceil((next.length - shown.length) / 2));
+			setShown(
+				next.slice(
+					0,
+					end +
+						(next.charCodeAt(end - 1) >= 0xd800 &&
+						next.charCodeAt(end - 1) <= 0xdbff
+							? 1
+							: 0),
+				),
+			);
+		});
+		return () => cancelAnimationFrame(frame);
+	}, [streaming, shown, caughtUp]);
+
 	return (
 		<div className="stream-markdown">
-			{splitMarkdownBlocks(text).map((block, index) => (
+			{splitMarkdownBlocks(
+				streaming && text.startsWith(shown) ? shown : text,
+			).map((block, index) => (
 				<MarkdownBlock key={index} text={block} />
 			))}
 		</div>

@@ -98,25 +98,14 @@ export function createProjectService(
 				if (!chosen) return {status: 'cancelled'};
 				const root = await untilAborted(directory(chosen), signal);
 				signal.throwIfAborted();
-				const existing = options.store.projects
-					.list()
-					.find(project => project.canonicalRoot === root);
-				if (existing) return {status: 'selected', project: existing};
-				const now = new Date().toISOString();
-				const project: ProjectInfo = {
-					id: randomUUID(),
-					canonicalRoot: root,
-					sessionCwd: root,
-					displayName: path.basename(root) || root,
-					trusted: false,
-					defaultMode: 'normal',
-					lastOpenedAt: now,
-					createdAt: now,
-					availability: 'available',
+				return {
+					status: 'selected',
+					project: registerProject(
+						options.store,
+						root,
+						options.projectsChanged,
+					),
 				};
-				options.store.projects.save(project);
-				options.projectsChanged?.(project.id);
-				return {status: 'selected', project};
 			}),
 		openProject: ({projectId}) =>
 			run<ProjectOpenResult>(async signal => {
@@ -247,4 +236,30 @@ export function createProjectService(
 		removeProject: unavailable,
 		setProjectDefaultMode: unavailable,
 	};
+}
+
+export function registerProject(
+	store: DesktopStore,
+	root: string,
+	changed?: (id: string) => void,
+): ProjectInfo {
+	const existing = store.projects
+		.list()
+		.find(project => project.canonicalRoot === root);
+	if (existing) return existing;
+	const now = new Date().toISOString();
+	const project: ProjectInfo = {
+		id: randomUUID(),
+		canonicalRoot: root,
+		sessionCwd: root,
+		displayName: path.basename(root) || root,
+		trusted: false,
+		defaultMode: 'normal',
+		lastOpenedAt: now,
+		createdAt: now,
+		availability: 'available',
+	};
+	store.projects.save(project);
+	changed?.(project.id);
+	return project;
 }

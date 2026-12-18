@@ -1,5 +1,7 @@
 import type {IpcResult} from '@/shared/ipc';
 
+export const MAX_DIFF_ROWS = 5_000;
+
 export const REVIEW_CHANNELS = {
 	status: 'review:status',
 	diff: 'review:diff',
@@ -24,6 +26,7 @@ export interface LineCounts {
 }
 
 export interface ReviewEntry {
+	netCounts?: LineCounts;
 	stagedCounts?: LineCounts;
 	unstagedCounts?: LineCounts;
 	path: string;
@@ -76,6 +79,7 @@ export type ReviewDiff =
 			staged: boolean;
 			kind: 'text';
 			diff: string;
+			selectionId?: string;
 			added: number;
 			removed: number;
 	  }

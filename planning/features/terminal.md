@@ -27,8 +27,19 @@ Let the user run, test and inspect the project in one PTY tied to the project ro
 | TERM-11 | Keyboard focus can always leave the terminal with a documented key, and a screen-reader mode is available (`A11Y-01`). | Decided as a v1 goal ([whitepaper, Milestone 4][wp-next]); specifics Suggestion (not discussed) |
 | TERM-12 | Above the terminal output, show the agent's most recent shell command (from Nanocoder's `execute_bash` tool calls) and its approval result, labelled as the agent's, so it is never mistaken for input typed into this terminal. | Proposed (awaiting @will-lamerton) ([`DESIGN.md`](../../DESIGN.md#terminal), [PR #1][pr1]) |
 | TERM-13 | Output shows the colours programs ask for (ANSI foreground and background, cursor and selection) in both themes, without loosening the style policy. | Suggestion (not discussed) |
+| TERM-14 | Preview and explicitly start an SSH or Docker shell in an idle trusted terminal. | Implemented |
 
 ## Behaviour
+
+### Remote shell
+
+Stop any running terminal and choose Remote shell from terminal options.
+Enter an SSH host, user@host or running Docker container name or ID.
+Review the command and choose Connect. The client runs directly in a fresh
+PTY from a fixed system installation path outside the projects. Authentication
+uses the local client. The desktop saves no targets or credentials. Restart
+starts the local shell. Files, Git and Nanocoder stay local.
+
 
 ### Find in scrollback
 
@@ -38,7 +49,7 @@ matches literal text without regard to case. Enter and
 Shift+Enter move through matches. Escape closes Find and returns focus to
 terminal input. Switching terminal buffers closes Find and clears the query
 and highlights. The alternate screen keeps the shortcut for the terminal.
-Clear, stop, restart, closing the dock and switching projects also clear the
+Clear, stop, restart, closing the terminal tab and switching projects also clear the
 query and highlights. Find works entirely in renderer memory
 over the bounded terminal display (`TERM-09`, `TERM-11`).
 
@@ -79,7 +90,7 @@ Suggestion (not discussed): 10,000 lines, in memory, cleared on stop and never w
 
 ## Explicit deferrals
 
-Multiple terminal tabs, persisted scrollback, remote terminals, automatic server detection ([whitepaper][wp-term]), and sending terminal output to the chat.
+Multiple terminal tabs, persisted scrollback, remote project files and agent execution, automatic server detection ([whitepaper][wp-term]), and sending terminal output to the chat.
 
 ## Edge cases and failure modes
 

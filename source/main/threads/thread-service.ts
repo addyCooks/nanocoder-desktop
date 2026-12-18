@@ -48,6 +48,7 @@ import type {
 	ProjectInfo,
 	PromptAttachment,
 	SessionInfo,
+	StartSelection,
 	ThreadInfo,
 	ThreadRequest,
 	ThreadUndoOffer,
@@ -237,6 +238,7 @@ export function createThreadService(
 	>();
 	const pending = new Map<string, string>();
 	const composerTurns = new Map<string, {projectId: string; token: string}>();
+	const modelDrafts = new Map<string, string>();
 	const preparationAborts = new Map<string, Preparation>();
 	const attached = new Set<string>();
 	const lastActivity = new Map<string, number>();
@@ -684,6 +686,34 @@ export function createThreadService(
 		if (source === 'resume')
 			void keepSession(thread, () => connection, session.id);
 	};
+	const startSession = async (
+		lease: ProjectOperationLease,
+		thread: ThreadInfo,
+		project: ProjectInfo,
+		connection: NanocoderConnection,
+		signal: AbortSignal,
+		selection?: StartSelection,
+	) => {
+		projectOperations.assertCurrent(lease);
+		const session = await connection.newSession(
+			startingMode(thread, project),
+			selection,
+		);
+		signal.throwIfAborted();
+		try {
+			const sessionId = validate(nanocoderSessionIdSchema, session.id);
+			thread = updateThread(thread, () => ({
+				nanocoderSessionId: sessionId,
+				mode: session.mode,
+			}));
+			projectOperations.bindSession(lease, sessionId);
+			return {thread, session};
+		} catch (error) {
+			await options.supervisor.stop(project.id).catch(() => undefined);
+			if (error instanceof IpcFailure) throw error;
+			throw new IpcFailure('INTERNAL', 'The session id could not be stored');
+		}
+	};
 	const resume = createResumeCoordinator({
 		store: options.store,
 		operations: projectOperations,
@@ -830,6 +860,30 @@ export function createThreadService(
 			composerTurns.clear();
 			recorder.dispose();
 			resume.dispose();
+			const discarded = new Set<string>();
+			for (const [id, projectId] of modelDrafts) {
+				const row = options.store.threads.get(projectId, id);
+				if (
+					row?.runState !== 'new' ||
+					row.title !== 'new thread' ||
+					row.archiveState !== 'active' ||
+					options.store.threads.getTitleManuallySet(projectId, id) !== false
+				)
+					continue;
+				options.store.threads.remove(projectId, id);
+				discarded.add(id);
+			}
+			modelDrafts.clear();
+			if (discarded.size) {
+				const ui = options.store.getUiState();
+				options.store.updateUiState({
+					activeThreadId:
+						ui.activeThreadId && discarded.has(ui.activeThreadId)
+							? null
+							: ui.activeThreadId,
+					openThreadIds: ui.openThreadIds.filter(id => !discarded.has(id)),
+				});
+			}
 		},
 		getRetentionWarnings: async () =>
 			retentionWarningsFromStore(options.store, options.now?.() ?? new Date()),
@@ -839,8 +893,20 @@ export function createThreadService(
 				.list(projectId, archiveState)
 				.map(presentThread);
 		},
-		createThread: async ({projectId, reuseDraftId}) => {
+		createThread: async ({projectId, reuseDraftId, backgroundRoot}) => {
 			const project = getProject(projectId);
+			if (
+				backgroundRoot !== undefined &&
+				(reuseDraftId ||
+					!project.trusted ||
+					project.canonicalRoot !== backgroundRoot ||
+					project.sessionCwd !== backgroundRoot)
+			) {
+				throw new IpcFailure(
+					'DENIED',
+					'Review the project folder before scheduling a new task.',
+				);
+			}
 			const untouched = (row: ThreadInfo | undefined) =>
 				row?.runState === 'new' &&
 				row.archiveState === 'active' &&
@@ -863,7 +929,7 @@ export function createThreadService(
 			if (reusable && untouched(reusable)) {
 				if (options.store.getUiState().activeThreadId !== reusable.id)
 					metadata.select({projectId, threadId: reusable.id});
-				return presentThread(reusable);
+				return presentThread(saveThread({...reusable, lastActivityAt: now()}));
 			}
 			const thread: ThreadInfo = {
 				id: randomUUID(),
@@ -874,11 +940,12 @@ export function createThreadService(
 				runState: 'new',
 				lastActivityAt: now(),
 				sessionCwd: project.sessionCwd,
-				mode: project.defaultMode,
+				mode: backgroundRoot === undefined ? project.defaultMode : 'normal',
 				viewOnlyReason: null,
 			};
 			saveThread(thread);
-			metadata.select({projectId, threadId: thread.id});
+			if (backgroundRoot === undefined)
+				metadata.select({projectId, threadId: thread.id});
 			return presentThread(thread);
 		},
 		openThread: request =>
@@ -886,8 +953,8 @@ export function createThreadService(
 				const abort = new AbortController();
 				const signal = AbortSignal.any([scope, abort.signal]);
 				const thread = getThread(request);
-				metadata.select(request);
-				if (!thread.nanocoderSessionId)
+				if (!request.prepareModels) metadata.select(request);
+				if (!thread.nanocoderSessionId && !request.prepareModels)
 					return structuredClone(snapshot(request));
 				try {
 					const project = await validateProject(thread);
@@ -927,6 +994,37 @@ export function createThreadService(
 							ownedSignal.throwIfAborted();
 							await validateProject(getThread(request));
 							ownedSignal.throwIfAborted();
+							if (!thread.nanocoderSessionId) {
+								const connection = options.supervisor.getConnection(project.id);
+								const current = getThread(request);
+								if (
+									current.nanocoderSessionId ||
+									current.runState === 'view-only' ||
+									current.archiveState === 'archived'
+								)
+									throw new IpcFailure(
+										'DENIED',
+										'This thread cannot start a session',
+									);
+								modelDrafts.set(current.id, project.id);
+								const prepared = await startSession(
+									lease,
+									current,
+									project,
+									connection,
+									ownedSignal,
+								);
+								await handoffSession(
+									lease,
+									prepared.thread,
+									connection,
+									prepared.session,
+									'new',
+									thread.mode,
+								);
+								resume.remember(getThread(request), connection);
+								return;
+							}
 							await resume.resume(
 								getThread(request),
 								options.supervisor.getConnection(project.id),
@@ -940,6 +1038,7 @@ export function createThreadService(
 					);
 				} catch (error) {
 					if (signal.aborted) return failure(signal.reason);
+					if (request.prepareModels) return failure(error);
 					if (
 						error instanceof IpcFailure &&
 						['DENIED', 'BUSY', 'VALIDATION'].includes(error.code)
@@ -1097,6 +1196,7 @@ export function createThreadService(
 				{threadId: request.threadId},
 			),
 		promptThread: async request => {
+			modelDrafts.delete(request.threadId);
 			const scope = attachment.signal;
 			const requestedMode = getThread(request).mode;
 			let completed: TurnResult | undefined;
@@ -1134,6 +1234,11 @@ export function createThreadService(
 							'BUSY',
 							'Nanocoder is already working on a turn',
 							true,
+						);
+					if (request.start?.requireConfirmation && thread.nanocoderSessionId)
+						throw new IpcFailure(
+							'DENIED',
+							'Model routing requires a new thread',
 						);
 					if (request.followUpClaim && request.attachments?.length)
 						throw new IpcFailure(
@@ -1207,33 +1312,17 @@ export function createThreadService(
 						checkpoint();
 						const connection = options.supervisor.getConnection(project.id);
 						if (!thread.nanocoderSessionId) {
-							projectOperations.assertCurrent(lease);
-							const session = await connection.newSession(
-								startingMode(thread, project),
+							const prepared = await startSession(
+								lease,
+								thread,
+								project,
+								connection,
+								signal,
 								request.start,
 							);
-							signal.throwIfAborted();
-							try {
-								const sessionId = validate(
-									nanocoderSessionIdSchema,
-									session.id,
-								);
-								thread = updateThread(thread, () => ({
-									nanocoderSessionId: sessionId,
-									mode: session.mode,
-								}));
-								projectOperations.bindSession(lease, sessionId);
-								created = {connection, sessionId};
-							} catch (error) {
-								await options.supervisor
-									.stop(project.id)
-									.catch(() => undefined);
-								if (error instanceof IpcFailure) throw error;
-								throw new IpcFailure(
-									'INTERNAL',
-									'The session id could not be stored',
-								);
-							}
+							thread = prepared.thread;
+							const session = prepared.session;
+							created = {connection, sessionId: session.id};
 							checkpoint();
 							await handoffSession(
 								lease,

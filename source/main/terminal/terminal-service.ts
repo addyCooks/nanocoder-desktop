@@ -79,10 +79,18 @@ export class TerminalService {
 		return this.serial(async () => {
 			const project = this.check(request.projectId, true);
 			if (generation !== this.generation) throw this.changed();
+			if (this.host && request.connection)
+				throw new IpcFailure(
+					'DENIED',
+					'Stop the current terminal before connecting',
+				);
 			if (this.host) return this.get(request);
 			await this.validate(project);
 			const roots = this.options.projects().map(value => value.canonicalRoot);
-			const shell = await (this.options.shell ?? discoverShell)({roots});
+			const shell = await (this.options.shell ?? discoverShell)({
+				roots,
+				connection: request.connection,
+			});
 			await this.validate(project);
 			if (generation !== this.generation) throw this.changed();
 			this.check(project.id, true);

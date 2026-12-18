@@ -151,7 +151,10 @@ const options = (html: string) =>
 
 test('the dialog is the shared shell with a close action and six section tabs', t => {
 	const html = render('appearance');
-	t.true(html.includes('class="settings-sidebar"'));
+	t.true(html.includes('class="shell-project-rail"'));
+	t.true(html.includes('aria-label="hide sidebar"'));
+	t.true(html.includes('aria-label="resize sidebar"'));
+	t.true(html.includes('class="shell-title-bar"'));
 	t.true(html.includes('aria-label="back to workspace"'));
 
 	t.true(
@@ -194,13 +197,13 @@ for (const section of [
 		t.true(html.includes(`aria-labelledby="${tabId}"`));
 		t.true(attrs?.includes('aria-selected="true"') ?? false);
 		t.true(attrs?.includes('tabindex="0"') ?? false);
-		t.true(html.includes(`<h3>${section}</h3>`));
+		t.true(html.includes(`<h2>${section}</h2>`));
 		t.is(count(html, 'tabindex="-1"'), section === 'appearance' ? 7 : 5);
 	});
 
 test('the dialog opens on appearance by default', t => {
 	const html = render('appearance', {initialSection: undefined});
-	t.true(html.includes('<h3>appearance</h3>'));
+	t.true(html.includes('<h2>appearance</h2>'));
 });
 
 test('appearance offers dark, light and system as one radio group', t => {
@@ -550,7 +553,7 @@ test('appearance shows token usage below responses off by default and checked wh
 });
 
 test('terminal auto-start is on by default and unchecked when turned off', t => {
-	const label = 'start terminal automatically when the drawer opens';
+	const label = 'start terminal automatically when the terminal tab opens';
 	const on = render('terminal');
 	t.true(checkbox(on, label)?.includes('checked'));
 	t.true(on.includes('The project must be trusted and available.'));

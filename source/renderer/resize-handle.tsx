@@ -96,7 +96,6 @@ const storageKey = 'nanocoder-desktop.panel-sizes';
 export interface PanelSizes {
 	rail?: number;
 	workbench?: number;
-	bottom?: number;
 }
 
 export function parsePanelSizes(raw: string | null): PanelSizes {
@@ -105,7 +104,7 @@ export function parsePanelSizes(raw: string | null): PanelSizes {
 		const value: unknown = JSON.parse(raw);
 		if (!value || typeof value !== 'object') return {};
 		const sizes: PanelSizes = {};
-		for (const key of ['rail', 'workbench', 'bottom'] as const) {
+		for (const key of ['rail', 'workbench'] as const) {
 			const size = (value as Record<string, unknown>)[key];
 			if (typeof size === 'number' && Number.isFinite(size) && size > 0)
 				sizes[key] = Math.round(size);
@@ -124,8 +123,8 @@ function readSizes(): PanelSizes {
 	}
 }
 
-export function usePanelSizes() {
-	const [sizes, setSizes] = React.useState<PanelSizes>(readSizes);
+function useStoredSizes(initial = readSizes) {
+	const [sizes, setSizes] = React.useState<PanelSizes>(initial);
 	const update = React.useCallback(
 		(
 			key: keyof PanelSizes,
@@ -144,4 +143,23 @@ export function usePanelSizes() {
 		[],
 	);
 	return [sizes, update] as const;
+}
+
+const PanelSizesContext = React.createContext<ReturnType<
+	typeof useStoredSizes
+> | null>(null);
+
+export function PanelSizesProvider({children}: {children: React.ReactNode}) {
+	const value = useStoredSizes();
+	return (
+		<PanelSizesContext.Provider value={value}>
+			{children}
+		</PanelSizesContext.Provider>
+	);
+}
+
+export function usePanelSizes() {
+	const shared = React.useContext(PanelSizesContext);
+	const local = useStoredSizes(shared ? () => shared[0] : readSizes);
+	return shared ?? local;
 }

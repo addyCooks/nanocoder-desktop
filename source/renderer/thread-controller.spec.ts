@@ -464,6 +464,7 @@ test('controller buffers live thread events behind an in-flight open snapshot (C
 	const result = deferred<IpcResult<ThreadSnapshot>>();
 	bridge.openThread = () => result.promise;
 	const opening = controller.open('created');
+	t.true(controller.getState().opening);
 	const live = {
 		type: 'turn',
 		projectId: 'project-a',
@@ -475,6 +476,7 @@ test('controller buffers live thread events behind an in-flight open snapshot (C
 	t.deepEqual(delivered, []);
 	result.resolve(ok(snap('created', 1)));
 	t.true(await opening);
+	t.false(controller.getState().opening);
 	t.deepEqual(delivered, [
 		{type: 'snapshot', value: snap('created', 1)},
 		{type: 'turn', value: live},

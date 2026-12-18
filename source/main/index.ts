@@ -93,6 +93,10 @@ const exitGuard = createExitGuard({
 				: dialog.showMessageBox(options);
 		},
 		projectName: unfinishedWork.name,
+		unsentText: scope =>
+			unfinishedWork.unsentText(
+				scope === 'quit' || process.platform !== 'darwin',
+			),
 	}),
 });
 app.on('before-quit', event => {

@@ -12,9 +12,11 @@ export interface ProjectFeedback {
 export function TrustFeedback({
 	feedback,
 	onDismiss,
+	announceReadyOnly = false,
 }: {
 	feedback: ProjectFeedback | null;
 	onDismiss?: () => void;
+	announceReadyOnly?: boolean;
 }): React.ReactElement | null {
 	React.useEffect(() => {
 		if (feedback?.status !== 'ready' || !onDismiss) return;
@@ -22,6 +24,16 @@ export function TrustFeedback({
 		return () => clearTimeout(timer);
 	}, [feedback, onDismiss]);
 	if (!feedback) return null;
+	if (feedback.status === 'ready' && announceReadyOnly)
+		return (
+			<span
+				className="overlay-sr-only"
+				role="status"
+				aria-label="project trust feedback"
+			>
+				{feedback.message}
+			</span>
+		);
 	const failed =
 		feedback.status === 'failed' || feedback.status === 'untrusted';
 	return (

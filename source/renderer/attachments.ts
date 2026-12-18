@@ -3,12 +3,19 @@ import {
 	MAX_CITATION_QUOTE_LENGTH,
 	MAX_CITATIONS,
 } from '@/shared/composer';
-import type {PromptAttachment} from '@/shared/ipc';
+import {
+	MAX_PROMPT_IMAGES,
+	type PromptAttachment,
+	type PromptImage,
+} from '@/shared/ipc';
 
 export const MAX_ATTACHMENTS = 20;
 
+export type EditableImage = Extract<PromptAttachment, {kind: 'image' | 'file'}>;
 export interface AttachmentChip {
+	image?: EditableImage;
 	id: string;
+	thumbnail?: string;
 	label: string;
 	page?: {title: string; origin: string; url: string};
 }
@@ -67,6 +74,7 @@ export const attachmentKey = (projectId: string, threadId: string): string =>
 	`${projectId}\u0000${threadId}`;
 
 export function labelFor(item: PendingAttachment): string {
+	if (item.kind === 'image') return item.note ?? 'Image';
 	if (item.kind === 'file') return item.path;
 	if (item.kind === 'browser-page') {
 		try {
@@ -87,6 +95,14 @@ export function chips(list: readonly PendingAttachment[]): AttachmentChip[] {
 	return list.map((item, index) => {
 		const label = labelFor(item);
 		const chip: AttachmentChip = {id: `${index}:${label}`, label};
+		if (
+			item.kind === 'image' ||
+			(item.kind === 'file' &&
+				/\.(png|jpe?g|webp|gif|bmp|avif|ico)$/i.test(item.path))
+		)
+			chip.image = item;
+		if (item.kind === 'image')
+			chip.thumbnail = 'data:' + item.mimeType + ';base64,' + item.data;
 		if (item.kind === 'browser-page') {
 			try {
 				const origin = new URL(item.url).origin;
@@ -116,6 +132,11 @@ export function addAttachment(
 			: {...store, [key]: [...others, item]};
 	}
 	if (current.length >= MAX_ATTACHMENTS) return store;
+	if (
+		item.kind === 'image' &&
+		current.filter(a => a.kind === 'image').length >= MAX_PROMPT_IMAGES
+	)
+		return store;
 	if (
 		item.kind === 'file' &&
 		current.some(other => other.kind === 'file' && other.path === item.path)
@@ -168,4 +189,18 @@ export function forgetProjectAttachments(
 		}
 	}
 	return next ?? store;
+}
+
+export function replaceImage(
+	store: AttachmentStore,
+	key: string,
+	original: EditableImage,
+	image: PromptImage,
+): AttachmentStore {
+	const list = store[key];
+	const index = list?.indexOf(original) ?? -1;
+	if (index < 0) return store;
+	const next = list.slice();
+	next[index] = image;
+	return {...store, [key]: next};
 }

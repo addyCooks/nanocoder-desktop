@@ -67,6 +67,18 @@ test.beforeEach(async () => {
 	served = [];
 	server = createServer((request, response) => {
 		served.push(`${request.headers.host?.split(':')[0]} ${request.url}`);
+		if (request.url === '/branded') {
+			response.writeHead(200, {'Content-Type': 'text/html'});
+			response.end(
+				'<!doctype html><title>Example search</title><link rel="icon" href="/site.png">',
+			);
+			return;
+		}
+		if (request.url === '/site.png') {
+			response.writeHead(200, {'Content-Type': 'image/png'});
+			response.end(readFileSync('build/icon.png'));
+			return;
+		}
 		if (request.url === '/slow') return;
 		if (request.url === '/find' || request.url === '/find-slow') {
 			response.writeHead(200, {'Content-Type': 'text/html'});
@@ -641,32 +653,36 @@ for (const width of [1240, 1020, 840]) {
 	});
 }
 
-test('UI-12 browser stays beside the running terminal during dock and rail resizing', async () => {
+test('UI-12 browser replaces the terminal and follows panel and rail resizing', async () => {
 	await app.evaluate(({BrowserWindow}) =>
 		BrowserWindow.getAllWindows()[0].setContentSize(1280, 800),
 	);
-	await page.getByRole('button', {name: 'open terminal', exact: true}).click();
-	await expect(
-		page.getByRole('button', {name: 'stop', exact: true}),
-	).toBeEnabled({timeout: 10_000});
+	await openWorkbenchTab(page, 'terminal');
+	await expect(page.locator('.terminal-state')).toContainText('running');
 	await openBrowserTab();
 	await openAddress(`127.0.0.1:${port}/a`);
-	const dock = page.locator('.shell-bottom-panel');
+	await expect(page.locator('.terminal-panel')).toBeHidden();
+	const panel = page.locator('.shell-workbench');
 	const guest = page.getByRole('region', {name: 'web page'});
 	for (const [name, key] of [
-		['resize bottom panel', 'ArrowUp'],
+		['resize side panel', 'ArrowLeft'],
 		['resize sidebar', 'ArrowRight'],
 	]) {
 		await page.getByRole('separator', {name}).press(key);
 		await expectPagePlaced(`${origin}/a`);
-		const term = await dock.boundingBox();
+		const pane = await panel.boundingBox();
 		const web = await guest.boundingBox();
-		expect(term && web && term.x + term.width <= web.x).toBe(true);
+		expect(
+			pane &&
+				web &&
+				pane.x <= web.x &&
+				pane.x + pane.width >= web.x + web.width,
+		).toBe(true);
 	}
 	const message = page.getByRole('textbox', {name: 'message', exact: true});
 	await message.fill('Keep this draft while resizing.');
 	// Sample during native resize, before React commits the new viewport size.
-	const resize = await dock.evaluateHandle(panel => ({
+	const resize = await panel.evaluateHandle(panel => ({
 		firstLayout: new Promise(resolve => {
 			window.addEventListener(
 				'resize',
@@ -702,7 +718,7 @@ test('UI-12 browser stays beside the running terminal during dock and rail resiz
 		BrowserWindow.getAllWindows()[0].setContentSize(1280, 480),
 	);
 	expect(await resize.evaluate(result => result.firstLayout)).toEqual({
-		height: 180,
+		height: 480,
 		misses: [],
 	});
 	await expectPagePlaced(`${origin}/a`);
@@ -728,6 +744,35 @@ test('BRW-01 the native view steps aside for an open dialog and returns after it
 	await page.keyboard.press('Escape');
 	await expect(details).toBeFocused();
 	await expectPagePlaced(`${origin}/a`);
+});
+
+test('BRW-01 browser options fit the panel and respect reduced motion', async () => {
+	await openBrowserTab();
+	const toggle = page.getByRole('button', {name: 'browser options'});
+	const options = page.locator('.browser-options');
+	for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+		await page.emulateMedia({reducedMotion});
+		await toggle.click();
+		await expect(options).toBeVisible();
+		const duration = await options.evaluate(
+			el => getComputedStyle(el).transitionDuration,
+		);
+		expect(duration.split(', ')[0]).toBe(
+			reducedMotion === 'reduce' ? '0s' : '0.2s',
+		);
+		await expect(
+			options.getByRole('group', {name: 'Site access'}),
+		).toBeVisible();
+		await expect(
+			options.getByRole('group', {name: 'Browser profile'}),
+		).toBeVisible();
+		await options.getByText('manage profiles and data').click();
+		expect(await options.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+			true,
+		);
+		await toggle.click();
+		await expect(options).toBeHidden();
+	}
 });
 
 test('BRW-01 browser options reposition the page and the profile menu covers it', async () => {
@@ -804,6 +849,23 @@ test('BRW-03 a refused address entered again after staying on localhost asks aga
 	await expect(
 		page.getByRole('alert').filter({hasText: 'public site'}),
 	).toBeVisible();
+});
+
+test('BRW-03 an address that is not valid shows its own error instead of an earlier refusal', async () => {
+	await openBrowserTab();
+	const address = page.getByRole('textbox', {name: 'address'});
+	await address.fill(publicUrl('/a'));
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect(
+		page.getByRole('alert').filter({hasText: 'public site'}),
+	).toBeVisible();
+	for (let attempt = 0; attempt < 2; attempt++) {
+		await address.fill('hello world');
+		await page.getByRole('button', {name: 'go', exact: true}).click();
+		await expect(page.getByRole('alert')).toHaveText(
+			'That address is not valid',
+		);
+	}
 });
 
 test('BRW-01 after switching project with the browser tab open the next page is placed and visible', async () => {
@@ -1304,4 +1366,83 @@ test('BRW-06 a finished download shows in the panel list with its state', async 
 	const list = page.getByRole('list', {name: 'downloads'});
 	await expect(list).toContainText('report.txt');
 	await expect(list).toContainText('saved');
+});
+
+test('BRW-04 the tab follows the page title and favicon across navigation', async () => {
+	await openBrowserTab();
+	const tab = page.locator('#workbench-tab-browser');
+	await expect(tab).toHaveText('browser');
+	await call('open', {projectId, url: origin + '/branded'});
+	await expect(tab).toHaveText('Example search');
+	await expect(tab.locator('img')).toHaveAttribute(
+		'src',
+		/^data:image\/png;base64,/,
+	);
+	await app.evaluate(async ({webContents}, address) => {
+		const view = webContents
+			.getAllWebContents()
+			.find(w => w.getURL() === address);
+		await view?.executeJavaScript("document.title='New results'");
+	}, origin + '/branded');
+	await expect(tab).toHaveText('New results');
+	await expect(tab.locator('img')).toHaveCount(1);
+	await call('open', {projectId, url: origin + '/find'});
+	await expect(tab).toHaveText('Find fixture');
+	await expect(tab.locator('img')).toHaveCount(0);
+	await expect(tab.locator('svg')).toHaveCount(1);
+});
+
+test('BRW-04 New tab keeps browser pages, history and icons independent', async () => {
+	await openBrowserTab();
+	await call('open', {projectId, url: origin + '/branded'});
+	const first = page.getByRole('tab', {name: 'Example search'});
+	await expect(first.locator('img')).toHaveCount(1);
+	const add = page.getByRole('button', {name: 'New tab', exact: true});
+	await add.click();
+	await page
+		.locator('.launch-actions')
+		.getByRole('button', {name: 'Page', exact: true})
+		.click();
+	const pages = page.locator('.workbench-tab[id^="workbench-tab-browser"]');
+	await expect(pages).toHaveCount(2);
+	const address = page.getByRole('textbox', {name: 'address'});
+	await expect(address).toHaveValue('');
+	await address.fill(origin + '/find');
+	await address.press('Enter');
+	const second = page.getByRole('tab', {name: 'Find fixture'});
+	await expect(second).toHaveAttribute('aria-selected', 'true');
+	await first.click();
+	await expect(address).toHaveValue(origin + '/branded');
+	await expect(first.locator('img')).toHaveCount(1);
+	await second.click();
+	await expect(address).toHaveValue(origin + '/find');
+	await expect
+		.poll(async () => {
+			const snapshot = await call('get', {projectId});
+			return snapshot.ok && snapshot.value.canGoBack;
+		})
+		.toBe(false);
+	await add.click();
+	const search = page.locator('.tab-launcher input');
+	await search.fill(origin + '/branded?third');
+	await search.press('Enter');
+	await expect(pages).toHaveCount(3);
+	await expect(address).toHaveValue(origin + '/branded?third');
+	await pages.nth(2).press('Delete');
+	await expect(pages).toHaveCount(2);
+	await expect(address).toHaveValue(origin + '/find');
+	await first.press('Delete');
+	await expect(pages).toHaveCount(1);
+	await expect(address).toHaveValue(origin + '/find');
+	await expect
+		.poll(() =>
+			app.evaluate(
+				({webContents}, host) =>
+					webContents
+						.getAllWebContents()
+						.filter(w => w.getURL().startsWith(host)).length,
+				origin,
+			),
+		)
+		.toBe(1);
 });

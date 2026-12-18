@@ -208,7 +208,8 @@ test('FILE-01 truncation notice names directory caps and other bounds honestly',
 	t.truthy(dirNotice);
 	t.true(dirNotice?.includes('directory scan limit reached'));
 	const combined = formatTruncationNotice(['result-limit', 'directory-cap']);
-	t.true(combined?.includes('first 200 matches'));
+	t.is(formatTruncationNotice(['result-limit']), null);
+	t.is(combined, dirNotice);
 	t.true(combined?.includes('directory scan limit reached'));
 });
 

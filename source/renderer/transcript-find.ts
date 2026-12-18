@@ -252,7 +252,9 @@ function fieldsOf(item: TranscriptItem): readonly SearchableField[] {
 	let fields: readonly SearchableField[];
 	switch (item.kind) {
 		case 'user':
-			fields = [{field: 'user', text: item.text, folded: false}];
+			fields = [
+				{field: 'user', text: item.displayText ?? item.text, folded: false},
+			];
 			break;
 		case 'agent':
 			fields = [

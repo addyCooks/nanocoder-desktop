@@ -60,7 +60,7 @@ test('FILE-08 CHAT-16 a file is embedded when the agent accepts embedded context
 			},
 		},
 	]);
-	t.deepEqual(result.summary, ['attached: src/a.ts']);
+	t.deepEqual(result.summary, [{name: 'a.ts', mimeType: 'text/plain'}]);
 });
 
 test('FILE-08 ACP-11 otherwise the file is linked so Nanocoder reads it through the checked handler', async t => {
@@ -408,6 +408,58 @@ test('BRW-10 a long title is bounded', async t => {
 		.split('\n')
 		.find(entry => entry.startsWith('Title:')) as string;
 	t.true(line.length <= 'Title: '.length + 200);
+});
+
+const screenshot = {
+	kind: 'image',
+	mimeType: 'image/png',
+	data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+} as const;
+test('CHAT-16 image pixels travel as ACP image blocks, never as text or in the summary', async t => {
+	const {files, project, root} = fixture(t);
+	writeFileSync(
+		path.join(root, 'sample.png'),
+		Buffer.from(screenshot.data, 'base64'),
+	);
+	const {blocks, summary} = await resolveAttachments(
+		files,
+		project,
+		[
+			{...screenshot, note: 'Change this button'},
+			{kind: 'file', path: 'sample.png'},
+		],
+		false,
+	);
+	t.deepEqual(
+		blocks.filter(block => block.type === 'image'),
+		Array(2).fill({
+			type: 'image',
+			data: screenshot.data,
+			mimeType: screenshot.mimeType,
+		}),
+	);
+	t.true(JSON.stringify(blocks[0]).includes('Change this button'));
+	t.deepEqual(summary, [
+		{name: 'image 1', mimeType: 'image/png'},
+		{name: 'sample.png', mimeType: 'image/png'},
+	]);
+});
+test('CHAT-16 refuse spoofed, excessive and untrusted images', async t => {
+	const {files, project} = fixture(t);
+	for (const list of [
+		[{...screenshot, data: 'PHN2Zz4='}],
+		Array(5).fill(screenshot),
+	]) {
+		await t.throwsAsync(() => resolveAttachments(files, project, list, false));
+	}
+	await t.throwsAsync(() =>
+		resolveAttachments(
+			files,
+			{...project, trusted: false},
+			[screenshot],
+			false,
+		),
+	);
 });
 
 test('CHAT-16 a cited passage is quoted with its comment, and the saved summary leaves the text out', async t => {

@@ -1,15 +1,16 @@
 import {
 	ChevronDown,
 	ExternalLink,
-	FileText,
 	FolderOpen,
-	Image as ImageIcon,
 	Paperclip,
+	Save,
+	WrapText,
 	X,
 } from 'lucide-react';
 import * as React from 'react';
 import {CodeView} from '@/renderer/code-view';
 import {formatSize} from '@/renderer/file-tree';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import type {PreviewState} from '@/renderer/files-controller';
 import {commandModifier} from '@/renderer/overlay-model';
 import {Button, Loading} from '@/renderer/ui';
@@ -55,6 +56,9 @@ function scrollMetadata(event: React.KeyboardEvent<HTMLDivElement>): void {
 }
 
 export function FilePreviewHeader({
+	wrap,
+	onWrap,
+	onSave,
 	preview,
 	attachReason,
 	onAttach,
@@ -62,6 +66,9 @@ export function FilePreviewHeader({
 	onReveal,
 	onClose,
 }: {
+	wrap: boolean;
+	onWrap(): void;
+	onSave(): void;
 	preview: PreviewState;
 	attachReason: string | null;
 	onAttach(path: string): void;
@@ -75,14 +82,12 @@ export function FilePreviewHeader({
 		<header className="file-preview-header">
 			<details key={preview.path} className="file-preview-info">
 				<summary
+					data-file-path={preview.path}
+					aria-haspopup="menu"
 					aria-label={`file details for ${name}${preview.dirty ? ', unsaved changes' : ''}`}
 					title="full path and file details"
 				>
-					{value?.kind === 'image' ? (
-						<ImageIcon size={15} aria-hidden="true" />
-					) : (
-						<FileText size={15} aria-hidden="true" />
-					)}
+					<FileTypeIcon path={preview.path} />
 					<span>{name}</span>
 					{preview.dirty && (
 						<span
@@ -127,12 +132,36 @@ export function FilePreviewHeader({
 					title="open in editor"
 					onClick={() => onOpenEditor(preview.path, preview.line)}
 				>
-					<ExternalLink size={14} aria-hidden="true" /> Open
+					<ExternalLink size={14} aria-hidden="true" />
+					<span>Open</span>
 				</Button>
+				{value?.kind === 'text' && (
+					<Button
+						aria-label="wrap lines"
+						aria-pressed={wrap}
+						title="wrap lines"
+						onClick={onWrap}
+					>
+						<WrapText size={15} aria-hidden="true" />
+					</Button>
+				)}
+				{preview.dirty && (
+					<Button
+						aria-label="save file"
+						title="save file"
+						disabled={preview.saving}
+						onClick={onSave}
+					>
+						<Save size={15} aria-hidden="true" />
+					</Button>
+				)}
 				<Button
 					aria-label="attach to chat"
 					title={attachReason ?? 'attach to chat'}
-					disabled={attachReason !== null || value?.kind !== 'text'}
+					disabled={
+						attachReason !== null ||
+						(value?.kind !== 'text' && value?.kind !== 'image')
+					}
 					onClick={() => onAttach(preview.path)}
 				>
 					<Paperclip size={15} aria-hidden="true" />
@@ -183,6 +212,8 @@ function ImagePreview({
 }
 
 export function FilePreview({
+	editorRef,
+	wrap,
 	preview,
 	attachReason,
 	onDirty,
@@ -190,6 +221,8 @@ export function FilePreview({
 }: {
 	preview: PreviewState;
 	attachReason: string | null;
+	editorRef?: React.Ref<{save(): void}>;
+	wrap?: boolean;
 	onDirty?(dirty: boolean): void;
 	onSave?(text: string): void;
 }): React.ReactElement {
@@ -215,6 +248,8 @@ export function FilePreview({
 			)}
 			{value?.kind === 'text' && (
 				<CodeView
+					editorRef={editorRef}
+					wrap={wrap}
 					text={value.text}
 					path={value.path}
 					highlight={value.highlight}

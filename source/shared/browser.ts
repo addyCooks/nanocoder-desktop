@@ -2,6 +2,7 @@ import type {IpcResult} from '@/shared/ipc';
 
 export const BROWSER_CHANNELS = {
 	get: 'browser:get',
+	tab: 'browser:tab',
 	open: 'browser:open',
 	navigate: 'browser:navigate',
 	setBounds: 'browser:set-bounds',
@@ -35,6 +36,7 @@ export interface BrowserBounds {
 export type BrowserBlockReason = 'public-off' | 'scheme' | 'popup';
 
 export interface BrowserSnapshot {
+	tabId?: string;
 	projectId: string;
 	sequence: number;
 	status: 'closed' | 'loading' | 'ready' | 'failed';
@@ -42,6 +44,7 @@ export interface BrowserSnapshot {
 	findTarget: number | null;
 	url: string | null;
 	title: string | null;
+	favicon?: string | null;
 	origin: string | null;
 	security: 'local' | 'secure' | 'insecure' | null;
 	canGoBack: boolean;
@@ -110,6 +113,7 @@ export interface BrowserRegionFocus {
 }
 
 export interface BrowserRequests {
+	tab: {projectId: string; id: string; action: 'select' | 'close'};
 	get: {projectId: string};
 	open: {projectId: string; url: string};
 	navigate: {projectId: string; action: BrowserNavigation};
@@ -130,6 +134,7 @@ export interface BrowserRequests {
 
 // Layout reports are frequent, so they return no snapshot.
 export interface BrowserResults {
+	tab: BrowserSnapshot;
 	get: BrowserSnapshot;
 	open: BrowserSnapshot;
 	navigate: BrowserSnapshot;

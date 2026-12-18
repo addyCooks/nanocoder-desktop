@@ -312,7 +312,7 @@ test('the clipped status never creates document overflow or steals shell width i
 				document.documentElement.dataset.theme = theme;
 			}, theme);
 			for (const width of [1240, 1020, 840, 841, 839]) {
-				const railWidth = width <= 840 ? 212 : width <= 1050 ? 232 : 260;
+				const railWidth = 260;
 				await page.setViewportSize({width, height: 900});
 				const geometry = () =>
 					page.evaluate(() => ({
@@ -329,7 +329,7 @@ test('the clipped status never creates document overflow or steals shell width i
 				await expect.poll(geometry).toEqual({
 					html: [width, 900, width],
 					body: [width, 900],
-					stream: width - railWidth - 10, // Two 5px shell gutters.
+					stream: width - railWidth - 5,
 				});
 			}
 		}

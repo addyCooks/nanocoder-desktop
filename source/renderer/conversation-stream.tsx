@@ -5,12 +5,8 @@ import {
 	LocalUrlContext,
 } from '@/renderer/agent-markdown';
 import {Icon} from '@/renderer/icons';
-import {
-	clockTime,
-	dayLabel,
-	timeStamp,
-	untimedHistoryTitle,
-} from '@/renderer/message-time';
+import {clockTime, dayLabel, timeStamp} from '@/renderer/message-time';
+import {SentAttachments} from '@/renderer/sent-attachments';
 import {StreamAnnouncements} from '@/renderer/stream-announcements';
 import {SubagentRunCard} from '@/renderer/subagent-run-card';
 import {type Transcript, type TranscriptItem} from '@/renderer/transcript';
@@ -26,7 +22,8 @@ import {
 	clearTranscriptFind,
 	paintTranscriptFind,
 } from '@/renderer/transcript-highlights';
-import {Loading} from '@/renderer/ui';
+import {TurnActivity} from '@/renderer/turn-activity';
+
 import {displayName} from '@/shared/files';
 import type {
 	ProjectFileLocation,
@@ -313,7 +310,8 @@ const StreamRow = React.memo(function StreamRow({
 	const openFile = React.useContext(ProjectFileContext);
 	let content: React.ReactNode;
 	switch (item.kind) {
-		case 'user':
+		case 'user': {
+			const displayText = item.displayText ?? item.text;
 			content = (
 				<>
 					{item.at !== undefined && (
@@ -324,36 +322,33 @@ const StreamRow = React.memo(function StreamRow({
 						</div>
 					)}
 					<CopyMessage text={item.text} />
-					<div
-						className="stream-plain"
-						data-find-id={transcriptFieldId(rowKey, 'user')}
-					>
-						{item.text}
-					</div>
-					{item.attachmentSummary?.length ? (
-						<div className="stream-plain">
-							{item.attachmentSummary.join('\n')}
+					{displayText && (
+						<div
+							className="stream-plain"
+							data-find-id={transcriptFieldId(rowKey, 'user')}
+						>
+							{displayText}
 						</div>
-					) : null}
+					)}
+					<SentAttachments attachmentSummary={item.attachmentSummary} />
 				</>
 			);
 			break;
+		}
 		case 'agent':
 			content = (
 				<>
 					<ReportedMetadata metadata={item.metadata} />
 					<div
-						data-find-id={transcriptFieldId(rowKey, 'agent')}
+						className={streaming ? 'stream-cursor' : undefined}
 						data-cite-body=""
+						data-find-id={transcriptFieldId(rowKey, 'agent')}
 					>
-						<AgentMarkdown text={item.text} />
+						<AgentMarkdown text={item.text} streaming={streaming} />
 					</div>
-					{streaming && (
-						<span className="stream-cursor" aria-label="streaming">
-							▌
-						</span>
+					{!streaming && (
+						<CopyMessage text={item.text} at={item.at} onCite={onCite} />
 					)}
-					<CopyMessage text={item.text} at={item.at} onCite={onCite} />
 				</>
 			);
 			break;
@@ -598,7 +593,7 @@ interface StreamFind {
 export function ConversationStream({
 	transcript,
 	running,
-	restoring = false,
+
 	children,
 	onStopTurn,
 	stopping = false,
@@ -615,7 +610,7 @@ export function ConversationStream({
 }: {
 	transcript: Transcript;
 	running: boolean;
-	restoring?: boolean;
+
 	children?: React.ReactNode;
 	onStopTurn?: () => Promise<void>;
 	stopping?: boolean;
@@ -822,21 +817,11 @@ export function ConversationStream({
 							data-stop-reason={stopReason}
 							data-empty={transcript.items.length === 0 || undefined}
 						>
-							{restoring && transcript.items.length === 0 && (
-								<Loading className="stream-restoring">
-									restoring saved history…
-								</Loading>
+							{transcript.items.length > 0 && stream.dayTime !== undefined && (
+								<p className="stream-day-label">
+									{dayLabel(stream.dayTime, now())}
+								</p>
 							)}
-							{transcript.items.length > 0 &&
-								(stream.dayTime === undefined ? (
-									<p className="stream-day-label" title={untimedHistoryTitle}>
-										saved history
-									</p>
-								) : (
-									<p className="stream-day-label">
-										{dayLabel(stream.dayTime, now())}
-									</p>
-								))}
 							<ol
 								ref={list}
 								className="gate-transcript"
@@ -918,6 +903,14 @@ export function ConversationStream({
 										</>
 									)}
 								</p>
+							)}
+							{running && (
+								<TurnActivity
+									transcript={transcript}
+									start={stream.turnStart}
+									stopping={stopping || localStopping}
+									now={now}
+								/>
 							)}
 							{children}
 						</section>

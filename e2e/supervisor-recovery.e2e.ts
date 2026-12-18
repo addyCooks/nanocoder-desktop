@@ -192,6 +192,7 @@ for (const theme of ['dark', 'light'] as const) {
 				await expect(retry).toHaveCSS('outline-width', '2px');
 				await retry.press('Enter');
 				await expect(notice).toHaveCount(0);
+				await expect(page.locator('.stream-restoring')).toHaveCount(0);
 				await expect(input).toBeEnabled();
 				await expect(input).toHaveValue('retained unqueued recovery draft');
 				const after = await page.evaluate(async scope => {
@@ -435,8 +436,8 @@ test('ordinary reopen preserves the existing conversation when no replay is prod
 		/execute_bash: echo hi\s+failed$/,
 		/^Tool denied\.\s+\d{1,2}:\d{2} [AP]M$/,
 	];
-	const before = await conversation.innerText();
 	await expect(messages).toHaveText(expected, {useInnerText: true});
+	const before = await conversation.innerText();
 	await page.evaluate(async projectId => {
 		await (window as unknown as {desktop: DesktopApi}).desktop.stopProject({
 			projectId,
@@ -469,7 +470,7 @@ for (const {failure, action} of [
 		}, root);
 		if (action === 'add project folder') {
 			await page
-				.getByRole('button', {name: 'switch project', exact: true})
+				.getByRole('button', {name: 'Manage projects', exact: true})
 				.click();
 			await page
 				.getByRole('dialog', {name: 'your projects'})
@@ -785,7 +786,9 @@ test('runtime details reviews diagnostics with computed presentation in both the
 		for (const width of [1240, 1020, 840]) {
 			await page.setViewportSize({width, height: 900});
 			const details = await openRuntimeSettings(page);
-			await expect(details).toHaveCSS('border-radius', '10px');
+			await expect(
+				page.locator('.dialog-shell--settings .shell-main-area'),
+			).toHaveCSS('border-top-left-radius', '10px');
 			await expect(
 				details.getByRole('button', {name: 'review diagnostics', exact: true}),
 			).toBeVisible();
@@ -809,4 +812,30 @@ test('runtime details reviews diagnostics with computed presentation in both the
 	await expect(
 		diagnostics.getByRole('region', {name: 'captured diagnostics'}),
 	).toHaveCSS('font-size', '13px');
+});
+
+test('startup shows one compact status above the draft until Nanocoder connects', async () => {
+	const projectId = await open();
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	await input.fill('Keep this draft');
+	await page.evaluate(async id => {
+		await (window as unknown as {desktop: DesktopApi}).desktop.stopProject({
+			projectId: id,
+		});
+	}, projectId);
+	writeFileSync(path.join(root, '.fake-nanocoder'), 'silent');
+	await page.getByRole('button', {name: 'Reconnect', exact: true}).click();
+	const status = page.locator('.shell-composer .nc-starting');
+	await expect(status).toHaveText('Starting Nanocoder…');
+	await expect(page.locator('.nc-recovery, .composer-hint-row')).toHaveCount(0);
+	await expect(input).toHaveValue('Keep this draft');
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeDisabled();
+	const indicator = await status.boundingBox();
+	const project = await page.locator('.composer-project').boundingBox();
+	if (!indicator || !project)
+		throw new Error('Missing startup indicator or draft header');
+	expect(indicator.height).toBeLessThanOrEqual(24);
+	expect(project.y - indicator.y - indicator.height).toBeCloseTo(10, 0);
 });

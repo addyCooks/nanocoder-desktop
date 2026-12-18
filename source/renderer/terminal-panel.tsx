@@ -1,6 +1,8 @@
 import {Ellipsis, Square} from 'lucide-react';
 import * as React from 'react';
+import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
+import {shouldAutoStartTerminal} from '@/renderer/settings-controller';
 import type {
 	TerminalAction,
 	TerminalController,
@@ -8,11 +10,81 @@ import type {
 import {terminalFocusLease} from '@/renderer/terminal-focus';
 import {type TerminalHandle, TerminalView} from '@/renderer/terminal-view';
 import {Button, LoadingMark} from '@/renderer/ui';
+import {useOncePerOpen} from '@/renderer/use-settings';
 import {useTerminalOutput} from '@/renderer/use-terminal';
 import {latestLocalUrl} from '@/shared/local-url';
 import type {TerminalSnapshot} from '@/shared/terminal';
 
+import {
+	connectionArgs,
+	type TerminalConnection,
+	terminalConnection,
+} from '@/shared/terminal-connection';
+
+function RemoteShell({
+	connect,
+}: {
+	connect: (connection: TerminalConnection) => void;
+}) {
+	const [kind, setKind] = React.useState<TerminalConnection['kind']>('ssh');
+	const [target, setTarget] = React.useState('');
+	const connection = terminalConnection.safeParse({kind, target});
+	return (
+		<details className="terminal-connection">
+			<summary>
+				<Icon name="terminal" size={15} />
+				Remote shell
+				<Icon name="expand" size={14} />
+			</summary>
+			<div className="terminal-kind">
+				Connection
+				<Dropdown
+					aria-label="Connection"
+					value={kind}
+					options={[
+						{value: 'ssh', label: 'SSH'},
+						{value: 'docker', label: 'Docker'},
+					]}
+					onChange={value => {
+						if (value === kind) return;
+						setKind(value === 'ssh' ? 'ssh' : 'docker');
+						setTarget('');
+					}}
+				/>
+			</div>
+			<label>
+				{kind === 'ssh' ? 'Host or user@host' : 'Running container name or ID'}
+				<input
+					aria-invalid={!!target && !connection.success}
+					value={target}
+					maxLength={255}
+					autoComplete="off"
+					spellCheck={false}
+					onChange={event => setTarget(event.currentTarget.value)}
+				/>
+			</label>
+			<p>Only this terminal connects. Files and chat stay local.</p>
+			<div role="status">
+				{connection.success ? (
+					<code>{[kind, ...connectionArgs(connection.data)].join(' ')}</code>
+				) : target ? (
+					'Enter a single target without spaces, passwords or options.'
+				) : null}
+			</div>
+			<Button
+				disabled={!connection.success}
+				onClick={() => {
+					if (connection.success) connect(connection.data);
+				}}
+			>
+				Connect
+			</Button>
+		</details>
+	);
+}
+
 type TerminalPanelProps = {
+	active?: boolean;
 	snapshot: TerminalSnapshot | null;
 	outputStart?: number;
 	pending: boolean;
@@ -23,24 +95,67 @@ type TerminalPanelProps = {
 	onAction(action: TerminalAction): Promise<boolean>;
 	onData(data: string): void;
 	onResize(cols: number, rows: number): void;
-	onClose(): void;
 	onOpenUrl(url: string): void;
 };
 
 export function LiveTerminalPanel({
 	controller,
 	projectId,
+	autoStart,
 	...props
 }: Omit<
 	TerminalPanelProps,
 	'snapshot' | 'outputStart' | 'pending' | 'loading' | 'error'
-> & {controller: TerminalController | null; projectId: string}) {
+> & {
+	controller: TerminalController | null;
+	projectId: string;
+	autoStart: boolean | undefined;
+}) {
+	const state = useTerminalOutput(controller, projectId);
+	const [measured, setMeasured] = React.useState(false);
+	const cycle = useOncePerOpen({
+		open: props.active ?? true,
+		ready:
+			measured &&
+			autoStart !== undefined &&
+			!state.loading &&
+			!state.pending &&
+			!!state.snapshot &&
+			!props.disabledReason,
+		run: () => {
+			if (
+				shouldAutoStartTerminal({
+					terminalOpen: true,
+					autoStart: !!autoStart,
+					projectId,
+					disabledReason: props.disabledReason ?? undefined,
+					snapshot: state.snapshot,
+					pending: state.pending,
+					loading: state.loading,
+				})
+			)
+				void props.onAction('start');
+		},
+	});
 	return (
-		<TerminalPanel {...props} {...useTerminalOutput(controller, projectId)} />
+		<TerminalPanel
+			{...props}
+			{...state}
+			onResize={(cols, rows) => {
+				if (!state.snapshot || props.disabledReason) return;
+				props.onResize(cols, rows);
+				setMeasured(true);
+			}}
+			onAction={action => {
+				cycle.consume();
+				return props.onAction(action);
+			}}
+		/>
 	);
 }
 
 export function TerminalPanel({
+	active = true,
 	snapshot,
 	outputStart = 0,
 	pending,
@@ -51,10 +166,12 @@ export function TerminalPanel({
 	onAction,
 	onData,
 	onResize,
-	onClose,
 	onOpenUrl,
 }: TerminalPanelProps) {
 	const view = React.useRef<TerminalHandle>(null);
+	React.useEffect(() => {
+		if (!active) view.current?.resetFind();
+	}, [active]);
 	const returnFocus = React.useRef<HTMLButtonElement>(null);
 	const optionsButton = React.useRef<HTMLButtonElement>(null);
 	const options = React.useRef<HTMLDivElement>(null);
@@ -77,7 +194,9 @@ export function TerminalPanel({
 		try {
 			if (
 				(await runAction(action)) &&
-				(action === 'start' || action === 'restart') &&
+				(typeof action === 'object' ||
+					action === 'start' ||
+					action === 'restart') &&
 				focus.canReturn()
 			)
 				view.current?.focus();
@@ -87,17 +206,21 @@ export function TerminalPanel({
 	};
 	return (
 		<section className="terminal-panel" aria-label="your project terminal">
-			<header className="terminal-toolbar">
+			<header
+				className="terminal-toolbar"
+				data-compact={running}
+				data-preview={running && !!serverUrl}
+			>
 				<Button
 					ref={returnFocus}
 					aria-label="focus your terminal"
 					title="focus your terminal"
 					onClick={() => view.current?.focus()}
 				>
-					<Icon name="terminal" size={15} /> Terminal
+					<Icon name="terminal" size={15} />
 				</Button>
 				<span
-					className="terminal-identity"
+					className={running ? 'sr-only' : 'terminal-identity'}
 					title={
 						snapshot?.shell ? `${projectName} · ${snapshot.shell}` : projectName
 					}
@@ -105,7 +228,11 @@ export function TerminalPanel({
 					{projectName}
 					{snapshot?.shell && ` · ${snapshot.shell.split(/[\\/]/u).at(-1)}`}
 				</span>
-				<span className="terminal-state" role="status">
+				<span
+					className={running ? 'terminal-state sr-only' : 'terminal-state'}
+					data-running={running}
+					role="status"
+				>
 					{status === 'starting' || status === 'loading' ? (
 						<LoadingMark />
 					) : running ? (
@@ -130,7 +257,7 @@ export function TerminalPanel({
 							Preview
 						</Button>
 					)}
-					{!running && (
+					{!running && !busy && (
 						<Button
 							disabled={busy || !!disabledReason || !snapshot}
 							onClick={event => {
@@ -147,16 +274,7 @@ export function TerminalPanel({
 								: 'start terminal'}
 						</Button>
 					)}
-					<Button
-						aria-label="stop"
-						title="stop terminal"
-						disabled={pending || loading || !snapshot || status === 'stopped'}
-						onClick={() => {
-							void runAction('stop');
-						}}
-					>
-						<Square size={14} aria-hidden="true" />
-					</Button>
+
 					<Button
 						ref={optionsButton}
 						popoverTarget={optionsId}
@@ -174,6 +292,26 @@ export function TerminalPanel({
 						role="group"
 						aria-label="terminal options"
 					>
+						{snapshot && !running && !busy && !disabledReason && (
+							<RemoteShell
+								key={snapshot.projectId}
+								connect={connection => {
+									options.current?.hidePopover();
+									const target = optionsButton.current;
+									if (target) {
+										target.focus();
+										void run(connection, target);
+									}
+								}}
+							/>
+						)}
+						{running && (
+							<div className="terminal-info">
+								{projectName} · {snapshot?.shell?.split(/[\\/]/u).at(-1)} ·
+								running
+							</div>
+						)}
+
 						{running && (
 							<Button
 								disabled={busy || !!disabledReason}
@@ -205,15 +343,19 @@ export function TerminalPanel({
 						>
 							Screen-reader mode {screenReader ? 'on' : 'off'}
 						</Button>
+						<Button
+							aria-label="stop"
+							title="stop terminal"
+							disabled={pending || loading || !snapshot || status === 'stopped'}
+							onClick={() => {
+								options.current?.hidePopover();
+								optionsButton.current?.focus();
+								void runAction('stop');
+							}}
+						>
+							<Square size={14} aria-hidden="true" /> Stop terminal
+						</Button>
 					</div>
-					<Button
-						className="close-button"
-						aria-label="close terminal panel"
-						title="close terminal panel"
-						onClick={onClose}
-					>
-						<Icon name="close" size={16} />
-					</Button>
 				</div>
 			</header>
 			<div className="terminal-session">
@@ -241,7 +383,7 @@ export function TerminalPanel({
 					onOpenUrl={onOpenUrl}
 				/>
 			</div>
-			<p id="terminal-help" className="terminal-help">
+			<p id="terminal-help" className="sr-only">
 				Ctrl+Shift+Tab leaves terminal focus
 			</p>
 		</section>

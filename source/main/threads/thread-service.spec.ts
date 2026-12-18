@@ -2369,7 +2369,7 @@ test('CHAT-16 user text remains separate from transient attachment display summa
 	const f = await fixture(t, true, undefined, false, {
 		resolveAttachments: async () => ({
 			blocks: [],
-			summary: ['attached: fixture.ts'],
+			summary: [{name: 'fixture.ts', mimeType: 'text/plain'}],
 		}),
 	});
 	const thread = await f.service.createThread({projectId: f.project.id});
@@ -2391,7 +2391,7 @@ test('CHAT-16 user text remains separate from transient attachment display summa
 	t.like(snapshot.events[0], {
 		type: 'user',
 		text: 'original fixture',
-		attachmentSummary: ['attached: fixture.ts'],
+		attachmentSummary: [{name: 'fixture.ts', mimeType: 'text/plain'}],
 	});
 });
 
@@ -7353,4 +7353,71 @@ test('DEC-45 the limits a Nanocoder reports are kept for the warning and the not
 	capabilities.retention = null;
 	await openNew('third-session');
 	t.deepEqual(store.retention.get(), {days: 45, maxSessions: 200});
+});
+
+test('CHAT-02 reusing an untouched thread refreshes its position in the rail', async t => {
+	const {project, service, store} = await fixture(t, true);
+	const projectId = project.id;
+	const thread = await service.createThread({projectId});
+	const old = '2020-01-01T00:00:00.000Z';
+	store.threads.save({...thread, lastActivityAt: old});
+	const reused = await service.createThread({
+		projectId,
+		reuseDraftId: thread.id,
+	});
+	t.is(reused.id, thread.id);
+	t.not(reused.lastActivityAt, old);
+	t.is(
+		store.threads.get(projectId, thread.id)?.lastActivityAt,
+		reused.lastActivityAt,
+	);
+});
+
+test('CHAT-02 closing the app drops an abandoned model selection', async t => {
+	const {service, store, project} = await fixture(t, true);
+	const thread = await service.createThread({projectId: project.id});
+	await service.openThread({
+		projectId: project.id,
+		threadId: thread.id,
+		prepareModels: true,
+	});
+	t.truthy(store.threads.get(project.id, thread.id)?.nanocoderSessionId);
+	service.dispose();
+	t.is(store.threads.get(project.id, thread.id), undefined);
+	t.is(store.getUiState().activeThreadId, null);
+});
+
+test('scheduled tasks require the approved root and leave the selected chat alone (CHAT-22)', async t => {
+	const f = await fixture(t, true);
+	const projectId = f.project.id;
+	await f.service.createThread({projectId});
+	const before = f.store.getUiState();
+	const request = {projectId, backgroundRoot: f.project.canonicalRoot};
+	const thread = await f.service.createThread(request);
+	t.is(thread.mode, 'normal');
+	t.deepEqual(f.store.getUiState(), before);
+	await t.throwsAsync(
+		() => f.service.createThread({...request, backgroundRoot: '/different'}),
+		{code: 'DENIED'},
+	);
+	f.store.projects.save({...f.project, trusted: false});
+	await t.throwsAsync(() => f.service.createThread(request), {code: 'DENIED'});
+});
+
+test('CHAT-10 a locked first message cannot fall through to an existing session', async t => {
+	const f = await fixture(t, true);
+	const thread = await f.service.createThread({projectId: f.project.id});
+	await f.supervisor.ensureProcess(f.project);
+	f.supervisor.getConnection(f.project.id).prompt = async () => ({
+		stopReason: 'end_turn',
+	});
+	const request = {projectId: f.project.id, threadId: thread.id, text: 'first'};
+	await f.service.promptThread(request);
+	await t.throwsAsync(
+		f.service.promptThread({
+			...request,
+			start: {provider: 'beta', model: 'b-2', requireConfirmation: true},
+		}),
+		{message: /new thread/},
+	);
 });
