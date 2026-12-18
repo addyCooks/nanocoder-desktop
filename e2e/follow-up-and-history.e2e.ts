@@ -146,6 +146,49 @@ async function checkDiagnostics(capture: Capture, sentinel: string) {
 	assertPrivateBytes(destination, sentinel);
 }
 
+test('CHAT-17 side chat explains the project turn lock and keeps the draft until sent', async () => {
+	await withProject('wait-for-cancel', async ({page}) => {
+		await enter(page, 'Review the dashboard layout');
+		await expect(cancel(page)).toBeEnabled();
+		await workbenchToggle(page).click();
+		await page.locator('.launch-actions').getByText('Side chat').click();
+		const side = page.locator('.side-chat');
+		const input = side.getByRole('textbox', {name: 'Side chat message'});
+		const send = side.getByRole('button', {name: 'Send side chat'});
+		const stop = side.getByRole('button', {name: 'Stop side chat'});
+		const hint = side.locator('.composer-hint-row');
+		const draft = 'Compare the chart colours';
+		const reason =
+			'Another turn is running in this project. You can send when it ends.';
+		await input.fill(draft);
+		await expect(send).toBeDisabled();
+		await expect(hint).toHaveText(reason);
+		await expect(hint).toBeVisible();
+		await expect(send).toHaveAccessibleDescription(reason);
+		await expect(input).toHaveAccessibleDescription(/Another turn is running/);
+		await input.press('Enter');
+		await expect(input).toHaveValue(draft);
+		await expect(userMessages(page, draft)).toHaveCount(0);
+		await message(page).fill('Keep this in the main chat');
+		await expect(
+			page.getByRole('button', {name: 'queue follow-up'}),
+		).toBeEnabled();
+		await cancel(page).click();
+		await expect(send).toBeEnabled();
+		await expect(side.getByText(reason)).toHaveCount(0);
+		await expect(input).toHaveValue(draft);
+		await send.click();
+		await expect(stop).toBeEnabled();
+		await expect(side.getByText(reason)).toHaveCount(0);
+		await expect(userMessages(page, draft)).toHaveCount(1);
+		await expect(input).toHaveValue('');
+		await stop.click();
+		await expect(send).toBeDisabled();
+		await expect(hint).toHaveCount(0);
+		await expect(message(page)).toHaveValue('Keep this in the main chat');
+	});
+});
+
 test('CHAT-17 a replaceable follow-up waits for approval and sends once after natural completion', async () => {
 	await withProject('ok', async ({page}) => {
 		await enter(page, 'First fixture turn');
