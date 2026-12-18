@@ -84,3 +84,15 @@ test('terminal escape chord is exact and does not consume normal tab or shell es
 	t.false(leavesTerminal({...event, metaKey: true}));
 	t.false(leavesTerminal({...event, altKey: true}));
 });
+
+test('TERM-14 connection preview is available only for an idle trusted terminal', t => {
+	const html = render();
+	t.true(html.includes('Remote shell'));
+	t.regex(
+		html,
+		/role="combobox"[^>]*aria-label="Connection"[^>]*data-value="ssh"/u,
+	);
+	t.true(html.includes('>Docker<'));
+	t.false(render(snapshot, 'Trust first').includes('Remote shell'));
+	t.false(render({...snapshot, status: 'running'}).includes('Remote shell'));
+});

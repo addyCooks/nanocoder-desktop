@@ -7,6 +7,7 @@ import {
 	type FilePickerState,
 	formatTruncationNotice,
 } from '@/renderer/file-picker-controller';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import {parentPath} from '@/renderer/files-controller';
 import {Icon} from '@/renderer/icons';
 import {Loading} from '@/renderer/ui';
@@ -44,7 +45,7 @@ export function FileSearch({
 		};
 	}, [projectId]);
 
-	const prefix = onOpenUrl ? 'launcher' : 'file-picker';
+	const prefix = React.useId();
 	const activeId =
 		state.selectedIndex >= 0 && state.entries[state.selectedIndex]
 			? `${prefix}-option-${state.selectedIndex}`
@@ -183,6 +184,7 @@ export function FileSearch({
 								}}
 							>
 								<span className="file-picker-name">
+									<FileTypeIcon path={entry.path} />
 									{displayName(entry.name)}
 								</span>
 								{directory && (

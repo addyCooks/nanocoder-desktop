@@ -1,3 +1,15 @@
+.ui-loading.nc-starting {
+	margin: 0 0 10px;
+	gap: 8px;
+	font-size: 13px;
+	line-height: 20px;
+}
+.nc-starting .ui-loading-mark {
+	color: var(--colors-primary);
+	width: 13px;
+	height: 13px;
+}
+
 .nc-recovery {
 	min-width: 0;
 	overflow-wrap: anywhere;

@@ -319,3 +319,33 @@ test('BRW-10 a page that changed after it was attached is refused with a reason'
 	).toBeVisible();
 	await expect(page.getByText('files fixture done')).toHaveCount(0);
 });
+
+test('BRW-19 a marked page can be reviewed and removed before sending', async () => {
+	await openWorkbenchTab(page, 'browser');
+	await page.getByRole('textbox', {name: 'address'}).fill(origin + '/a');
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect.poll(browserUrl).toBe(origin + '/a');
+	const options = page.getByRole('button', {name: 'browser options'});
+	if ((await options.getAttribute('aria-expanded')) !== 'true')
+		await options.click();
+	await app.evaluate(({webContents, nativeImage}, url) => {
+		const view = webContents
+			.getAllWebContents()
+			.find(item => item.getURL() === url);
+		if (!view) throw new Error('Missing fixture page');
+		view.capturePage = async () =>
+			nativeImage.createFromBitmap(Buffer.alloc(320 * 240 * 4, 255), {
+				width: 320,
+				height: 240,
+			});
+	}, origin + '/a');
+	await page.getByRole('button', {name: 'Annotate'}).click();
+	const dialog = page.getByRole('dialog', {name: 'Review image'});
+	await expect(
+		dialog.getByRole('button', {name: 'Attach image'}),
+	).toBeEnabled();
+	await dialog.locator('canvas').click();
+	await expect(dialog.getByRole('button', {name: 'Clear mark'})).toBeEnabled();
+	await dialog.getByRole('button', {name: 'Attach image'}).click();
+	await page.getByRole('button', {name: 'remove Image', exact: true}).click();
+});

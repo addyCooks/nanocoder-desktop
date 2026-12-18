@@ -6,6 +6,7 @@ import {useProjectIds} from '@/renderer/use-projects';
 import type {ProjectInfo, ThreadInfo} from '@/shared/ipc';
 
 interface ProjectSwitchProps {
+	tasks?: React.ReactNode;
 	selected: ProjectInfo | undefined;
 	expanded: boolean;
 	pending: boolean;
@@ -56,6 +57,7 @@ export function ProjectSwitch(props: ProjectSwitchProps): React.ReactElement {
 			</Button>
 			<div className="projects-heading">
 				<h2>Projects</h2>
+				{props.tasks}
 				<button
 					type="button"
 					aria-label="Manage projects"
@@ -102,6 +104,10 @@ function ProjectRow(
 	const project = props.selected;
 	const [preview, setPreview] = React.useState(false);
 	const expanded = props.active ? props.expanded : preview;
+	const toggle = props.active
+		? props.onToggle
+		: () => setPreview(value => !value);
+	const verb = expanded ? 'Collapse' : 'Expand';
 	const missing = project?.availability === 'missing';
 	const choose = (action?: string) => {
 		if (project) props.onChoose?.(project, action);
@@ -198,39 +204,22 @@ function ProjectRow(
 					show();
 				}}
 			>
-				{props.selected && (
-					<button
-						className="project-disclosure"
-						type="button"
-						aria-label={
-							!props.active
-								? (expanded ? 'Collapse ' : 'Expand ') +
-									project?.displayName +
-									' chats'
-								: expanded
-									? 'Collapse project threads'
-									: 'Expand project threads'
-						}
-						aria-expanded={expanded}
-						onClick={props.active ? props.onToggle : () => setPreview(!preview)}
-					>
-						<Icon name={expanded ? 'folderOpen' : 'folder'} />
-					</button>
-				)}
 				<button
 					type="button"
 					className={props.active ? 'project-switch' : 'project-other'}
 					aria-label={
-						props.active
-							? 'switch project'
-							: (missing ? 'Locate ' : 'Switch to ') + project?.displayName
+						!project
+							? undefined
+							: props.active
+								? `${verb} project threads for ${project.displayName}`
+								: `${verb} ${project.displayName} chats`
 					}
-					disabled={!props.active && props.pending}
+					aria-expanded={project ? expanded : undefined}
 					data-region-focus-target={props.active ? '' : undefined}
 					aria-describedby={props.selected ? id + '-root' : undefined}
-					aria-haspopup={props.active ? 'dialog' : undefined}
+					aria-haspopup={!project ? 'dialog' : undefined}
 					onClick={event =>
-						props.active ? props.onOpen(event.currentTarget) : choose()
+						project ? toggle() : props.onOpen(event.currentTarget)
 					}
 					onKeyDown={event => {
 						if (props.selected && event.shiftKey && event.key === 'F10') {
@@ -239,7 +228,9 @@ function ProjectRow(
 						}
 					}}
 				>
-					{!project && <Icon name="folder" />}
+					<span className="project-folder-mark">
+						<Icon name={project && expanded ? 'folderOpen' : 'folder'} />
+					</span>
 					{props.pinned && <Icon name="pin" size={12} />}
 					<span className="project-switch-name">
 						{props.selected?.displayName ?? 'Choose a project'}

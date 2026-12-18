@@ -1,0 +1,276 @@
+.tasks-dialog {
+	box-sizing: border-box;
+	width: min(560px, 94vw);
+	max-height: 86vh;
+	padding: 20px 22px;
+	color: var(--colors-on-surface);
+	background: var(--colors-surface);
+	border: 1px solid var(--colors-stroke);
+	border-radius: 15px;
+	box-shadow: 0 18px 60px rgb(0 0 0 / 20%);
+	overflow-wrap: anywhere;
+	font-size: 13px;
+	line-height: 1.5;
+}
+.tasks-dialog::backdrop {
+	background: rgb(0 0 0 / 48%);
+}
+.tasks-dialog :is(h2, h3, p, pre) {
+	margin: 0;
+}
+.tasks-dialog
+	:is(
+		header,
+		h2,
+		h3,
+		.task-project,
+		.task-actions,
+		.task-schedule,
+		.task-choice,
+		.task-date
+	) {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.tasks-dialog header {
+	justify-content: space-between;
+}
+.tasks-dialog h2 {
+	font-size: 17px;
+	font-weight: 600;
+}
+.tasks-dialog h3 {
+	font-size: 14px;
+	font-weight: 600;
+}
+.tasks-dialog :is(h2, h3) svg {
+	color: var(--colors-primary);
+}
+.tasks-dialog .close-button {
+	padding: 5px;
+	width: 30px;
+	min-height: 30px;
+}
+.task-project {
+	margin: 4px 0 18px;
+	color: var(--colors-on-surface-muted);
+	font-size: 12px;
+	flex-wrap: wrap;
+}
+.task-project strong {
+	font-weight: 500;
+	max-width: 100%;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.task-project span {
+	margin-inline-start: auto;
+}
+.tasks-dialog section,
+.task-content {
+	min-width: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 10px;
+}
+.tasks-dialog > section {
+	padding-block: 16px;
+	border-top: 1px solid var(--colors-stroke-soft);
+}
+.tasks-dialog > section:last-child {
+	padding-bottom: 0;
+}
+.tasks-dialog p {
+	color: var(--colors-on-surface-muted);
+}
+.tasks-dialog pre {
+	font: inherit;
+	white-space: pre-wrap;
+	max-height: 28vh;
+	overflow: auto;
+	background: var(--colors-surface-panel);
+	padding: 12px;
+	border-radius: 9px;
+}
+.tasks-dialog :is(textarea, input) {
+	box-sizing: border-box;
+	min-width: 0;
+	padding: 10px 12px;
+	border: 1px solid var(--colors-stroke);
+	border-radius: 10px;
+	color: inherit;
+	background: var(--colors-surface-panel);
+	font: inherit;
+}
+.tasks-dialog textarea {
+	width: 100%;
+	resize: vertical;
+	min-height: 78px;
+	font-size: 14px;
+	line-height: 1.55;
+}
+.tasks-dialog textarea::placeholder {
+	color: var(--colors-on-surface-muted);
+}
+.tasks-dialog :is(textarea, input):focus-visible {
+	outline: none;
+	border-color: var(--colors-primary);
+}
+.task-schedule,
+.task-actions,
+.task-date {
+	flex-wrap: wrap;
+}
+.task-schedule .task-actions {
+	margin-inline-start: auto;
+}
+.task-choice {
+	position: relative;
+	max-width: 100%;
+}
+.task-choice > svg {
+	position: absolute;
+	left: 10px;
+	z-index: 1;
+	color: var(--colors-on-surface-muted);
+	pointer-events: none;
+}
+.task-choice .dropdown-trigger {
+	padding-left: 32px;
+	gap: 12px;
+}
+.task-date input {
+	padding-block: 6px;
+}
+.tasks-dialog .task-primary {
+	background: var(--colors-primary-soft);
+	color: var(--colors-primary);
+	border-color: color-mix(in srgb, var(--colors-primary) 32%, transparent);
+	font-weight: 500;
+}
+.tasks-dialog .task-primary:enabled:hover {
+	background: color-mix(
+		in srgb,
+		var(--colors-primary) 12%,
+		var(--colors-primary-soft)
+	);
+}
+.tasks-dialog .task-primary:disabled {
+	background: var(--colors-surface-panel);
+	color: var(--colors-on-surface-muted);
+	border-color: var(--colors-stroke);
+}
+.task-sections {
+	background: var(--colors-surface-panel);
+	border-radius: 11px;
+	padding: 3px;
+	margin-bottom: 16px;
+}
+.task-section > summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px;
+	cursor: pointer;
+	border-radius: 8px;
+	list-style: none;
+	font-weight: 500;
+}
+.task-section > summary:hover,
+.task-section[open] > summary {
+	background: var(--colors-stroke-soft);
+}
+.task-section summary svg:first-child {
+	color: var(--colors-primary);
+}
+.task-section:nth-last-child(2) summary svg:first-child {
+	color: var(--colors-warning);
+}
+.task-section:last-child summary svg:first-child {
+	color: var(--colors-success);
+}
+.task-section summary svg:last-child {
+	margin-left: auto;
+	color: var(--colors-on-surface-muted);
+}
+.task-section[open] summary svg:last-child {
+	transform: rotate(90deg);
+}
+.task-content {
+	padding: 12px;
+}
+.task-content textarea {
+	background: var(--colors-surface);
+}
+.task-content .ui-button {
+	justify-self: start;
+}
+.task-content .dropdown {
+	max-width: 100%;
+}
+.task-lane {
+	display: grid;
+	gap: 6px;
+	min-width: 0;
+}
+.task-content [role="alert"] {
+	color: var(--colors-error);
+}
+.tasks-dialog .task-entry {
+	width: 100%;
+	padding: 7px 9px;
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	border: 0;
+	border-radius: 8px;
+	text-align: left;
+}
+.task-name {
+	flex: 1;
+	min-width: 65px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	font-size: 13px;
+}
+.task-entry time {
+	font-variant-numeric: tabular-nums;
+	color: var(--colors-on-surface-muted);
+}
+.task-state {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--colors-primary);
+}
+.task-state::before {
+	content: "";
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: currentColor;
+}
+.task-entry[data-state="failed"] .task-state {
+	color: var(--colors-error);
+}
+.task-entry[data-state="finished"] .task-state {
+	color: var(--colors-success);
+}
+.task-entry[data-state="needs-approval"] .task-state {
+	color: var(--colors-warning);
+}
+@media (max-width: 540px) {
+	.tasks-dialog {
+		padding: 15px;
+	}
+	.task-project span {
+		width: 100%;
+	}
+	.task-schedule .task-actions {
+		width: 100%;
+		justify-content: flex-end;
+	}
+}

@@ -42,8 +42,14 @@ test('the preload bridge exposes typed methods only', async () => {
 	});
 	expect(keys.sort()).toEqual(
 		[
-			...Object.keys(CHANNELS).filter(key => key !== 'projectEvent'),
+			...Object.keys(CHANNELS).filter(
+				key => !['projectEvent', 'dictation', 'dictationPartial'].includes(key),
+			),
 			'onProjectEvent',
+			'gitAction',
+			...(process.platform === 'darwin'
+				? ['dictation', 'onDictationPartial']
+				: []),
 			'composer',
 			'files',
 			'review',
@@ -59,6 +65,7 @@ test('the preload bridge exposes typed methods only', async () => {
 			'find',
 			'setBounds',
 			'still',
+			'tab',
 			'close',
 			'profiles',
 			'setProfile',
@@ -109,6 +116,7 @@ test('the preload bridge exposes typed methods only', async () => {
 		'get',
 		'holdFollowUp',
 		'queueFollowUp',
+		'setDraftPresence',
 		'stashDraft',
 	]);
 	expect(nested.files).toEqual(

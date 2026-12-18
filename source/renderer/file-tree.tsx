@@ -1,4 +1,5 @@
 import * as React from 'react';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import {
 	type EntryRow,
 	type TreeAction,
@@ -31,7 +32,7 @@ function glyph(row: EntryRow) {
 	if (row.busy) return <LoadingMark />;
 	if (row.expandable)
 		return <Icon name={row.expanded ? 'collapse' : 'expand'} size={14} />;
-	return row.kind === 'file' ? <Icon name="file" size={14} /> : null;
+	return null;
 }
 
 export function FileTree({
@@ -152,6 +153,11 @@ export function FileTree({
 						<span className="file-glyph" aria-hidden="true">
 							{glyph(row)}
 						</span>
+						<FileTypeIcon
+							path={row.name}
+							directory={row.kind === 'directory'}
+							expanded={row.expanded}
+						/>
 						<span className="file-name" title={displayName(row.name)}>
 							{displayName(row.name)}
 						</span>

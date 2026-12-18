@@ -4,6 +4,7 @@ export interface DropdownOption {
 	value: string;
 	label: string;
 	description?: string;
+	select?(): void;
 }
 
 export interface DropdownProps {
@@ -13,6 +14,13 @@ export interface DropdownProps {
 	placeholder?: string;
 	// Shown on the closed trigger in place of the current option's label.
 	valueLabel?: string;
+	valueTitle?: string;
+	submenu?: {
+		label: string;
+		value: string;
+		options: readonly DropdownOption[];
+		onChange(value: string): void;
+	};
 	heading?: string;
 	// Passing open hands the list to the parent, which hears each change through onOpenChange.
 	open?: boolean;
@@ -118,6 +126,8 @@ export function placeList(
 }
 
 export function Dropdown(props: DropdownProps) {
+	const {submenu} = props;
+	const [subIndex, setSubIndex] = React.useState<number | null>(null);
 	const [ownOpen, setOwnOpen] = React.useState(false);
 	const [placement, setPlacement] = React.useState<ListPlacement | null>(null);
 	const controlled = props.open !== undefined;
@@ -125,6 +135,7 @@ export function Dropdown(props: DropdownProps) {
 	const setOpen = React.useCallback(
 		(next: boolean) => {
 			if (next === open) return;
+			if (!next) setSubIndex(null);
 			if (!controlled) setOwnOpen(next);
 			props.onOpenChange?.(next);
 		},
@@ -149,8 +160,12 @@ export function Dropdown(props: DropdownProps) {
 		const close = (event: MouseEvent) => {
 			if (!root.current?.contains(event.target as Node)) setOpen(false);
 		};
+		const anchor = trigger.current?.getBoundingClientRect();
 		const dismiss = (event: Event) => {
-			if (!root.current?.contains(event.target as Node)) setOpen(false);
+			if (root.current?.contains(event.target as Node)) return;
+			const rect = trigger.current?.getBoundingClientRect();
+			if (rect?.top !== anchor?.top || rect?.left !== anchor?.left)
+				setOpen(false);
 		};
 		const hide = () => setOpen(false);
 		document.addEventListener('mousedown', close);
@@ -196,10 +211,34 @@ export function Dropdown(props: DropdownProps) {
 	React.useEffect(() => {
 		if (!open) setActive(selected);
 	}, [open, selected]);
+	const count = props.options.length + (submenu ? 1 : 0);
+	const showSubmenu = () => {
+		if (!submenu) return;
+		setActive(props.options.length);
+		setSubIndex(
+			Math.max(
+				0,
+				submenu.options.findIndex(o => o.value === submenu.value),
+			),
+		);
+	};
+	const chooseSub = (index: number) => {
+		const option = submenu?.options[index];
+		setOpen(false);
+		if (submenu && option && option.value !== submenu.value)
+			submenu.onChange(option.value);
+	};
 	const choose = (index: number) => {
+		if (submenu && index === props.options.length) {
+			showSubmenu();
+			return;
+		}
+
 		const option = props.options[index];
 		setOpen(false);
-		if (option && option.value !== props.value) props.onChange(option.value);
+		if (option?.select) option.select();
+		else if (option && option.value !== props.value)
+			props.onChange(option.value);
 	};
 
 	return (
@@ -218,13 +257,43 @@ export function Dropdown(props: DropdownProps) {
 				aria-describedby={props['aria-describedby']}
 				aria-haspopup="listbox"
 				aria-expanded={open}
-				aria-controls={listId}
-				aria-activedescendant={open ? optionId(active) : undefined}
+				aria-controls={subIndex !== null && submenu ? listId + '-sub' : listId}
+				aria-activedescendant={
+					open
+						? subIndex !== null && submenu
+							? listId + '-sub-' + subIndex
+							: optionId(active)
+						: undefined
+				}
 				data-value={props.value}
+				title={props.valueTitle}
 				disabled={props.disabled}
 				onClick={() => (open ? setOpen(false) : show())}
 				onBlur={() => setOpen(false)}
 				onKeyDown={event => {
+					if (open && submenu && subIndex !== null) {
+						const next = nextIndex(subIndex, event.key, submenu.options.length);
+						if (event.key === 'Tab') return;
+						event.preventDefault();
+						event.stopPropagation();
+						if (event.key === 'Escape' || event.key === 'ArrowRight')
+							setSubIndex(null);
+						else if (event.key === 'Enter' || event.key === ' ')
+							chooseSub(subIndex);
+						else if (next !== null) setSubIndex(next);
+						return;
+					}
+					if (
+						open &&
+						submenu &&
+						active === props.options.length &&
+						event.key === 'ArrowLeft'
+					) {
+						event.preventDefault();
+						showSubmenu();
+						return;
+					}
+
 					if (
 						event.key.length === 1 &&
 						event.key !== ' ' &&
@@ -270,7 +339,7 @@ export function Dropdown(props: DropdownProps) {
 						choose(active);
 						return;
 					}
-					const next = nextIndex(active, event.key, props.options.length);
+					const next = nextIndex(active, event.key, count);
 					if (next !== null) {
 						event.preventDefault();
 						setActive(next);
@@ -306,11 +375,15 @@ export function Dropdown(props: DropdownProps) {
 						className="dropdown-option"
 						aria-selected={option.value === props.value}
 						data-value={option.value}
+						data-action={option.select ? true : undefined}
 						data-active={index === active || undefined}
 						onMouseDown={event => event.preventDefault()}
 						onPointerMove={event => {
 							// Opening or scrolling the list beneath a resting pointer keeps the keyboard choice.
-							if (event.movementX || event.movementY) setActive(index);
+							if (event.movementX || event.movementY) {
+								setSubIndex(null);
+								setActive(index);
+							}
 						}}
 						onClick={() => choose(index)}
 					>
@@ -326,7 +399,51 @@ export function Dropdown(props: DropdownProps) {
 						)}
 					</li>
 				))}
+				{submenu && (
+					<li
+						role="option"
+						id={optionId(props.options.length)}
+						aria-selected={false}
+						className="dropdown-option effort-row"
+						data-active={active === props.options.length || undefined}
+						onMouseDown={e => e.preventDefault()}
+						onPointerMove={showSubmenu}
+						onClick={showSubmenu}
+					>
+						<span aria-hidden="true">‹</span> {submenu.label}{' '}
+						<span>
+							{submenu.options.find(o => o.value === submenu.value)?.label ??
+								submenu.value}
+						</span>
+					</li>
+				)}
 			</ul>
+			{open && submenu && subIndex !== null && (
+				<ul
+					id={listId + '-sub'}
+					role="listbox"
+					aria-label={submenu.label}
+					className="dropdown-list effort-list"
+				>
+					{submenu.options.map((o, i) => (
+						<li
+							key={o.value}
+							id={listId + '-sub-' + i}
+							role="option"
+							className="dropdown-option"
+							title={o.description}
+							data-value={o.value}
+							data-active={subIndex === i || undefined}
+							aria-selected={o.value === submenu.value}
+							onPointerMove={() => setSubIndex(i)}
+							onMouseDown={e => e.preventDefault()}
+							onClick={() => chooseSub(i)}
+						>
+							{o.label}
+						</li>
+					))}
+				</ul>
+			)}
 		</div>
 	);
 }

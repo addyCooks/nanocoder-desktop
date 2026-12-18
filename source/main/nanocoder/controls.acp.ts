@@ -207,3 +207,137 @@ test('models are listed before any session exists, and the chosen provider and m
 		'other-second-model',
 	);
 });
+
+test('CHAT-10 an advertised provider addition is available before the first session', async t => {
+	t.timeout(120_000);
+	const {root, provider, env} = await setupProject(
+		folder.work,
+		'add-preset',
+		[],
+	);
+	t.teardown(() => provider.close());
+	await trustDirectory({runtime, root, env});
+	const connection = await connectNanocoder({runtime, root, env, clientInfo});
+	t.teardown(() => connection.close());
+	if (!connection.addProvider)
+		return t.pass('Runtime has no provider setup extension');
+	t.log('Testing advertised provider addition');
+	await connection.addProvider('Ollama', 'sample:7b');
+	const offered = await connection.listModels?.();
+	t.true(offered?.providers.includes('Ollama'));
+	const selection = await connection.listModels?.('Ollama');
+	t.is(selection?.model, 'sample:7b');
+	await t.throwsAsync(connection.addProvider('Ollama', 'duplicate'));
+});
+
+test('CHAT-10 a graphical setup can start a turn using the second model without relaunching', async t => {
+	t.timeout(120_000);
+	const {root, provider, env} = await setupProject(folder.work, 'wizard', [
+		{text: 'local test reply'},
+		{text: 'temporary provider reply'},
+		{text: 'project provider reply'},
+	]);
+	t.teardown(() => provider.close());
+	await trustDirectory({runtime, root, env});
+	const connection = await connectNanocoder({runtime, root, env, clientInfo});
+	t.teardown(() => connection.close());
+	if (!connection.providerSetup)
+		return t.pass('Runtime has no graphical provider setup');
+	const templates = await connection.providerSetup({action: 'templates'});
+	t.true(
+		'templates' in templates &&
+			templates.templates.some(item => item.id === 'custom'),
+	);
+	const verify = 'templates' in templates && templates.keyVerification;
+	if (verify) {
+		const failure = await connection.providerSetup({
+			action: 'save',
+			scope: 'session',
+			template: 'custom',
+			answers: {
+				providerName: 'Fixture session',
+				baseUrl: provider.baseUrl,
+				model: 'alpha,bravo',
+				apiKey: 'rejected-fixture-key',
+			},
+		});
+		t.deepEqual(failure, {verificationError: 'credentials'});
+		t.false(
+			(await connection.listModels?.())?.providers.includes('Fixture session'),
+		);
+	}
+	for (const scope of ['user', 'session', 'project'] as const) {
+		const name = 'Fixture ' + scope;
+		const result = await connection.providerSetup({
+			action: 'save',
+			scope,
+			template: 'custom',
+			answers: {
+				providerName: name,
+				baseUrl: provider.baseUrl,
+				model: 'alpha,bravo',
+				...(scope === 'session' && verify ? {apiKey: 'synthetic-key'} : {}),
+			},
+		});
+		t.deepEqual(result, {added: name, models: ['alpha', 'bravo']});
+		if (scope === 'session' && verify) {
+			const probe = provider.requests.at(-1);
+			t.is(probe?.model, 'alpha');
+			t.is(probe?.stream, false);
+			t.deepEqual(probe?.messages, [{role: 'user', content: 'Reply OK'}]);
+			t.falsy(probe?.tools);
+		}
+		t.deepEqual((await connection.listModels?.(name))?.models, [
+			'alpha',
+			'bravo',
+		]);
+		const session = await connection.newSession('normal', {
+			provider: name,
+			model: 'bravo',
+		});
+		await connection.prompt(session.id, 'respond');
+		t.is(provider.requests.filter(r => r.tools?.length).at(-1)?.model, 'bravo');
+		t.log(scope + ' provider turn verified');
+	}
+});
+
+test('CHAT-10 a fresh configuration can add its first provider and run a turn', async t => {
+	t.timeout(120000);
+	const {root, provider, env} = await setupProject(folder.work, 'first-setup', [
+		{text: 'first model reply'},
+	]);
+	t.teardown(() => provider.close());
+	await trustDirectory({runtime, root, env});
+	const probe = await connectNanocoder({runtime, root, env, clientInfo});
+	await probe.close();
+	if (!probe.providerSetup)
+		return t.pass('Runtime has no graphical provider setup');
+	writeFileSync(
+		path.join(env.NANOCODER_CONFIG_DIR, 'agents.config.json'),
+		'{}',
+	);
+	const connection = await connectNanocoder({runtime, root, env, clientInfo});
+	t.teardown(() => connection.close());
+	t.deepEqual((await connection.listModels?.())?.providers, []);
+	t.truthy(await connection.providerSetup?.({action: 'templates'}));
+	await connection.providerSetup?.({
+		action: 'save',
+		scope: 'user',
+		template: 'custom',
+		answers: {
+			providerName: 'First',
+			model: 'first-model',
+			baseUrl: provider.baseUrl,
+		},
+	});
+	t.deepEqual((await connection.listModels?.())?.providers, ['First']);
+	const session = await connection.newSession('normal', {
+		provider: 'First',
+		model: 'first-model',
+	});
+	await connection.prompt(session.id, 'respond');
+	t.is(
+		provider.requests.filter(r => r.tools?.length).at(-1)?.model,
+		'first-model',
+	);
+});

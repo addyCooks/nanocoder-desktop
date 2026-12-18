@@ -1,0 +1,169 @@
+.composer-edit-image {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding: 2px;
+	border: none;
+	border-radius: 4px;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.composer-edit-image svg {
+	flex: none;
+}
+.composer-edit-image:hover {
+	background: var(--colors-stroke-soft);
+}
+.image-markup {
+	width: 100vw;
+	height: 100vh;
+	max-width: none;
+	max-height: none;
+	border: 0;
+	padding: 0;
+	background: transparent;
+	color: var(--colors-on-surface);
+	font-size: 13px;
+}
+.image-markup::backdrop {
+	background: color-mix(in srgb, var(--colors-surface) 88%, transparent);
+	backdrop-filter: blur(5px);
+}
+.image-editor {
+	box-sizing: border-box;
+	height: 100%;
+	padding: 16px 24px;
+	display: grid;
+	grid-template-rows: auto minmax(96px, 1fr) auto;
+	gap: 16px;
+}
+.image-loading {
+	display: grid;
+	place-content: center;
+	height: 100%;
+}
+.image-editor header,
+.image-tools,
+.image-options,
+.image-options label {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	justify-content: center;
+}
+.image-editor header > span {
+	margin-right: auto;
+	color: var(--colors-on-surface-muted);
+	font-variant-numeric: tabular-nums;
+}
+.image-editor header .ui-button--allow {
+	background: var(--colors-on-surface);
+	color: var(--colors-surface);
+	border-color: transparent;
+	margin-left: 6px;
+}
+.image-editor header .ui-button--allow:hover:enabled {
+	background: var(--colors-on-surface);
+	opacity: 0.88;
+}
+.image-editor .ui-button:disabled {
+	opacity: 0.5;
+}
+.image-editor .ui-button--default {
+	background: transparent;
+	color: var(--colors-on-surface-muted);
+	border: 0;
+	font-size: 13px;
+	gap: 6px;
+	padding: 5px 9px;
+	border-radius: 7px;
+}
+.image-editor .ui-button--default:hover:enabled,
+.image-editor .ui-button[aria-pressed="true"] {
+	background: var(--colors-stroke);
+	color: var(--colors-on-surface);
+}
+.image-stage {
+	display: flex;
+	min-height: 0;
+	min-width: 0;
+	align-items: center;
+	justify-content: center;
+}
+.image-stage canvas {
+	display: block;
+	max-width: 100%;
+	max-height: 100%;
+	cursor: crosshair;
+	touch-action: none;
+	background:
+		repeating-conic-gradient(
+			var(--colors-stroke) 0 25%,
+			var(--colors-surface-panel) 0 50%
+		)
+		0 0 / 18px 18px;
+	outline: 1px solid var(--colors-stroke);
+}
+.image-stage canvas[data-tool="Resize"] {
+	cursor: default;
+}
+.image-editor footer {
+	display: grid;
+	gap: 10px;
+	justify-items: center;
+}
+.image-editor [role="status"] {
+	color: var(--colors-on-surface-muted);
+}
+.image-tools,
+.image-options {
+	background: var(--colors-surface-elevated);
+	border: 1px solid var(--colors-stroke);
+	border-radius: 12px;
+	padding: 5px;
+}
+.image-options {
+	gap: 5px;
+	padding-inline: 9px;
+}
+.image-options:has(label) {
+	gap: 14px;
+}
+.image-options label {
+	gap: 8px;
+}
+.image-options input:not([type="range"]),
+.image-options select {
+	border: 1px solid var(--colors-stroke);
+	background: var(--colors-surface);
+	color: inherit;
+	border-radius: 6px;
+	font: inherit;
+	padding: 6px 9px;
+	width: min(215px, 45vw);
+}
+.image-options input[type="number"],
+.image-options select {
+	width: 80px;
+}
+.image-options input:focus {
+	border-color: var(--focus-ring);
+}
+.image-swatch {
+	display: grid;
+	place-items: center;
+	cursor: pointer;
+	border-radius: 50%;
+	width: 22px;
+	height: 22px;
+	padding: 0;
+	border: 1px solid transparent;
+	background: none;
+}
+.image-swatch[aria-pressed="true"] {
+	border-color: var(--colors-on-surface);
+}

@@ -1,9 +1,7 @@
 import {
 	ChevronDown,
 	ExternalLink,
-	FileText,
 	FolderOpen,
-	Image as ImageIcon,
 	Paperclip,
 	Save,
 	WrapText,
@@ -12,6 +10,7 @@ import {
 import * as React from 'react';
 import {CodeView} from '@/renderer/code-view';
 import {formatSize} from '@/renderer/file-tree';
+import {FileTypeIcon} from '@/renderer/file-type-icon';
 import type {PreviewState} from '@/renderer/files-controller';
 import {commandModifier} from '@/renderer/overlay-model';
 import {Button, Loading} from '@/renderer/ui';
@@ -88,11 +87,7 @@ export function FilePreviewHeader({
 					aria-label={`file details for ${name}${preview.dirty ? ', unsaved changes' : ''}`}
 					title="full path and file details"
 				>
-					{value?.kind === 'image' ? (
-						<ImageIcon size={15} aria-hidden="true" />
-					) : (
-						<FileText size={15} aria-hidden="true" />
-					)}
+					<FileTypeIcon path={preview.path} />
 					<span>{name}</span>
 					{preview.dirty && (
 						<span
@@ -163,7 +158,10 @@ export function FilePreviewHeader({
 				<Button
 					aria-label="attach to chat"
 					title={attachReason ?? 'attach to chat'}
-					disabled={attachReason !== null || value?.kind !== 'text'}
+					disabled={
+						attachReason !== null ||
+						(value?.kind !== 'text' && value?.kind !== 'image')
+					}
 					onClick={() => onAttach(preview.path)}
 				>
 					<Paperclip size={15} aria-hidden="true" />

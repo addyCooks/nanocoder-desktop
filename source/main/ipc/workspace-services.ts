@@ -44,7 +44,11 @@ export type ThreadService = ServiceMethods<
 export type DiagnosticsService = ServiceMethods<'exportDiagnostics'>;
 
 export type ProjectControlService = ServiceMethods<
-	'getProjectControls' | 'setProjectConfigOption' | 'listStartModels'
+	| 'getProjectControls'
+	| 'setProjectConfigOption'
+	| 'listStartModels'
+	| 'providerSetup'
+	| 'addProvider'
 >;
 
 export interface WorkspaceServices {

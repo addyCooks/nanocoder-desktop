@@ -360,3 +360,19 @@ test('TERM-01 a clean shell exit records its code, releases the host and can sta
 	t.is((await f.service.start(request)).status, 'running');
 	t.is(f.launches.length, 2);
 });
+
+test('TERM-14 a remote connection cannot reuse a live terminal or bypass trust', async t => {
+	const f = await fixture(t);
+	const projectId = f.project.id;
+	const request = {
+		projectId,
+		connection: {kind: 'ssh' as const, target: 'example.test'},
+	};
+	await f.service.start({projectId});
+	await t.throwsAsync(f.service.start(request));
+	t.deepEqual(f.writes, []);
+	await f.service.stop({projectId});
+	f.project.trusted = false;
+	await t.throwsAsync(f.service.start(request));
+	t.is(f.launches.length, 1);
+});

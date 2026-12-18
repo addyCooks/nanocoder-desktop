@@ -624,18 +624,18 @@ test('title metadata refuses cross-project targets and non-allowlisted fields (C
 	t.false(store.threads.getTitleManuallySet(owner.id, saved.id));
 });
 
-test('CHAT-08 current schema independently pins version fifteen, migration ids and the exact metadata tables', async t => {
+test('CHAT-08 current schema independently pins version sixteen, migration ids and the exact metadata tables', async t => {
 	const f = fixture(t);
 	(await f.open()).close();
 	const db = f.driver.open(f.filename);
 	t.teardown(() => db.close());
-	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 15);
+	t.is(db.prepare('PRAGMA user_version').get()?.user_version, 16);
 	t.deepEqual(
 		db
 			.prepare('SELECT version FROM schema_migration ORDER BY version')
 			.all()
 			.map(row => row.version),
-		[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+		[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16],
 	);
 	t.deepEqual(
 		db
@@ -2093,7 +2093,7 @@ test('DATA-09 issue 74 upgrades existing settings and persists shortcuts and res
 	);
 	const upgraded = f.driver.open(f.filename);
 	t.teardown(() => upgraded.close());
-	t.is(schemaVersion(upgraded), 15);
+	t.is(schemaVersion(upgraded), 16);
 	t.true(readdirSync(f.root).some(name => name.includes('.backup')));
 	t.throws(() =>
 		upgraded.prepare('INSERT INTO setting VALUES (?, ?)').run('apiKey', '""'),
@@ -2128,7 +2128,7 @@ test('the token usage setting is off by default, upgrades existing settings and 
 	reopened.close();
 	const upgraded = f.driver.open(f.filename);
 	t.teardown(() => upgraded.close());
-	t.is(schemaVersion(upgraded), 15);
+	t.is(schemaVersion(upgraded), 16);
 });
 
 test('DATA-09 issue 74 refuses invalid shortcut maps at IPC and store boundaries', async t => {

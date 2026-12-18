@@ -117,3 +117,19 @@ test('a refusal that starting again cannot fix offers no retry but keeps diagnos
 	t.true(blocked.includes('review diagnostics'));
 	t.true(blocked.includes('inside this project'));
 });
+
+test('Nanocoder shows a spinner while starting or stopping', t => {
+	for (const status of ['starting', 'stopping'] as const) {
+		const html = render(supervisor(status), null);
+		t.true(html.includes('ui-loading-mark'));
+		t.true(html.toLowerCase().includes(`${status} nanocoder`));
+	}
+	t.false(render(supervisor('failed'), null).includes('ui-loading-mark'));
+});
+
+test('startup shows a single status without a recovery card or actions', t => {
+	const html = render(supervisor('starting'), null);
+	t.is(count(html, 'role="status"'), 1);
+	t.false(html.includes('ui-card'));
+	t.false(html.includes('<button'));
+});

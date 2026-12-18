@@ -1,5 +1,5 @@
 import * as React from 'react';
-import {Button, Card} from '@/renderer/ui';
+import {Button, Card, Loading, LoadingMark} from '@/renderer/ui';
 import type {IpcResult, SupervisorState} from '@/shared/ipc';
 
 interface RecoveryProps {
@@ -53,7 +53,9 @@ function ProcessRecovery({
 	onNew?(): void;
 }) {
 	const failed = FAILED_STATUSES.includes(state.status);
-	const preparing = state.status === 'starting' || state.status === 'stopping';
+	if (state.status === 'starting')
+		return <Loading className="nc-starting">Starting Nanocoder…</Loading>;
+	const preparing = state.status === 'stopping';
 	return (
 		<Card
 			className={`nc-recovery${state.status === 'ready' ? ' nc-recovery--ready' : ''}${failed ? ' nc-failure-notice' : ''}`}
@@ -65,9 +67,11 @@ function ProcessRecovery({
 				</div>
 			) : (
 				<p role="status" className={failed ? 'nc-failure-title' : undefined}>
-					<span aria-hidden="true">
-						{failed ? '✕' : preparing ? '◐' : '○'}{' '}
-					</span>
+					{preparing ? (
+						<LoadingMark />
+					) : (
+						<span aria-hidden="true">{failed ? '✕' : '○'}</span>
+					)}{' '}
 					{state.status === 'ready'
 						? 'Nanocoder is ready'
 						: preparing

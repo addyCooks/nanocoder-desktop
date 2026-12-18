@@ -58,7 +58,7 @@ export async function openFolderFromPalette(
 		).toBeVisible();
 	} else {
 		await expect(
-			page.getByRole('button', {name: 'switch project'}),
+			page.locator('button.project-switch'),
 		).toHaveAccessibleDescription(realpathSync.native(folder));
 		await expect
 			.poll(async () => {

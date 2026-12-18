@@ -8,6 +8,7 @@ import {
 	type TerminalResults,
 } from '@/shared/terminal';
 
+import {terminalConnection} from '@/shared/terminal-connection';
 export function registerTerminalHandlers(
 	registerHandler: typeof registerIpcHandler,
 	allowedOrigins: readonly string[],
@@ -18,7 +19,10 @@ export function registerTerminalHandlers(
 		[K in keyof TerminalRequests]: z.ZodType<TerminalRequests[K]>;
 	} = {
 		get: z.strictObject(project),
-		start: z.strictObject(project),
+		start: z.strictObject({
+			...project,
+			connection: terminalConnection.optional(),
+		}),
 		stop: z.strictObject(project),
 		restart: z.strictObject(project),
 		clear: z.strictObject(project),

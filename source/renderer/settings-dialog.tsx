@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {profileLabel, profileOptions} from '@/renderer/browser-profile-options';
+import {dictionary, dictionaryKey} from '@/renderer/dictation';
 import {Dropdown} from '@/renderer/dropdown';
 import {Icon} from '@/renderer/icons';
 import {
@@ -27,6 +28,71 @@ import {
 	keyboardActionLabels,
 } from '@/shared/keyboard';
 import type {RetentionWarnings} from '@/shared/retention';
+
+function SpeechTerms() {
+	const [value, setValue] = React.useState(() => {
+		try {
+			return localStorage.getItem(dictionaryKey) ?? '';
+		} catch {
+			return '';
+		}
+	});
+	const [message, setMessage] = React.useState('');
+	return (
+		<section className="settings-preference">
+			<h4>English dictation</h4>
+			<div className="settings-panel settings-terms">
+				<div>
+					<label htmlFor="voice-terms">Technical terms</label>
+					<p className="settings-note" id="voice-help">
+						Enter one spoken phrase = spelling per line. Leave blank to clear.
+					</p>
+				</div>
+				<textarea
+					className="settings-input"
+					id="voice-terms"
+					rows={3}
+					maxLength={4096}
+					aria-describedby="voice-help voice-storage"
+					placeholder="nano coder = Nanocoder"
+					value={value}
+					onChange={event => {
+						setValue(event.target.value);
+						setMessage('');
+					}}
+				/>
+				<div className="settings-row">
+					<span className="settings-note" id="voice-storage">
+						Saved on this device for both chats.
+					</span>
+					<Button
+						onClick={() => {
+							try {
+								dictionary(value);
+							} catch {
+								setMessage(
+									'Use up to 64 unique English phrases and single technical terms, such as node js = Node.js.',
+								);
+								return;
+							}
+							try {
+								localStorage.setItem(dictionaryKey, value.trim());
+								setMessage('Terms saved.');
+							} catch {
+								setMessage('Could not save terms on this device.');
+							}
+						}}
+					>
+						Save terms
+					</Button>
+				</div>
+				<span className="settings-note" role="status">
+					{message}
+				</span>
+			</div>
+		</section>
+	);
+}
 
 export type SettingsSection =
 	| 'appearance'
@@ -153,7 +219,7 @@ function Appearance({
 			</section>
 			<section className="settings-preference">
 				<h4>Typography</h4>
-				<div className="font-choices">
+				<div className="settings-panel">
 					<div className="font-choice">
 						<span>Body font</span>
 						<span className="font-sample">
@@ -201,6 +267,9 @@ function Appearance({
 					show token usage, cost and duration below responses
 				</label>
 			</section>
+			{typeof window !== 'undefined' && window.desktop?.dictation && (
+				<SpeechTerms />
+			)}
 		</>
 	);
 }
@@ -624,7 +693,7 @@ function Terminal({
 }: Pick<SettingsDialogProps, 'settings' | 'onUpdateSettings'>) {
 	const noteId = React.useId();
 	return (
-		<>
+		<div className="settings-panel">
 			<label className="settings-check">
 				<input
 					type="checkbox"
@@ -639,7 +708,7 @@ function Terminal({
 			<p id={noteId} className="settings-note">
 				The project must be trusted and available.
 			</p>
-		</>
+		</div>
 	);
 }
 

@@ -38,18 +38,24 @@ Directories first, then the few files whose role is not clear from their name. E
 | `source/main/nanocoder/conformance/` | One recorded `initialize` answer per supported Nanocoder version, checked by `conformance.acp.ts` (`DEC-51`) |
 | `source/main/nanocoder/fixtures/` | A fake `nanocoder --acp`, a scripted model provider, a fake clock and the setup shared by `*.acp.ts` tests |
 | `source/main/controls/` | Model and mode controls, and the cancel-by-default yolo consent |
+| `native/Dictation.swift`, `source/main/ipc/dictation.ts` | Local English dictation on macOS 26 or later. The macOS build uses Swift and the macOS 26 SDK or newer. |
 | `source/main/composer/` | Holds draft stashes and one follow-up per running thread in bounded memory. Both survive renderer reload and are discarded on full quit. A queued follow-up becomes held for explicit send on reload. |
 | `source/main/threads/` | Threads over Nanocoder sessions: `thread-service.ts` owns them; replay and live mapping, history observation, session discovery, retention, Undo, project activity and project operation leases |
 | `source/main/files/` | `safe-path.ts` is the one relative-path validator and `limits.ts` every bound; lazy listings, search, previews, watching, editor handoff, `fs/read_text_file` answers and prompt attachments |
-| `source/main/git/` | `run.ts` is the only place Git starts (allow-listed read-only subcommands, hardened flags, scrubbed environment); status, diffs, review, turn tracking and the agent changes view |
+| `source/main/git/` | `run.ts` is the only place Git starts (read-only background commands and separate confirmed local actions in `actions.ts`, hardened flags, scrubbed environment); status, diffs, review, turn tracking and the agent changes view |
 | `source/main/terminal/` | PTY in an isolated utility process with bounded memory-only output; `agent-command.ts` is a passive display of the agent's last command |
-| `source/main/browser/` | The browser view: a sandboxed `WebContentsView` per project partition with no preload; `origin.ts` is the one origin policy, `external.ts` the only door to `shell.openExternal`, `agent-policy.ts` and `site-access.ts` the agent's rules |
+| `source/main/browser/` | The browser view: a sandboxed `WebContentsView` per browser tab in the project profile partition with no preload; `origin.ts` is the one origin policy, `external.ts` the only door to `shell.openExternal`, `agent-policy.ts` and `site-access.ts` the agent's rules |
 | `source/main/browser-control/` | The browser tool server for Nanocoder sessions on `127.0.0.1` with a per-session secret (`DEC-47`), and the broker that runs fixed page scripts and real input |
 | `source/main/exit-guard.ts`, `exit-prompt.ts`, `activity-notifier.ts` | The question before quitting with an unfinished turn, and the generic operating system notification |
 | `source/preload/index.ts` | The `window.desktop` bridge |
 | `source/shared/` | IPC channels, error codes, result and data types, and the few strict schemas both sides share |
 | `source/renderer/` | The React UI: `app.tsx` and `app-shell.tsx` compose it; `*-controller.ts` and `use-*.ts` hold scoped state with stale-result guards; components take plain props |
 | `source/renderer/workbench.tsx`, `workbench-tabs.ts` | Project tools, editor and side chat tabs, with a shared new tab launcher and a bounded tab list |
+| `source/renderer/use-local-tasks.ts`, `task-centre.tsx` | Session-only plan scheduling, notes and project activity inbox (`DEC-58`) |
+| `source/renderer/turn-rail.tsx`, `turn-activity.tsx` | Prompt navigation, session bookmarks and live progress from transcript events |
+| `source/renderer/compare-runs.tsx` | Explicit normal-mode runs across two trusted worktrees |
+| `source/renderer/image-markup.tsx`, `image-edits.ts`, `image-canvas.ts` | Draft image editing, pixel operations and local export for both chats and browser captures |
+| `source/renderer/provider-wizard.tsx`, `source/shared/provider-setup.ts` | Provider setup from Nanocoder templates with typed requests, confirmed discovery and saving |
 | `source/renderer/transcript.ts`, `stream-batcher.ts` | Ordered immutable transcript patches and 16ms render batching |
 | `source/renderer/code-editor.ts`, `terminal-styles.ts` | CodeMirror in a shadow root, and xterm styles as adopted sheets, so both work under the strict style policy |
 | `source/renderer/styles/` | Stylesheets; `tokens.css` is generated from `DESIGN.md` by `scripts/generate-design-tokens.mjs`, never edited |

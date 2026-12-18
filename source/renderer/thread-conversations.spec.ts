@@ -74,6 +74,21 @@ function fixture(
 	return {conversations, changes, timers};
 }
 
+test('CHAT-22 draft presence includes unselected threads until the last draft is cleared or removed', t => {
+	const {conversations} = fixture();
+	t.false(conversations.hasDraft());
+	conversations.setDraft('first');
+	conversations.selectProject('project-b');
+	conversations.selectThread('b');
+	t.true(conversations.hasDraft());
+	conversations.setDraft('second');
+	conversations.setDraft('');
+	t.true(conversations.hasDraft());
+	conversations.selectProject('project-a');
+	conversations.remove('a');
+	t.false(conversations.hasDraft());
+});
+
 test('CHAT-08 snapshots retain matching live row identities despite different chunk boundaries', t => {
 	const {conversations, timers} = fixture();
 	conversations.receive(

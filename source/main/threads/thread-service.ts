@@ -893,8 +893,20 @@ export function createThreadService(
 				.list(projectId, archiveState)
 				.map(presentThread);
 		},
-		createThread: async ({projectId, reuseDraftId}) => {
+		createThread: async ({projectId, reuseDraftId, backgroundRoot}) => {
 			const project = getProject(projectId);
+			if (
+				backgroundRoot !== undefined &&
+				(reuseDraftId ||
+					!project.trusted ||
+					project.canonicalRoot !== backgroundRoot ||
+					project.sessionCwd !== backgroundRoot)
+			) {
+				throw new IpcFailure(
+					'DENIED',
+					'Review the project folder before scheduling a new task.',
+				);
+			}
 			const untouched = (row: ThreadInfo | undefined) =>
 				row?.runState === 'new' &&
 				row.archiveState === 'active' &&
@@ -928,11 +940,12 @@ export function createThreadService(
 				runState: 'new',
 				lastActivityAt: now(),
 				sessionCwd: project.sessionCwd,
-				mode: project.defaultMode,
+				mode: backgroundRoot === undefined ? project.defaultMode : 'normal',
 				viewOnlyReason: null,
 			};
 			saveThread(thread);
-			metadata.select({projectId, threadId: thread.id});
+			if (backgroundRoot === undefined)
+				metadata.select({projectId, threadId: thread.id});
 			return presentThread(thread);
 		},
 		openThread: request =>
@@ -1221,6 +1234,11 @@ export function createThreadService(
 							'BUSY',
 							'Nanocoder is already working on a turn',
 							true,
+						);
+					if (request.start?.requireConfirmation && thread.nanocoderSessionId)
+						throw new IpcFailure(
+							'DENIED',
+							'Model routing requires a new thread',
 						);
 					if (request.followUpClaim && request.attachments?.length)
 						throw new IpcFailure(

@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import type {BrowserService} from '@/main/browser/browser-service';
+import type {BrowserTabs} from '@/main/browser/browser-tabs';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import type {registerHandler as registerIpcHandler} from '@/main/ipc/register';
 import {
@@ -27,12 +28,15 @@ const methods = {
 	setAgentPaused: 'setAgentPaused',
 	interruptAgent: 'interruptAgent',
 	forgetSite: 'forgetSite',
-} as const satisfies Record<keyof BrowserRequests, keyof BrowserService>;
+} as const satisfies Record<
+	Exclude<keyof BrowserRequests, 'tab'>,
+	keyof BrowserService
+>;
 
 export function registerBrowserHandlers(
 	registerHandler: typeof registerIpcHandler,
 	allowedOrigins: readonly string[],
-	service?: BrowserService,
+	service?: Pick<BrowserTabs, 'current' | 'tab'>,
 ): void {
 	const project = {projectId: z.uuid()};
 	const edge = z.number().int().min(0).max(BROWSER_BOUNDS_LIMIT);
@@ -42,6 +46,11 @@ export function registerBrowserHandlers(
 		[K in keyof BrowserRequests]: z.ZodType<BrowserRequests[K]>;
 	} = {
 		get: z.strictObject(project),
+		tab: z.strictObject({
+			...project,
+			id: z.string().regex(/^browser(?::[2-8])?$/),
+			action: z.enum(['select', 'close']),
+		}),
 		open: z.strictObject({...project, url: z.string().min(1).max(2_048)}),
 		navigate: z.strictObject({
 			...project,
@@ -101,10 +110,16 @@ export function registerBrowserHandlers(
 					throw new IpcFailure('UNAVAILABLE', 'The browser is unavailable');
 				try {
 					// Each schema and method share the same keyed contract.
-					const method = service[methods[key]] as (
+					if (key === 'tab') {
+						return service.tab(
+							request as BrowserRequests['tab'],
+						) as BrowserResults[K];
+					}
+					const target = service.current;
+					const method = target[methods[key as keyof typeof methods]] as (
 						input: BrowserRequests[K],
 					) => BrowserResults[K] | Promise<BrowserResults[K]>;
-					return await method.call(service, request);
+					return await method.call(target, request);
 				} catch (error) {
 					if (error instanceof IpcFailure) throw error;
 					throw new IpcFailure(

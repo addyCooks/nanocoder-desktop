@@ -5,7 +5,7 @@ import {WorkspaceNotifications} from '@/renderer/overlays';
 import {clampSize, ResizeHandle} from '@/renderer/resize-handle';
 import {ShellFrame, useShellLayout} from '@/renderer/shell-frame';
 import {initialFollowState, reduceFollow} from '@/renderer/transcript-follow';
-import {Button} from '@/renderer/ui';
+import {Button, Loading} from '@/renderer/ui';
 
 const ignoreUpdates = () => () => {};
 const readNothing = () => undefined;
@@ -19,6 +19,8 @@ export function AppShell({
 	threadRail,
 	sidebarFooter,
 	onOpenThreadMenu,
+	timeline,
+	loadingConversation,
 	streamTools,
 	findBar,
 	composer,
@@ -43,6 +45,8 @@ export function AppShell({
 	sidebarFooter?: React.ReactNode;
 	// Shows the thread actions button after the title when set.
 	onOpenThreadMenu?: () => void;
+	timeline?: React.ReactNode;
+	loadingConversation?: boolean;
 	streamTools?: React.ReactNode;
 	findBar?: React.ReactNode;
 	composer?: React.ReactNode;
@@ -55,8 +59,7 @@ export function AppShell({
 		onClose(): void;
 		// Covers the chat at any width, with a way back that ends the expansion.
 		expanded?: boolean;
-		onShowChat?(): void;
-		fullscreen?: boolean;
+
 		terminal?: boolean;
 		hidden?: boolean;
 		onToggleFullscreen?(): void;
@@ -225,7 +228,7 @@ export function AppShell({
 				className="shell-main-area"
 				data-split={workbenchVisible && !takeover}
 			>
-				{!workbench?.fullscreen && (
+				{!(workbenchVisible && expanded) && (
 					<header className="shell-title-bar">
 						<div className="shell-identity">
 							<h2 title={inThread ? threadTitle : undefined}>
@@ -325,7 +328,8 @@ export function AppShell({
 									});
 								}}
 							>
-								{streamTools && (
+								{!loadingConversation && timeline}
+								{!loadingConversation && streamTools && (
 									<div
 										className="shell-stream-tools"
 										data-shell-slot="stream-tools"
@@ -333,11 +337,21 @@ export function AppShell({
 										{streamTools}
 									</div>
 								)}
-								<div ref={content} className="technical-gate">
-									{children}
+								<div
+									ref={content}
+									className="technical-gate"
+									data-loading={loadingConversation || undefined}
+								>
+									{loadingConversation ? (
+										<Loading className="stream-restoring">
+											<span className="sr-only">Loading conversation…</span>
+										</Loading>
+									) : (
+										children
+									)}
 								</div>
 							</div>
-							{showLatest && (
+							{!loadingConversation && showLatest && (
 								<Button
 									className="shell-latest"
 									aria-label="latest"
@@ -405,33 +419,17 @@ export function AppShell({
 							<header className="shell-workbench-header">
 								<h2>{workbench.title}</h2>
 								<div className="shell-workbench-header-actions">
-									{expanded && workbench.onShowChat && (
-										<Button
-											className="shell-show-chat"
-											title="Return to chat"
-											onClick={workbench.onShowChat}
-										>
-											<Icon name="thread" size={15} />
-											show chat
-										</Button>
-									)}
 									{workbench.onToggleFullscreen && (
 										<Button
 											className="workbench-fullscreen"
 											aria-label={
-												workbench.fullscreen
-													? 'exit full screen'
-													: 'full screen panel'
+												expanded ? 'exit full screen' : 'full screen panel'
 											}
-											title={
-												workbench.fullscreen
-													? 'show chat again'
-													: 'Expand panel'
-											}
-											aria-pressed={workbench.fullscreen === true}
+											title={expanded ? 'Exit full screen' : 'Expand panel'}
+											aria-pressed={expanded}
 											onClick={workbench.onToggleFullscreen}
 										>
-											{workbench.fullscreen ? (
+											{expanded ? (
 												<Minimize2 size={15} aria-hidden="true" />
 											) : (
 												<Maximize2 size={15} aria-hidden="true" />

@@ -519,7 +519,7 @@ test('#72 diff find covers the 5,000-row cap, routes by focus and leaves termina
 		await page.keyboard.press('Escape');
 		await expect(diffBar(page)).toHaveCount(0);
 		await expect(commentBox).toBeFocused();
-		await page.locator('.shell-show-chat').click();
+		await page.getByRole('button', {name: 'exit full screen'}).click();
 		await expect(commentBox).toBeVisible();
 		await composer(page).focus();
 		await page.keyboard.press(findKey);
@@ -596,7 +596,7 @@ test('#74 review comments retain editing and yield workspace shortcuts', async (
 		await page.keyboard.press('Enter');
 		await expect(comment).toHaveValue('draf\nt');
 		await expect(row).toHaveAttribute('aria-selected', 'true');
-		await page.locator('.shell-show-chat').click();
+		await page.getByRole('button', {name: 'exit full screen'}).click();
 		await expect(composer(page)).toBeFocused();
 		await comment.focus();
 		await page.keyboard.press('Shift+F6');

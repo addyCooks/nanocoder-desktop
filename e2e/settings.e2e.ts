@@ -184,6 +184,62 @@ test('settings opens from the sidebar footer and palette, traps focus and return
 	await expect(paletteTrigger).toBeFocused();
 });
 
+test('appearance dropdowns stay open while settings enter and scroll', async () => {
+	const viewportHeight = () => page.evaluate(() => window.innerHeight);
+	const size = await app.evaluate(({BrowserWindow}) => {
+		const [window] = BrowserWindow.getAllWindows();
+		const [width, height] = window.getContentSize();
+		window.setContentSize(width, 360);
+		return {width, height};
+	});
+	// Holding the entry animation keeps whatever it applies in place, so the
+	// dropdown is used mid-entry on every run, not only on a fast one.
+	await page.evaluate(() => {
+		const hold = (event: Event) => {
+			if (!(event.target instanceof Element)) return;
+			if (!event.target.matches('.settings-body')) return;
+			for (const animation of event.target.getAnimations()) animation.pause();
+			event.target.setAttribute('data-e2e-held', '');
+		};
+		document.addEventListener('animationstart', hold, true);
+		Object.assign(globalThis, {e2eReleaseHold: hold});
+	});
+	try {
+		await expect.poll(viewportHeight).toBe(360);
+		const {dialog} = await openSettingsFromFooter();
+		const settingsBody = dialog.locator('.settings-body');
+		await expect(settingsBody).toHaveAttribute('data-e2e-held', '');
+		expect(
+			await settingsBody.evaluate(
+				element => element.scrollHeight > element.clientHeight,
+			),
+		).toBe(true);
+		const body = dialog.getByRole('combobox', {name: 'Body font'});
+		const before = await body.getAttribute('data-value');
+		await choose(body, 'Geist');
+		await expect(page.locator('html')).toHaveAttribute(
+			'data-body-font',
+			'Geist',
+		);
+		if (before) await choose(body, before);
+		await page.keyboard.press('Escape');
+	} finally {
+		await page.evaluate(() => {
+			const {e2eReleaseHold} = globalThis as {e2eReleaseHold?: EventListener};
+			if (e2eReleaseHold)
+				document.removeEventListener('animationstart', e2eReleaseHold, true);
+			for (const element of document.querySelectorAll('[data-e2e-held]')) {
+				for (const animation of element.getAnimations()) animation.finish();
+				element.removeAttribute('data-e2e-held');
+			}
+		});
+		await app.evaluate(({BrowserWindow}, {width, height}) => {
+			BrowserWindow.getAllWindows()[0].setContentSize(width, height);
+		}, size);
+		await expect.poll(viewportHeight).toBe(size.height);
+	}
+});
+
 test('appearance persists body and code choices independently', async () => {
 	const {dialog} = await openSettingsFromFooter();
 	await choose(dialog.getByRole('combobox', {name: 'Body font'}), 'Geist');

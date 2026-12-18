@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {mkdirSync, writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {defineConfig} from 'electron-vite';
@@ -31,7 +32,33 @@ const recordModules = (name: string) => ({
 export default defineConfig({
 	main: {
 		resolve: {alias},
-		plugins: [recordModules('main')],
+		plugins: [
+			recordModules('main'),
+			{
+				name: 'build-dictation',
+				buildStart() {
+					if (process.platform !== 'darwin') return;
+					const source = fromRoot('native', 'Dictation.swift');
+					this.addWatchFile(source);
+					mkdirSync(fromRoot('.cache', 'speech'), {recursive: true});
+					execFileSync(
+						'/usr/bin/swiftc',
+						[
+							'-target',
+							(process.arch === 'arm64' ? 'arm64' : 'x86_64') +
+								'-apple-macos26.0',
+							'-module-cache-path',
+							fromRoot('.cache', 'speech'),
+							'-parse-as-library',
+							source,
+							'-o',
+							fromRoot('.cache', 'dictation'),
+						],
+						{stdio: 'inherit'},
+					);
+				},
+			},
+		],
 		build: {
 			rolldownOptions: {
 				input: {

@@ -24,6 +24,7 @@ export interface BrowserBridge {
 }
 
 export interface BrowserState {
+	pages?: ReadonlyMap<string, BrowserSnapshot>;
 	projectId: string | null;
 	snapshot: BrowserSnapshot | null;
 	find: BrowserFindState | null;
@@ -76,6 +77,8 @@ export class BrowserController {
 		error: null,
 	};
 	private epoch = 0;
+	private tabId = 'browser';
+	private readonly tabs = new Set(['browser']);
 	private disposed = false;
 	private findRequestId = 0;
 	private pendingFind: number | null = null;
@@ -94,6 +97,45 @@ export class BrowserController {
 			if (event.type === 'snapshot') this.apply(event.snapshot);
 			else this.applyFind(event);
 		});
+	}
+
+	selectTab(id: string) {
+		const {projectId, pages} = this.state;
+		if (!projectId || this.disposed || id === this.tabId) return;
+		++this.epoch;
+		this.tabs.add(id);
+		this.tabId = id;
+		this.sentBounds = undefined;
+		this.pendingFind = null;
+		this.update({
+			snapshot: pages?.get(id) ?? null,
+			find: null,
+			loading: false,
+			pending: false,
+			error: null,
+		});
+		void this.request(projectId =>
+			this.bridge.browser.tab({projectId, id, action: 'select'}),
+		);
+		if (this.wantedBounds !== undefined) this.setBounds(this.wantedBounds);
+	}
+
+	closeTab(id: string) {
+		const {projectId} = this.state;
+		if (!projectId || this.disposed) return;
+		this.tabs.delete(id);
+		const pages = new Map(this.state.pages);
+		pages.delete(id);
+		if (id === this.tabId) {
+			++this.epoch;
+			this.tabId = '';
+			this.pendingFind = null;
+			this.update({snapshot: null, find: null, pending: false, error: null});
+		}
+		this.update({pages});
+		void this.bridge.browser
+			.tab({projectId, id, action: 'close'})
+			.catch(() => {});
 	}
 
 	syncSettings(
@@ -123,10 +165,14 @@ export class BrowserController {
 
 	async select(projectId: string | null): Promise<void> {
 		const epoch = ++this.epoch;
+		this.tabId = 'browser';
+		this.tabs.clear();
+		this.tabs.add(this.tabId);
 		this.sentBounds = undefined;
 		this.pendingFind = null;
 		this.update({
 			projectId,
+			pages: new Map(),
 			snapshot: null,
 			find: null,
 			profiles: null,
@@ -505,11 +551,22 @@ export class BrowserController {
 
 	private apply(snapshot: BrowserSnapshot): void {
 		if (snapshot.projectId !== this.state.projectId) return;
-		if (snapshot.sequence <= (this.state.snapshot?.sequence ?? -1)) return;
+		const id = snapshot.tabId ?? 'browser';
+		if (
+			!this.tabs.has(id) ||
+			snapshot.sequence <= (this.state.pages?.get(id)?.sequence ?? -1)
+		)
+			return;
+		const pages = new Map(this.state.pages);
+		pages.set(id, snapshot);
+		if (id !== this.tabId) {
+			this.update({pages});
+			return;
+		}
 		if (snapshot.findTarget !== this.state.snapshot?.findTarget) {
 			this.pendingFind = null;
-			this.update({snapshot, find: null});
-		} else this.update({snapshot});
+			this.update({pages, snapshot, find: null});
+		} else this.update({pages, snapshot});
 	}
 
 	private current(epoch: number): boolean {

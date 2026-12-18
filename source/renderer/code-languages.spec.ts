@@ -20,6 +20,15 @@ test('FILE-04 a language is chosen from the file extension alone', t => {
 		['lib.rs', 'rust'],
 		['main.go', 'go'],
 		['util.h', 'cpp'],
+		['main.c', 'cpp'],
+		['lib.cxx', 'cpp'],
+		['lib.hxx', 'cpp'],
+		['api.pyi', 'python'],
+		['app.rb', 'ruby'],
+		['Gemfile', 'ruby'],
+		['setup.sh', 'shell'],
+		['App.swift', 'swift'],
+		['main.kt', 'kotlin'],
 		['Main.java', 'java'],
 		['query.sql', 'sql'],
 		['logo.svg', 'xml'],
@@ -58,6 +67,10 @@ test('FILE-04 every language key loads its own CodeMirror language', async t => 
 		'java',
 		'sql',
 		'xml',
+		'ruby',
+		'shell',
+		'swift',
+		'kotlin',
 	];
 	for (const key of keys) t.truthy(await loadLanguage(key), key);
 });

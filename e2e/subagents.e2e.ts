@@ -619,7 +619,7 @@ test.describe('passive card stop owner', () => {
 			).subagentFixture.subagentHarness.render('previous-owner'),
 		);
 		const switchProject = page.getByRole('button', {
-			name: 'switch project',
+			name: 'Manage projects',
 			exact: true,
 		});
 		await switchProject.focus();

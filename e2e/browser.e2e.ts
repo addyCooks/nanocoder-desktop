@@ -67,6 +67,18 @@ test.beforeEach(async () => {
 	served = [];
 	server = createServer((request, response) => {
 		served.push(`${request.headers.host?.split(':')[0]} ${request.url}`);
+		if (request.url === '/branded') {
+			response.writeHead(200, {'Content-Type': 'text/html'});
+			response.end(
+				'<!doctype html><title>Example search</title><link rel="icon" href="/site.png">',
+			);
+			return;
+		}
+		if (request.url === '/site.png') {
+			response.writeHead(200, {'Content-Type': 'image/png'});
+			response.end(readFileSync('build/icon.png'));
+			return;
+		}
 		if (request.url === '/slow') return;
 		if (request.url === '/find' || request.url === '/find-slow') {
 			response.writeHead(200, {'Content-Type': 'text/html'});
@@ -857,6 +869,23 @@ test('BRW-03 a refused address entered again after staying on localhost asks aga
 	).toBeVisible();
 });
 
+test('BRW-03 an address that is not valid shows its own error instead of an earlier refusal', async () => {
+	await openBrowserTab();
+	const address = page.getByRole('textbox', {name: 'address'});
+	await address.fill(publicUrl('/a'));
+	await page.getByRole('button', {name: 'go', exact: true}).click();
+	await expect(
+		page.getByRole('alert').filter({hasText: 'public site'}),
+	).toBeVisible();
+	for (let attempt = 0; attempt < 2; attempt++) {
+		await address.fill('hello world');
+		await page.getByRole('button', {name: 'go', exact: true}).click();
+		await expect(page.getByRole('alert')).toHaveText(
+			'That address is not valid',
+		);
+	}
+});
+
 test('BRW-01 after switching project with the browser tab open the next page is placed and visible', async () => {
 	await openBrowserTab();
 	const second = path.join(work, 'project-two');
@@ -1355,4 +1384,83 @@ test('BRW-06 a finished download shows in the panel list with its state', async 
 	const list = page.getByRole('list', {name: 'downloads'});
 	await expect(list).toContainText('report.txt');
 	await expect(list).toContainText('saved');
+});
+
+test('BRW-04 the tab follows the page title and favicon across navigation', async () => {
+	await openBrowserTab();
+	const tab = page.locator('#workbench-tab-browser');
+	await expect(tab).toHaveText('browser');
+	await call('open', {projectId, url: origin + '/branded'});
+	await expect(tab).toHaveText('Example search');
+	await expect(tab.locator('img')).toHaveAttribute(
+		'src',
+		/^data:image\/png;base64,/,
+	);
+	await app.evaluate(async ({webContents}, address) => {
+		const view = webContents
+			.getAllWebContents()
+			.find(w => w.getURL() === address);
+		await view?.executeJavaScript("document.title='New results'");
+	}, origin + '/branded');
+	await expect(tab).toHaveText('New results');
+	await expect(tab.locator('img')).toHaveCount(1);
+	await call('open', {projectId, url: origin + '/find'});
+	await expect(tab).toHaveText('Find fixture');
+	await expect(tab.locator('img')).toHaveCount(0);
+	await expect(tab.locator('svg')).toHaveCount(1);
+});
+
+test('BRW-04 New tab keeps browser pages, history and icons independent', async () => {
+	await openBrowserTab();
+	await call('open', {projectId, url: origin + '/branded'});
+	const first = page.getByRole('tab', {name: 'Example search'});
+	await expect(first.locator('img')).toHaveCount(1);
+	const add = page.getByRole('button', {name: 'New tab', exact: true});
+	await add.click();
+	await page
+		.locator('.launch-actions')
+		.getByRole('button', {name: 'Page', exact: true})
+		.click();
+	const pages = page.locator('.workbench-tab[id^="workbench-tab-browser"]');
+	await expect(pages).toHaveCount(2);
+	const address = page.getByRole('textbox', {name: 'address'});
+	await expect(address).toHaveValue('');
+	await address.fill(origin + '/find');
+	await address.press('Enter');
+	const second = page.getByRole('tab', {name: 'Find fixture'});
+	await expect(second).toHaveAttribute('aria-selected', 'true');
+	await first.click();
+	await expect(address).toHaveValue(origin + '/branded');
+	await expect(first.locator('img')).toHaveCount(1);
+	await second.click();
+	await expect(address).toHaveValue(origin + '/find');
+	await expect
+		.poll(async () => {
+			const snapshot = await call('get', {projectId});
+			return snapshot.ok && snapshot.value.canGoBack;
+		})
+		.toBe(false);
+	await add.click();
+	const search = page.locator('.tab-launcher input');
+	await search.fill(origin + '/branded?third');
+	await search.press('Enter');
+	await expect(pages).toHaveCount(3);
+	await expect(address).toHaveValue(origin + '/branded?third');
+	await pages.nth(2).press('Delete');
+	await expect(pages).toHaveCount(2);
+	await expect(address).toHaveValue(origin + '/find');
+	await first.press('Delete');
+	await expect(pages).toHaveCount(1);
+	await expect(address).toHaveValue(origin + '/find');
+	await expect
+		.poll(() =>
+			app.evaluate(
+				({webContents}, host) =>
+					webContents
+						.getAllWebContents()
+						.filter(w => w.getURL().startsWith(host)).length,
+				origin,
+			),
+		)
+		.toBe(1);
 });

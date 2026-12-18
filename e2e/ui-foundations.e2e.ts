@@ -203,7 +203,7 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 	await page.keyboard.press('Enter');
 	await expectRuntimeProcess(page, '✓ ACP connected');
 	const switcher = page.getByRole('button', {
-		name: 'switch project',
+		name: 'Manage projects',
 		exact: true,
 	});
 	const projects = page.getByRole('dialog', {name: 'your projects'});
@@ -240,9 +240,9 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 	});
 	const focusOrder = [
 		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Tasks and activity', exact: true}),
 		page.getByRole('button', {name: 'Manage projects', exact: true}),
 		page.getByRole('button', {name: 'Collapse project threads'}),
-		switcher,
 		page.getByRole('button', {name: 'Project actions'}),
 		page.locator('.project-compose'),
 
@@ -255,13 +255,14 @@ test('keyboard focus is visible on buttons and the message input', async () => {
 		palette,
 		page.getByRole('region', {name: 'conversation', exact: true}),
 		input,
-		page.getByRole('button', {name: 'open files to attach context'}),
+		page.getByRole('button', {name: 'Add attachment'}),
 		mode,
 		page.getByRole('button', {
 			name: 'mode and project default details',
 			exact: true,
 		}),
 		page.getByRole('button', {name: /model and provider/}),
+		...(await page.getByRole('button', {name: 'Dictate in English'}).all()),
 		send,
 	];
 	await expect(
@@ -298,10 +299,6 @@ test('approval parts have named actions and no new contrast gaps in either theme
 	const dialog = card.getByRole('alertdialog');
 	await expect(dialog).toBeFocused();
 	await expect(card).toHaveCSS('outline-style', 'none');
-	const switcher = page.getByRole('button', {
-		name: 'switch project',
-		exact: true,
-	});
 	const rail = page.getByRole('region', {name: 'project threads'});
 	await expect(page.getByRole('button', {name: 'open terminal'})).toHaveCount(
 		0,
@@ -311,9 +308,9 @@ test('approval parts have named actions and no new contrast gaps in either theme
 	const latest = page.getByRole('button', {name: 'latest', exact: true});
 	const focusOrder = [
 		page.getByRole('button', {name: 'new thread', exact: true}),
+		page.getByRole('button', {name: 'Tasks and activity', exact: true}),
 		page.getByRole('button', {name: 'Manage projects', exact: true}),
 		page.getByRole('button', {name: 'Collapse project threads'}),
-		switcher,
 		page.getByRole('button', {name: 'Project actions'}),
 		page.locator('.project-compose'),
 		rail.locator('.thread-open'),

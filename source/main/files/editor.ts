@@ -222,7 +222,7 @@ export class EditorLauncher {
 			if (runsAsProgram(file, platform, mode))
 				throw new IpcFailure(
 					'UNAVAILABLE',
-					`This file could run as a program, so it is not opened with the system default. Reveal it in ${fileManagerName(platform)}, or choose an editor in settings.`,
+					`This file could run as a program. Reveal it in ${fileManagerName(platform)} or choose an editor in Settings.`,
 				);
 			const failure = await this.options.openPath(file);
 			if (failure)

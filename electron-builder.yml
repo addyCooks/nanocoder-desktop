@@ -40,6 +40,11 @@ asarUnpack:
 npmRebuild: true
 buildDependenciesFromSource: true
 mac:
+  extendInfo:
+    NSMicrophoneUsageDescription: Dictate English text into a draft on this Mac.
+  extraResources:
+    - from: .cache/dictation
+      to: dictation
   icon: build/icon.icns
   category: public.app-category.developer-tools
   # Kept for the planned electron-updater (REL-08), which updates macOS from the .zip; nothing uses it yet.

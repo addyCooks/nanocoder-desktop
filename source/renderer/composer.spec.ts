@@ -57,7 +57,7 @@ test('the attach-from-files control exposes the trusted-project requirement', t 
 	const reason = 'open a trusted project first';
 	const html = render({onOpenFiles() {}, filesDisabledReason: reason});
 	const button = html.match(
-		/<button[^>]*aria-label="open files to attach context"[^>]*>/,
+		/<button[^>]*aria-label="Add attachment"[^>]*>/,
 	)?.[0];
 	t.truthy(button?.includes('disabled=""'));
 	t.truthy(button?.includes(`aria-description="${reason}"`));
