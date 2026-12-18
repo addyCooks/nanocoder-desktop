@@ -52,7 +52,7 @@ function assertResumedIdentity(expected: string, session: SessionInfo): void {
 }
 
 interface ResumeOptions {
-	store: Pick<DesktopStore, 'retention'>;
+	store: Pick<DesktopStore, 'retention' | 'threadHistory'>;
 	operations: Pick<ProjectOperations, 'assertCurrent' | 'runOwnedStep'>;
 	supervisor: Pick<ProjectSupervisor, 'getConnection'>;
 	recorder: Pick<TurnRecorder, 'append' | 'startLog' | 'commitReplay'>;
@@ -285,6 +285,13 @@ export function createResumeCoordinator(options: ResumeOptions) {
 			});
 			return;
 		}
+		// The replay shows the interruption notice from the ledger once the run state is gone.
+		if (current.runState === 'interrupted' && current.nanocoderSessionId)
+			options.store.threadHistory.markInterrupted({
+				projectId: current.projectId,
+				threadId: current.id,
+				sessionId: current.nanocoderSessionId,
+			});
 		options.saveThread({
 			...current,
 			runState: missing ? 'view-only' : 'failed',

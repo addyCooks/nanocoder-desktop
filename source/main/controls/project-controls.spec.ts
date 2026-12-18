@@ -17,7 +17,10 @@ function deferred<T>() {
 	return {promise, resolve};
 }
 
-function fixture(perSessionModel = false) {
+function fixture(
+	perSessionModel = false,
+	confirmProvider?: () => Promise<boolean>,
+) {
 	const project: ProjectInfo = {
 		id: 'project',
 		canonicalRoot: '/fixture',
@@ -142,6 +145,7 @@ function fixture(perSessionModel = false) {
 	const admissions: string[] = [];
 	let canonicalise = async (path: string) => path;
 	const controls = createProjectControls({
+		confirmProvider,
 		operations,
 		runProjectOperation: (projectId, kind, work, scope) => {
 			admissions.push(kind);
@@ -677,4 +681,100 @@ test('ACP-14 refuses a model revision issued for a different chat', async t => {
 		{code: 'DENIED'},
 	);
 	t.deepEqual(f.calls, []);
+});
+
+test('CHAT-10 adding a provider requires confirmation before writing settings', async t => {
+	const f = fixture();
+	let writes = 0;
+	f.connection.addProvider = async () => {
+		writes++;
+	};
+	await t.throwsAsync(
+		f.controls.addProvider({
+			projectId: f.project.id,
+			preset: 'Ollama',
+			model: 'qwen:7b',
+		}),
+	);
+	t.is(writes, 0);
+});
+
+test('CHAT-10 cancelling or losing project trust during confirmation prevents provider changes', async t => {
+	for (const cancel of [true, false]) {
+		const f = fixture(false, async () => {
+			if (!cancel) f.projects.set(f.project.id, {...f.project, trusted: false});
+			return !cancel;
+		});
+		let writes = 0;
+		f.connection.addProvider = async () => {
+			writes++;
+		};
+		const result = f.controls.addProvider({
+			projectId: f.project.id,
+			preset: 'Ollama',
+			model: 'qwen',
+		});
+		if (cancel) t.false(await result);
+		else await t.throwsAsync(result);
+		t.is(writes, 0);
+	}
+});
+
+test('CHAT-10 discovery and saving require consent on the same trusted connection', async t => {
+	for (const action of ['discover', 'save'] as const) {
+		for (const cancel of [true, false]) {
+			const f = fixture(false, async () => {
+				if (!cancel)
+					f.projects.set(f.project.id, {...f.project, trusted: false});
+				return !cancel;
+			});
+			let calls = 0;
+			f.connection.providerSetup = async () => {
+				calls++;
+				return {models: []};
+			};
+			const result = f.controls.providerSetup({
+				projectId: f.project.id,
+				request: {
+					action,
+					template: 'custom',
+					scope: 'session',
+					answers: {providerName: 'Demo', baseUrl: 'https://example.org'},
+				},
+			});
+			if (cancel) t.is(await result, null);
+			else await t.throwsAsync(result);
+			t.is(calls, 0);
+		}
+	}
+});
+
+test('CHAT-10 provider setup exposes templates without sending credentials back in errors', async t => {
+	const f = fixture(false, async () => true);
+	f.connection.providerSetup = async req => {
+		if (req.action === 'templates') return {templates: []};
+		throw new Error(req.answers.apiKey);
+	};
+	const projectId = f.project.id;
+	t.deepEqual(
+		await f.controls.providerSetup({projectId, request: {action: 'templates'}}),
+		{templates: []},
+	);
+	const error = await t.throwsAsync(
+		f.controls.providerSetup({
+			projectId,
+			request: {
+				action: 'save',
+				template: 'custom',
+				scope: 'session',
+				answers: {
+					apiKey: 'do-not-echo',
+					providerName: 'Demo',
+					model: 'm',
+					baseUrl: 'http://localhost:1234',
+				},
+			},
+		}),
+	);
+	t.false(String(error).includes('do-not-echo'));
 });

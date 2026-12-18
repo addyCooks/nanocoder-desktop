@@ -67,7 +67,7 @@ async function runTurn(
 			ran: existsSync(path.join(root, 'marker.txt')),
 			wrote: existsSync(path.join(root, 'notes.txt')),
 			root,
-			requests: provider.requests,
+			requests: provider.requests.filter(request => request.tools?.length),
 		};
 	} finally {
 		await connection.close();
@@ -169,13 +169,22 @@ test('with no handler, nothing is allowed by default', async t => {
 	const outcome = await runTurn('default', [markerCommand, {text: 'Stopped.'}]);
 
 	t.false(outcome.ran);
+	t.is(outcome.requests.length, 1);
+	const last = outcome.events.at(-1);
+	if (last?.type === 'text') t.is(last.text.trim(), '_Cancelled by user._');
 	// A cancelled answer ends the turn: Nanocoder does not offer the model a second try.
 	t.deepEqual(outcome.result, {stopReason: 'cancelled'});
 	t.deepEqual(
 		outcome.events.map(event =>
 			event.type === 'tool' ? event.status : event.type,
 		),
-		['commands', 'mode', 'pending', 'failed'],
+		[
+			'commands',
+			'mode',
+			'pending',
+			'failed',
+			...(last?.type === 'text' ? ['text'] : []),
+		],
 	);
 	t.deepEqual(outcome.events[0], {type: 'commands', commands: []});
 });

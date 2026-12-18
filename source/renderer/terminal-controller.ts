@@ -4,7 +4,13 @@ import type {
 	TerminalSnapshot,
 } from '@/shared/terminal';
 
-export type TerminalAction = 'start' | 'stop' | 'restart' | 'clear';
+import type {TerminalConnection} from '@/shared/terminal-connection';
+export type TerminalAction =
+	| TerminalConnection
+	| 'start'
+	| 'stop'
+	| 'restart'
+	| 'clear';
 export interface TerminalState {
 	projectId: string | null;
 	snapshot: TerminalSnapshot | null;
@@ -108,7 +114,10 @@ export class TerminalController {
 		const epoch = this.epoch;
 		this.update({pending: true, error: null});
 		try {
-			const result = await this.bridge[action]({projectId});
+			const result =
+				typeof action === 'string'
+					? await this.bridge[action]({projectId})
+					: await this.bridge.start({projectId, connection: action});
 			if (!this.current(epoch)) return false;
 			if (!result.ok) {
 				this.update({error: result.error.message});

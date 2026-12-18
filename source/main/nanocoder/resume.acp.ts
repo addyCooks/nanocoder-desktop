@@ -106,7 +106,13 @@ test('after both processes restart, a follow-up is answered with the earlier con
 		);
 		t.regex(String(turn?.messages[1].content), /pelican/);
 		t.regex(String(turn?.messages[2].content), /pelican/);
-		t.is(turn?.messages[3].content, 'What was the code word?');
+		t.is(
+			String(turn?.messages[3].content).replace(
+				/\n\n<turn-context>[\s\S]*<\/turn-context>$/u,
+				'',
+			),
+			'What was the code word?',
+		);
 	} finally {
 		await second.close();
 		await project.provider.close();

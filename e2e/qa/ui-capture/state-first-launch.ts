@@ -137,7 +137,7 @@ export const states: CaptureState[] = [
 		manifestId: 'projects',
 		fixture: `fake mode reported-usage for tide, ok for the others; edits: ${savedSessionsText}`,
 		fixtureEdits: savedSessions,
-		how: 'opened field-guide and atlas-notes, deleted the field-guide folder, opened tide and sent one message, then clicked the "switch project" button to open the "your projects" dialog',
+		how: 'opened field-guide and atlas-notes, deleted the field-guide folder, opened tide and sent one message, then clicked the "Manage projects" button to open the "your projects" dialog',
 		async reach(capture) {
 			const fieldGuide = capture.project('field-guide');
 			await openReady(capture, fieldGuide, 'field-guide');
@@ -145,7 +145,7 @@ export const states: CaptureState[] = [
 			rmSync(fieldGuide, {recursive: true, force: true});
 			await readyConversation(capture);
 			await capture.page
-				.getByRole('button', {name: 'switch project', exact: true})
+				.getByRole('button', {name: 'Manage projects', exact: true})
 				.click();
 			const dialog = capture.page.getByRole('dialog', {
 				name: 'your projects',

@@ -12,6 +12,7 @@ export const MAX_STASH_LENGTH = MAX_PROMPT_LENGTH;
 export const MAX_STASH_PREVIEW_LENGTH = 80;
 
 export const COMPOSER_CHANNELS = {
+	setDraftPresence: 'composer:set-draft-presence',
 	get: 'composer:get',
 	queueFollowUp: 'composer:queue-follow-up',
 	clearFollowUp: 'composer:clear-follow-up',
@@ -66,6 +67,7 @@ export type ClaimStashResult =
 	| {claimed: false; state: ComposerThreadState};
 
 export interface ComposerRequests {
+	setDraftPresence: {present: boolean};
 	get: ThreadRequest;
 	queueFollowUp: ThreadRequest & {text: string; turnId: string};
 	clearFollowUp: ThreadRequest;
@@ -77,6 +79,7 @@ export interface ComposerRequests {
 }
 
 export interface ComposerResults {
+	setDraftPresence: null;
 	get: ComposerThreadState;
 	queueFollowUp: ComposerThreadState;
 	clearFollowUp: ComposerThreadState;

@@ -866,7 +866,7 @@ test('reload during new or resumed mode preparation frees the latch before anoth
 				);
 			})
 			.toBe(true);
-		await expect(page.locator('.conversation-stream')).not.toContainText(
+		await expect(page.locator('.technical-gate')).not.toContainText(
 			'mode waiting',
 		);
 		expect((await bridge('prompt', 'not ready')).error?.code).toBe('BUSY');

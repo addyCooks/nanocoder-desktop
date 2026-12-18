@@ -19,6 +19,7 @@ import {
 	parseTurnMetadata,
 } from '@/main/nanocoder/turn-metadata';
 import type {StreamToolDetails, TurnEvent} from '@/shared/ipc';
+import type {SentFileAttachment} from '@/shared/user-message-presentation';
 
 const bounded = (text: string) =>
 	text.length > 16_384 ? `${text.slice(0, 16_384)}\n[display truncated]` : text;
@@ -35,6 +36,47 @@ function contentText(content: ContentBlock): string {
 			return '[embedded resource not displayed]';
 		case 'resource_link':
 			return `[resource: ${content.name.slice(0, 256)} (not opened)]`;
+	}
+}
+
+function fileUrlName(uri: string | null | undefined): string | undefined {
+	if (!uri) return undefined;
+	const url = URL.parse(uri);
+	if (url?.protocol !== 'file:') return undefined;
+	const leaf = url.pathname.split('/').at(-1);
+	if (!leaf) return undefined;
+	try {
+		return decodeURIComponent(leaf).split(/[/\\]/u).at(-1)?.slice(0, 256);
+	} catch {
+		return undefined;
+	}
+}
+
+function replayFile(content: ContentBlock): SentFileAttachment | undefined {
+	switch (content.type) {
+		case 'image':
+			return {
+				name: fileUrlName(content.uri) || 'Attached image',
+				mimeType: content.mimeType.startsWith('image/')
+					? content.mimeType.slice(0, 128)
+					: 'image/*',
+			};
+		case 'resource_link': {
+			const leaf = fileUrlName(content.uri);
+			if (!leaf) return undefined;
+			const name = content.name.split(/[/\\]/u).at(-1)?.slice(0, 256);
+			return {
+				name: name || leaf,
+				...(content.mimeType && {mimeType: content.mimeType.slice(0, 128)}),
+			};
+		}
+		case 'resource': {
+			const {uri, mimeType} = content.resource;
+			const name = fileUrlName(uri);
+			return name
+				? {name, ...(mimeType && {mimeType: mimeType.slice(0, 128)})}
+				: undefined;
+		}
 	}
 }
 
@@ -121,20 +163,25 @@ function mapUpdate(
 					...(command.input ? {inputHint: bounded(command.input.hint)} : {}),
 				})),
 			};
-		case 'agent_thought_chunk':
-		case 'agent_message_chunk':
 		case 'user_message_chunk': {
-			if (update.sessionUpdate === 'user_message_chunk' && !history)
-				return undefined;
+			if (!history) return undefined;
+			const text = contentText(update.content);
+			if (!text) return undefined;
+			const file = replayFile(update.content);
+			return {
+				type: 'user',
+				text,
+				...(file && {displayText: '', attachmentSummary: [file]}),
+				...(update.messageId ? {messageId: update.messageId} : {}),
+			};
+		}
+		case 'agent_thought_chunk':
+		case 'agent_message_chunk': {
 			const text = contentText(update.content);
 			if (!text) return undefined;
 			return {
 				type:
-					update.sessionUpdate === 'agent_thought_chunk'
-						? 'thought'
-						: update.sessionUpdate === 'agent_message_chunk'
-							? 'text'
-							: 'user',
+					update.sessionUpdate === 'agent_thought_chunk' ? 'thought' : 'text',
 				text,
 				...(update.messageId ? {messageId: update.messageId} : {}),
 			};

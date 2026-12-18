@@ -2,8 +2,7 @@ import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {IpcFailure} from '@/main/ipc/handle-request';
 
-// The only Git subcommands the desktop can issue. Nothing here changes a
-// repository, so GIT-14 is a property of this list, not of good intentions.
+// The background review runner stays read-only (GIT-14).
 export const READ_ONLY_COMMANDS = new Set([
 	'rev-parse',
 	'status',
@@ -58,7 +57,7 @@ export interface GitRun {
 	cwd: string;
 	timeoutMs: number;
 	maxBytes: number;
-	// Text sent on standard input, for a diff against a file that exists only in memory.
+	// Diffs and selected patches travel over standard input.
 	input?: string;
 }
 
@@ -199,39 +198,120 @@ export const runGit: GitRunner = async (run, args) => {
 		? await filterOverrides(run)
 		: [];
 	const prefix = command === '--version' ? [] : [...HARDENED, ...filters];
-	return new Promise((resolve, reject) => {
-		const child = execFile(
-			run.git,
-			[
-				...prefix,
-				command,
-				...(SUBMODULES_OFF[command] ?? []),
-				...args.slice(1),
-			],
-			spawnOptions(run),
-			(error, stdout, stderr) => {
-				const text = Buffer.from(stderr ?? '')
-					.toString('utf8')
-					.trim();
-				if (!error) return resolve({stdout, stderr: text, code: 0});
-				const failure = error as NodeJS.ErrnoException & {
-					killed?: boolean;
-					signal?: string;
-				};
-				if (failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
-					return reject(
-						new IpcFailure('LIMIT', 'The Git output was too large'),
-					);
-				if (failure.killed || failure.signal === 'SIGTERM')
-					return reject(new IpcFailure('LIMIT', 'Git took too long to answer'));
-				if (typeof failure.code === 'number')
-					return resolve({stdout, stderr: text, code: failure.code});
-				reject(new IpcFailure('UNAVAILABLE', 'Git could not be started'));
-			},
+	return execute(run, [
+		...prefix,
+		command,
+		...(SUBMODULES_OFF[command] ?? []),
+		...args.slice(1),
+	]);
+};
+
+type Operation =
+	| {action: 'list' | 'origin'}
+	| {action: 'branch' | 'switch'; branch: string}
+	| {action: 'worktree'; branch: string; destination: string}
+	| {action: 'stage' | 'unstage' | 'filter'; path: string}
+	| {action: 'stageSelection' | 'unstageSelection'}
+	| {action: 'commit'; message: string};
+
+function operationArgs(op: Operation): string[] {
+	switch (op.action) {
+		case 'list':
+			return ['worktree', 'list', '--porcelain', '-z'];
+		case 'origin':
+			return ['config', '--local', '--get', 'remote.origin.url'];
+		case 'filter':
+			return ['check-attr', '-z', 'filter', '--', op.path];
+		case 'stage':
+			return ['add', '--', op.path];
+		case 'unstage':
+			return ['reset', '-q', 'HEAD', '--', op.path];
+		case 'stageSelection':
+		case 'unstageSelection':
+			return [
+				'-c',
+				'apply.ignoreWhitespace=no',
+				'apply',
+				'--cached',
+				'--whitespace=nowarn',
+				...(op.action === 'unstageSelection' ? ['--reverse'] : []),
+				'-',
+			];
+		case 'commit':
+			return ['commit', '--no-gpg-sign', '--no-edit', '-m', op.message];
+		case 'branch':
+			return ['switch', '--no-overwrite-ignore', '--no-guess', '-c', op.branch];
+		case 'switch':
+			return ['switch', '--no-overwrite-ignore', '--no-guess', op.branch];
+		case 'worktree':
+			return [
+				'worktree',
+				'add',
+				'--no-track',
+				'-b',
+				op.branch,
+				'--',
+				op.destination,
+				'HEAD',
+			];
+	}
+}
+
+export async function runOperation(run: GitRun, op: Operation) {
+	const output = await execute(
+		run,
+		[
+			...HARDENED,
+			'-c',
+			'core.hooksPath=' + path.join(run.git, 'disabled-hooks'),
+			'-c',
+			'submodule.recurse=false',
+			'-c',
+			'maintenance.auto=false',
+			'-c',
+			'gc.auto=0',
+
+			...(await filterOverrides(run)),
+			...operationArgs(op),
+		],
+		true,
+	);
+	if (output.code !== 0)
+		throw new IpcFailure(
+			'UNAVAILABLE',
+			'Git could not complete this action. Check the branch, Git identity and working tree.',
 		);
+	return output.stdout.toString('utf8');
+}
+
+function execute(
+	run: GitRun,
+	args: string[],
+	localOnly = false,
+): Promise<GitOutput> {
+	const options = spawnOptions(run);
+	if (localOnly) options.env.GIT_ALLOW_PROTOCOL = '';
+	return new Promise((resolve, reject) => {
+		const child = execFile(run.git, args, options, (error, stdout, stderr) => {
+			const text = Buffer.from(stderr ?? '')
+				.toString('utf8')
+				.trim();
+			if (!error) return resolve({stdout, stderr: text, code: 0});
+			const failure = error as NodeJS.ErrnoException & {
+				killed?: boolean;
+				signal?: string;
+			};
+			if (failure.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER')
+				return reject(new IpcFailure('LIMIT', 'The Git output was too large'));
+			if (failure.killed || failure.signal === 'SIGTERM')
+				return reject(new IpcFailure('LIMIT', 'Git took too long to answer'));
+			if (typeof failure.code === 'number')
+				return resolve({stdout, stderr: text, code: failure.code});
+			reject(new IpcFailure('UNAVAILABLE', 'Git could not be started'));
+		});
 		if (run.input !== undefined) {
 			child.stdin?.on('error', () => {});
 			child.stdin?.end(run.input);
 		}
 	});
-};
+}

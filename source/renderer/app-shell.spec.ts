@@ -132,7 +132,7 @@ test('the workbench preserves plain children with an explicit return action', t 
 	t.true(html.includes('panel fixture'));
 });
 
-test('an expanded workbench covers the chat at any width and offers show chat', t => {
+test('an expanded workbench covers the chat at any width and uses the shared collapse control', t => {
 	const render = (expanded: boolean) =>
 		renderToStaticMarkup(
 			createElement(AppShell, {
@@ -144,7 +144,7 @@ test('an expanded workbench covers the chat at any width and offers show chat', 
 					children: 'editor fixture',
 					onClose() {},
 					expanded,
-					onShowChat() {},
+					onToggleFullscreen() {},
 				},
 			}),
 		);
@@ -152,11 +152,12 @@ test('an expanded workbench covers the chat at any width and offers show chat', 
 	t.true(expanded.includes('data-takeover="true"'));
 	t.true(expanded.includes('data-split="false"'));
 	t.true(expanded.includes('data-expanded="true"'));
-	t.regex(expanded, />show chat<\/button>/);
+	t.true(expanded.includes('aria-label="exit full screen"'));
+	t.false(expanded.includes('>show chat<'));
 	t.true(expanded.includes('aria-label="close panel"'));
 	const split = render(false);
 	t.true(split.includes('data-takeover="false"'));
-	t.false(split.includes('show chat'));
+	t.true(split.includes('aria-label="full screen panel"'));
 });
 
 test.serial(
@@ -201,3 +202,18 @@ test.serial(
 		}
 	},
 );
+
+test('CHAT-08 restoring replaces the previous transcript and keeps the draft mounted', t => {
+	const html = renderToStaticMarkup(
+		createElement(AppShell, {
+			title: 'Nanocoder',
+			loadingConversation: true,
+			children: 'previous chat',
+			composer: 'draft fixture',
+		}),
+	);
+	t.regex(html, /role="status" class="ui-loading stream-restoring"/);
+	t.true(html.includes('Loading conversation…'));
+	t.false(html.includes('previous chat'));
+	t.true(html.includes('draft fixture'));
+});

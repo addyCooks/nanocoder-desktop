@@ -118,6 +118,24 @@ function refused(
 	t.is(t.throws(work, {instanceOf: IpcFailure})?.code, code);
 }
 
+test('CHAT-22 only full quit discards held follow-ups and stashes, while a window close loses the live draft', t => {
+	const {service} = fixture();
+	const empty = {drafts: false, followUps: false};
+	t.deepEqual(service.unsentText(true), empty);
+	service.queueFollowUp({...ref, text: 'private follow-up'});
+	t.deepEqual(service.unsentText(true), {drafts: false, followUps: true});
+	service.stashDraft({projectId: projectB, threadId: threadC, text: 'note'});
+	t.deepEqual(service.unsentText(true), {drafts: true, followUps: true});
+	t.deepEqual(service.unsentText(false), empty);
+	service.setDraftPresence({present: true});
+	t.deepEqual(service.unsentText(false), {drafts: true, followUps: false});
+	service.clearFollowUp(ref);
+	service.clearProject(projectB);
+	t.deepEqual(service.unsentText(true), {drafts: true, followUps: false});
+	service.setDraftPresence({present: false});
+	t.deepEqual(service.unsentText(true), empty);
+});
+
 test('a held follow-up requires a fresh manual claim after an automatic claim', t => {
 	const text = 'wait for a fresh manual claim';
 	const {service, consumeClaim} = endedFollowUp(text);

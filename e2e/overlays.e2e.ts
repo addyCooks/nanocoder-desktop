@@ -451,7 +451,7 @@ test('projects dialog adds and the palette opens and locates projects through th
 	const showProjects = async () => {
 		if (!(await projects().isVisible()))
 			await page
-				.getByRole('button', {name: 'switch project', exact: true})
+				.getByRole('button', {name: 'Manage projects', exact: true})
 				.click();
 		await expect(projects()).toBeVisible();
 	};

@@ -7,6 +7,10 @@ import type {
 	StreamToolDetails,
 	TurnEvent,
 } from '@/shared/ipc';
+import {
+	joinUserMessagePresentation,
+	type UserMessagePresentation,
+} from '@/shared/user-message-presentation';
 
 export interface FailureAnchor {
 	turn: number;
@@ -15,17 +19,16 @@ export interface FailureAnchor {
 }
 
 export type TranscriptItem = (
-	| {
+	| ({
 			kind: 'user' | 'agent';
 			text: string;
 			messageId?: string;
 			rowId?: string;
-			attachmentSummary?: string[];
 			composerTurnToken?: string;
 			excludeFromHistory?: true;
 			// Epoch ms seen live by this renderer; never persisted or estimated.
 			at?: number;
-	  }
+	  } & UserMessagePresentation)
 	| {kind: 'thought'; text: string; messageId?: string; rowId?: string}
 	| {kind: 'turn-metadata'}
 	| {
@@ -402,6 +405,9 @@ function applyContent(
 				? {
 						...last,
 						text: last.text + event.text,
+						...(last.kind === 'user' && event.type === 'user'
+							? joinUserMessagePresentation(last, event)
+							: {}),
 						...(event.type === 'user' && event.excludeFromHistory
 							? {excludeFromHistory: true as const}
 							: {}),
@@ -414,6 +420,9 @@ function applyContent(
 							: {}),
 						...(event.type === 'user' && event.attachmentSummary
 							? {attachmentSummary: event.attachmentSummary}
+							: {}),
+						...(event.type === 'user' && event.displayText !== undefined
+							? {displayText: event.displayText}
 							: {}),
 						...(event.type === 'user' && event.excludeFromHistory
 							? {excludeFromHistory: true as const}

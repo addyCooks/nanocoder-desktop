@@ -116,6 +116,10 @@ export async function startScriptedProvider(
 			response.writeHead(404).end();
 			return;
 		}
+		if (request.headers.authorization === 'Bearer rejected-fixture-key') {
+			response.writeHead(401).end('Rejected fixture credentials');
+			return;
+		}
 		const body = JSON.parse(await readBody(request)) as ChatRequest;
 		requests.push(body);
 		const agentTurn = Array.isArray(body.tools) && body.tools.length > 0;

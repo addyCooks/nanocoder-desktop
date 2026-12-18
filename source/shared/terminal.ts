@@ -1,5 +1,6 @@
 import type {IpcResult} from '@/shared/ipc';
 
+import type {TerminalConnection} from '@/shared/terminal-connection';
 export const TERMINAL_CHANNELS = {
 	get: 'terminal:get',
 	start: 'terminal:start',
@@ -37,7 +38,7 @@ export type TerminalEvent =
 
 export interface TerminalRequests {
 	get: {projectId: string};
-	start: {projectId: string};
+	start: {projectId: string; connection?: TerminalConnection};
 	stop: {projectId: string};
 	restart: {projectId: string};
 	resize: {projectId: string; cols: number; rows: number};

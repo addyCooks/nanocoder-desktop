@@ -5,13 +5,15 @@ function fixture(options: {enabled?: boolean} = {}) {
 	let unfinished: string[] = ['b'];
 	const listeners = new Set<() => void>();
 	const asked: string[][] = [];
+	const scopes: string[] = [];
 	let answer: ExitChoice | Error | Promise<ExitChoice> = 'stay';
 	let enabled = options.enabled ?? true;
 	const guard = createExitGuard({
 		enabled: () => enabled,
 		unfinished: () => unfinished,
-		confirm: async ids => {
+		confirm: async (ids, scope) => {
 			asked.push([...ids]);
+			scopes.push(scope);
 			const value = await answer;
 			if (value instanceof Error) throw value;
 			return value;
@@ -33,6 +35,7 @@ function fixture(options: {enabled?: boolean} = {}) {
 	return {
 		guard,
 		asked,
+		scopes,
 		listeners,
 		event,
 		setAnswer: (value: typeof answer) => {
@@ -75,6 +78,7 @@ test('CHAT-22 an unfinished turn stops the exit and asks, naming the projects', 
 	t.true(event.state.prevented);
 	await settle();
 	t.deepEqual(f.asked, [['b', 'c']]);
+	t.deepEqual(f.scopes, ['quit']);
 });
 
 test('CHAT-22 keep working leaves everything running, and the next exit asks again', async t => {
@@ -175,6 +179,7 @@ test('CHAT-22 closing one window is approved for that window only', async t => {
 	f.guard.check(f.event(), () => (closed += 1), 'window-1');
 	await settle();
 	t.is(closed, 1);
+	t.deepEqual(f.scopes, ['window-1']);
 	f.guard.release('window-1');
 	f.setAnswer('stay');
 	const next = f.event();

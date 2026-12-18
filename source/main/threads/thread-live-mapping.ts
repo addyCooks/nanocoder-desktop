@@ -112,7 +112,12 @@ export function mapThreadLive(options: {
 			for (const execution of executions.values())
 				if (execution.outcome === 'unknown') execution.outcome = outcome;
 	}
+	const interruption =
+		previous?.lastTurnInterrupted && !options.outcome
+			? {lastTurnInterrupted: true as const}
+			: {};
 	const patch = validate(threadHistoryPatchSchema, {
+		...interruption,
 		expectedRevision: previous?.revision ?? null,
 		generation,
 		sequence: options.highWaterMark,
@@ -123,6 +128,7 @@ export function mapThreadLive(options: {
 		agentRuns: [],
 	});
 	const history: Omit<ThreadHistory, 'revision'> = {
+		...interruption,
 		generation,
 		sequence: patch.sequence,
 		complete: patch.complete,

@@ -55,6 +55,21 @@ for (const target of ['project', 'thread', 'session'] as const) {
 	});
 }
 
+for (const target of ['project', 'thread', 'session'] as const) {
+	test(`CHAT-08 marking an interruption refuses a foreign ${target} scope`, t => {
+		const f = fixture(t);
+		const revision = f.repository.apply(f.scope, f.patch);
+		const scope = {...f.scope};
+		if (target === 'project') scope.projectId = randomUUID();
+		if (target === 'thread') scope.threadId = randomUUID();
+		if (target === 'session') scope.sessionId = 'foreign-session';
+		f.repository.markInterrupted(scope);
+		t.is(f.repository.read(f.scope)?.lastTurnInterrupted, undefined);
+		f.repository.markInterrupted(f.scope);
+		t.like(f.repository.read(f.scope), {lastTurnInterrupted: true, revision});
+	});
+}
+
 for (const kind of ['revision', 'generation', 'sequence'] as const) {
 	test(`SUB-05 a stale ${kind} cannot overwrite committed identity or run metadata`, t => {
 		const f = fixture(t);

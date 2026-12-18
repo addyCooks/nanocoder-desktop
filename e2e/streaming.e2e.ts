@@ -635,7 +635,11 @@ test('stream semantics keyboard disclosure reduced motion and both themes at thr
 	await input.fill('second visual fixture');
 	await page.getByRole('button', {name: 'send', exact: true}).click();
 	await expect(page.locator('.stream-cursor')).toBeVisible();
+	const signal = page.locator('.turn-activity .turn-signal i').first();
+	await page.emulateMedia({reducedMotion: 'no-preference'});
+	await expect(signal).toHaveCSS('animation-name', 'turn-wave');
 	await page.emulateMedia({reducedMotion: 'reduce'});
+	await expect(signal).toHaveCSS('animation-name', 'none');
 	await expect(page.locator('.stream-cursor')).toHaveCSS(
 		'animation-name',
 		'none',

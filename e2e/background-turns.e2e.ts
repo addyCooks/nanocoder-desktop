@@ -207,7 +207,7 @@ async function stubQuitQuestion(response: number) {
 const quitQuestions = () =>
 	app?.evaluate(
 		() =>
-			(globalThis as {exitQuestions?: Array<{message: string}>})
+			(globalThis as {exitQuestions?: Array<{message: string; detail: string}>})
 				.exitQuestions ?? [],
 	) ?? Promise.resolve([]);
 
@@ -261,6 +261,49 @@ test('CHAT-22 quitting with an unfinished turn asks first, keeps working when to
 	await expect(
 		page.getByRole('button', {name: /go.*interrupted/i}),
 	).toBeVisible();
+});
+
+test('CHAT-22 keep working preserves unsent text and the quit warning follows the composer', async () => {
+	await launch({NANOCODER_E2E_EXIT_PROMPT: '1'});
+	const folder = project('unsent-quit');
+	writeFileSync(path.join(folder, '.fake-nanocoder'), 'wait-for-cancel');
+	await openFolder(folder);
+	const input = page.getByRole('textbox', {name: 'message', exact: true});
+	const chip = page.getByRole('region', {name: 'queued follow-up'});
+	const draft = 'Private draft';
+	const followUp = 'Private follow-up';
+	await input.fill('Start a turn');
+	await input.press('Enter');
+	await expect(page.getByText('Working on it.', {exact: true})).toBeVisible();
+	const check = async (hasDraft: boolean, hasFollowUp: boolean) => {
+		await stubQuitQuestion(0);
+		await quit();
+		await expect.poll(async () => (await quitQuestions()).length).toBe(1);
+		const [question] = await quitQuestions();
+		expect(JSON.stringify(question)).not.toContain('Private');
+		expect(question.detail.includes('unsent drafts')).toBe(hasDraft);
+		expect(question.detail.includes('follow-ups')).toBe(hasFollowUp);
+		await expect(input).toHaveValue(hasDraft ? draft : '');
+		if (hasFollowUp) await expect(chip).toContainText(followUp);
+		else await expect(chip).toHaveCount(0);
+	};
+	try {
+		await check(false, false);
+		await input.fill(draft);
+		await check(true, false);
+		await input.fill(followUp);
+		await input.press('Enter');
+		await expect(input).toHaveValue('');
+		await check(false, true);
+		await input.fill(draft);
+		await check(true, true);
+		await input.fill('');
+		await chip.getByRole('button', {name: 'remove queued follow-up'}).click();
+		await expect(chip).toHaveCount(0);
+		await check(false, false);
+	} finally {
+		await stubQuitQuestion(2);
+	}
 });
 
 test('CHAT-22 choosing Cancel it and leave during a running prompt persists interrupted on relaunch', async () => {

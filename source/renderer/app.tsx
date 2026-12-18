@@ -23,9 +23,11 @@ import {
 	type PendingAttachment,
 	promptAttachments,
 	removeAttachment,
+	replaceImage,
 } from '@/renderer/attachments';
 import {BackgroundProjects} from '@/renderer/background-projects';
 import {ConnectedBrowserPanel} from '@/renderer/browser-panel';
+import {CompareRuns, useComparison} from '@/renderer/compare-runs';
 import {ConnectedComposer} from '@/renderer/composer';
 import {ConnectedConversationStream} from '@/renderer/conversation-stream';
 import {copyContent} from '@/renderer/copy-content';
@@ -49,7 +51,9 @@ import {
 	transcriptScopeLabel,
 } from '@/renderer/find-model';
 import {Icon} from '@/renderer/icons';
+import {ImageMarkup, type ImageSource} from '@/renderer/image-markup';
 import {inspectorPersistence} from '@/renderer/inspector-persistence';
+
 import {
 	focusReturn,
 	notifyImported,
@@ -87,6 +91,8 @@ import {
 	observeSupervisor,
 	type SupervisorIndex,
 } from '@/renderer/supervisor-state';
+import {TaskCentre} from '@/renderer/task-centre';
+import {TaskContext} from '@/renderer/task-context';
 import {LiveTerminalPanel} from '@/renderer/terminal-panel';
 import {threadComposerState} from '@/renderer/thread-composer-state';
 import {ThreadDetails} from '@/renderer/thread-details';
@@ -105,11 +111,13 @@ import {
 	type TranscriptFindTarget,
 } from '@/renderer/transcript-find';
 import {TrustFeedback} from '@/renderer/trust-feedback';
+import {TurnRail} from '@/renderer/turn-rail';
 import {Button, Card, StatusBadge} from '@/renderer/ui';
 import {useBrowser} from '@/renderer/use-browser';
 import {useDiagnosticReview} from '@/renderer/use-diagnostic-review';
 import {useFiles, useFilesPreviewOpen} from '@/renderer/use-files';
 import {useFollowUp} from '@/renderer/use-follow-up';
+import {useLocalTasks} from '@/renderer/use-local-tasks';
 import {useModalOpen} from '@/renderer/use-modal-open';
 import {
 	useBackgroundAnnouncements,
@@ -131,7 +139,9 @@ import {WelcomePage} from '@/renderer/welcome-page';
 import {Workbench} from '@/renderer/workbench';
 import {
 	closeTab,
+	isBrowserTab,
 	isTool,
+	nextBrowserTab,
 	openTab,
 	type TabState,
 	type WorkbenchTab,
@@ -152,6 +162,7 @@ import type {
 	ProjectFileLocation,
 	ThreadInfo,
 } from '@/shared/ipc';
+import {MAX_PROMPT_IMAGES} from '@/shared/ipc';
 import {ariaKeyboardChord, formatKeyboardChord} from '@/shared/keyboard';
 import {reviewedPageTitle} from '@/shared/page-title';
 import {REPLAY_FAILURE_REASON, REPLAY_REASON} from '@/shared/thread-replay';
@@ -281,6 +292,10 @@ export function App() {
 					? REPLAY_FAILURE_REASON
 					: REPLAY_REASON
 				: null;
+	const loadingConversation =
+		readingChat &&
+		(workspace.opening === true ||
+			(activeReplay === 'replaying' && replayReason === REPLAY_REASON));
 	const composerState = threadComposerState({
 		thread,
 		accepting,
@@ -297,6 +312,7 @@ export function App() {
 		!!approvalThread && expandedDraftThread === approvalThread;
 	const editable = composerState.editable;
 	const centredComposer =
+		!loadingConversation &&
 		composerState.visible &&
 		activeReplay === undefined &&
 		transcript.empty &&
@@ -354,7 +370,7 @@ export function App() {
 		lastWorkbenchTab.current = active ?? 'new';
 		setTabs({tabs: active ? [active] : [], active});
 	}
-	const browserTabOpen = inspector === 'browser' && projectId !== null;
+	const browserTabOpen = isBrowserTab(inspector) && projectId !== null;
 	const filesTabOpen =
 		(inspector === 'files' || inspector === 'review') &&
 		projectId !== null &&
@@ -402,6 +418,13 @@ export function App() {
 		settings: workspaceSettings.settings,
 		updateSettings: workspaceSettings.update,
 	});
+	useLayoutEffect(() => {
+		if (
+			isBrowserTab(inspector) &&
+			browser.controller?.getState().projectId === projectId
+		)
+			browser.controller.selectTab(inspector);
+	}, [inspector, browser.controller, projectId]);
 	const modalOpen = useModalOpen();
 	const onRegionFocus = useRegionFocus({projectId, modalOpen});
 	const [attachments, setAttachments] = useState<AttachmentStore>({});
@@ -410,7 +433,7 @@ export function App() {
 	const attached: PendingAttachment[] = attachKey
 		? (attachments[attachKey] ?? [])
 		: [];
-	const attachReason = !currentProject?.trusted
+	const editReason = !currentProject?.trusted
 		? 'open a trusted project first'
 		: !thread
 			? 'open or create a thread first'
@@ -418,9 +441,32 @@ export function App() {
 				? 'this thread is archived'
 				: thread.runState === 'view-only'
 					? 'this thread is view-only'
-					: attached.length >= MAX_ATTACHMENTS
-						? 'remove an attachment before adding another (20 maximum)'
-						: null;
+					: null;
+	const attachReason =
+		editReason ??
+		(attached.length >= MAX_ATTACHMENTS
+			? 'remove an attachment before adding another (20 maximum)'
+			: null);
+	const [picture, setPicture] = useState<{
+		key: string;
+		source: ImageSource;
+	} | null>(null);
+	useEffect(() => {
+		if (picture && picture.key !== attachKey) setPicture(null);
+	}, [attachKey, picture]);
+	const reviewPicture = (source: File | string) => {
+		if (!attachKey || attachReason) return;
+		if (
+			attached.filter(item => item.kind === 'image').length >= MAX_PROMPT_IMAGES
+		) {
+			overlays.current?.notify(
+				'Attach up to four images per message.',
+				attachKey,
+			);
+			return;
+		}
+		setPicture({key: attachKey, source});
+	};
 	const failed =
 		thread?.runState === 'failed' ||
 		(turn !== null && !turn.ok && thread?.runState !== 'ready');
@@ -551,7 +597,7 @@ export function App() {
 		if (route === 'browser')
 			return (
 				inspectorOpen &&
-				inspector === 'browser' &&
+				isBrowserTab(inspector) &&
 				(browser.controller?.openFind(projectId) ?? false)
 			);
 		if (route === 'diff') reviewPanelRef.current?.openFind(focusedElement());
@@ -600,6 +646,9 @@ export function App() {
 	const activity = useProjectActivity(id => {
 		if (id !== selectedProject.current) projectControls.onOpen(id);
 	});
+	const turnMarks = useRef(new Set<string>());
+	const comparison = useComparison();
+	const localTasks = useLocalTasks(projectControls.projects, activity);
 	const background = useMemo(
 		() => backgroundItems(activity, projectControls.projects, projectId),
 		[activity, projectControls.projects, projectId],
@@ -861,6 +910,7 @@ export function App() {
 			!configUncertain &&
 			controls.getDraft().trim()
 		) {
+			if (startModels.loading) return;
 			const key = attachKey;
 			void controls
 				.send(
@@ -949,14 +999,22 @@ export function App() {
 	const projectTrusted = currentProject?.trusted === true;
 	const openInBrowser = useCallback(
 		(url: string) => {
-			if (!showPanel('browser')) return;
+			const state = currentTabs.current;
+			const target =
+				state.active === 'new'
+					? nextBrowserTab(state.tabs)
+					: isBrowserTab(state.active)
+						? state.active
+						: (state.tabs.find(isBrowserTab) ?? 'browser');
+			if (!showPanel(target)) return;
+			browser.controller?.selectTab(target);
 			browserOpen.consumeNextOpen();
 			requestAnimationFrame(() =>
 				document.querySelector<HTMLInputElement>('.browser-address')?.focus(),
 			);
 			void openBrowserAddress(url);
 		},
-		[browserOpen, openBrowserAddress, showPanel],
+		[browserOpen, browser.controller, openBrowserAddress, showPanel],
 	);
 	const openProjectFile = useCallback(
 		(location: ProjectFileLocation) => {
@@ -1028,7 +1086,8 @@ export function App() {
 			? editorFailure(window.desktop.files.reveal({projectId, path}))
 			: Promise.resolve('open a project first');
 	const showChat = () => {
-		closeEditor();
+		if (closeEditor() === false) return;
+		setPanelFull(false);
 		requestAnimationFrame(() => composerInput.current?.focus());
 	};
 	const hidePanel = () => {
@@ -1040,6 +1099,10 @@ export function App() {
 		setPanelFull(false);
 	};
 	const togglePanel = (tab: WorkbenchTab) => {
+		if (tab === 'browser')
+			tab = isBrowserTab(inspector)
+				? inspector
+				: (tabs.tabs.find(isBrowserTab) ?? tab);
 		if (inspectorOpen && inspector === tab) hidePanel();
 		else showPanel(tab);
 	};
@@ -1065,8 +1128,9 @@ export function App() {
 				void window.desktop
 					.updateUiState({
 						patch: {
-							inspector:
-								value === 'files' || value === 'review' || value === 'browser'
+							inspector: isBrowserTab(value)
+								? 'browser'
+								: value === 'files' || value === 'review'
 									? value
 									: null,
 						},
@@ -1536,6 +1600,11 @@ export function App() {
 		processState?.status !== 'ready' &&
 		turnFailure !== null &&
 		transcript.failed;
+	const startingAtInput =
+		processState?.status === 'starting' &&
+		renderComposer &&
+		!!thread &&
+		!recoveryInFailure;
 	const recoveryTools = (
 		<RecoveryTools
 			state={processState}
@@ -1846,6 +1915,7 @@ export function App() {
 			]}
 		>
 			<AppShell
+				loadingConversation={loadingConversation}
 				onTakeoverChange={setTakeover}
 				logoSrc={logoUrl}
 				title="Nanocoder Desktop"
@@ -1881,6 +1951,35 @@ export function App() {
 									key={thread.id}
 									project={currentProject}
 									thread={thread}
+									onHistoryOpen={openPaletteThread}
+									onBranch={
+										pending || sending || activeReplay === 'replaying'
+											? undefined
+											: text => {
+													const parent = thread.id;
+													const project = thread.projectId;
+													setCollapsedProject(null);
+													revealChat();
+													void controls.create().then(child => {
+														if (!child || child === parent) return;
+														const previous = controls.readDraft(project, child);
+														if (
+															previous.text ||
+															!controls.setDraftIfMatch(
+																project,
+																child,
+																previous.revision,
+																text,
+															)
+														)
+															return;
+														branches.link(child, parent);
+														requestAnimationFrame(() =>
+															composerInput.current?.focus(),
+														);
+													});
+												}
+									}
 									transcripts={controls}
 									onOpenReview={() => {
 										showPanel('review');
@@ -1928,24 +2027,30 @@ export function App() {
 								hidden: !inspectorOpen,
 								title: terminalOpen
 									? 'terminal'
-									: inspector === 'browser'
+									: isBrowserTab(inspector)
 										? 'browser'
 										: 'files and review',
 								terminal: terminalOpen,
 								onClose: hidePanel,
 								expanded: editorOpen || panelFull,
-								onShowChat: editorOpen ? showChat : undefined,
-								fullscreen: panelFull,
 								onToggleFullscreen: editorOpen
-									? undefined
+									? showChat
 									: () => setPanelFull(!panelFull),
 								children: (
 									<Workbench
 										key={projectId}
 										openTabs={tabs.tabs}
 										chatSettings={{
+											projectName:
+												currentProject?.displayName ?? 'selected project',
+											onDefault: mode => {
+												void modelControls.setDefault(mode).then(result => {
+													if (result) void projectControls.refresh();
+												});
+											},
 											defaultMode: currentProject?.defaultMode ?? 'normal',
 											locked: !!rootControlReason,
+											projectTurnRunning: rootBusy,
 											start:
 												processState?.gates?.features.startModels.enabled ===
 												true,
@@ -1955,6 +2060,7 @@ export function App() {
 										onCloseTab={id => {
 											if (id === 'files' && !files.closePreview()) return;
 											const next = closeTab(tabs, id);
+											if (isBrowserTab(id)) browser.controller?.closeTab(id);
 											if (!next.active) {
 												lastWorkbenchTab.current = 'new';
 												hidePanel();
@@ -2010,14 +2116,21 @@ export function App() {
 										onComment={attach}
 										onOpenEditor={openInEditor}
 										onReveal={reveal}
+										browserController={browser.controller}
 										browser={
 											<ConnectedBrowserPanel
+												key={
+													isBrowserTab(inspector)
+														? inspector
+														: searchReturn?.panel
+												}
+												onAnnotate={reviewPicture}
 												projectId={projectId}
 												browser={browser}
 												projectName={
 													currentProject?.displayName ?? 'selected project'
 												}
-												suspended={modalOpen || inspector !== 'browser'}
+												suspended={modalOpen || !isBrowserTab(inspector)}
 												onProfile={onBrowserSetProfile}
 												onDeleteProfile={onBrowserDeleteProfile}
 												onClearData={onBrowserClearData}
@@ -2053,6 +2166,54 @@ export function App() {
 				threadRail={
 					<>
 						<ProjectSwitch
+							tasks={
+								currentProject && (
+									<TaskCentre
+										key={currentProject.id + currentProject.canonicalRoot}
+										state={localTasks}
+										children={
+											<CompareRuns
+												project={currentProject}
+												projects={projectControls.projects}
+												state={comparison}
+											/>
+										}
+										contextPanel={close => (
+											<TaskContext
+												projectId={currentProject.id}
+												context={transcript.context}
+												attachments={chips(attached)}
+												commands={transcript.commands ?? []}
+												editable={editable && renderComposer && !sending}
+												empty={!controls.getDraft()}
+												onFile={path => {
+													close();
+													openFromFilePicker(path);
+												}}
+												onInsert={command => {
+													if (!controls.getDraft()) {
+														controls.setDraft(command);
+														close();
+														composerInput.current?.focus();
+													}
+												}}
+												onRemove={id => {
+													if (attachKey)
+														setAttachments(current =>
+															removeAttachment(current, attachKey, id),
+														);
+												}}
+											/>
+										)}
+										project={currentProject}
+										projects={projectControls.projects}
+										onProject={id => {
+											if (id !== currentProject.id) projectControls.onOpen(id);
+										}}
+										onThread={id => void openThread(id)}
+									/>
+								)
+							}
 							hidden={projectControls.hidden}
 							onHide={projectControls.hide}
 							projects={projectControls.projects}
@@ -2130,14 +2291,28 @@ export function App() {
 					thread &&
 					turnStatus && <StatusBadge status={turnStatus} />
 				}
+				timeline={
+					readingChat &&
+					thread && (
+						<TurnRail
+							key={thread.id}
+							scope={thread.id}
+							marks={turnMarks.current}
+							subscribe={controls.subscribeTranscript}
+							read={controls.getTranscript}
+						/>
+					)
+				}
 				streamTools={
 					<>
 						<TrustFeedback
 							feedback={projectControls.feedback}
+							announceReadyOnly={!centredComposer || !readingChat}
 							onDismiss={projectControls.clearFeedback}
 						/>
 						{processState?.status !== 'ready' &&
 							!recoveryInFailure &&
+							!startingAtInput &&
 							recoveryTools}
 						{!thread && readingChat && (
 							<WelcomePage
@@ -2207,6 +2382,14 @@ export function App() {
 					renderComposer &&
 					thread && (
 						<ConnectedComposer
+							startupStatus={startingAtInput ? recoveryTools : undefined}
+							loadingConversation={loadingConversation}
+							onEditImage={
+								attachKey && !editReason && !sending
+									? source => setPicture({key: attachKey, source})
+									: undefined
+							}
+							onPicture={!attachReason && !sending ? reviewPicture : undefined}
 							emptyThread={centredComposer}
 							onOpenFiles={() => showPanel('files')}
 							filesDisabledReason={
@@ -2217,7 +2400,10 @@ export function App() {
 							subscribeDraft={controls.subscribeDraft}
 							getDraft={controls.getDraft}
 							editable={editable}
-							sendReason={sendReason}
+							sendReason={
+								sendReason ?? (startModels.loading ? 'Loading models…' : null)
+							}
+							onProviderAdded={startModels.reload}
 							onPrepareModels={
 								projectId &&
 								!thread.nanocoderSessionId &&
@@ -2242,6 +2428,7 @@ export function App() {
 							}
 							controlReason={
 								rootControlReason ??
+								(startModels.loading ? 'Loading models…' : null) ??
 								(modelControls.pending
 									? 'a project control change is pending'
 									: null)
@@ -2357,7 +2544,6 @@ export function App() {
 						key={`${projectId}:${thread.id}`}
 						subscribeTranscript={controls.subscribeTranscript}
 						getTranscript={controls.getTranscript}
-						restoring={activeReplay === 'replaying'}
 						failureNotice={
 							recoveryInFailure ? (
 								recoveryTools
@@ -2417,6 +2603,23 @@ export function App() {
 					</Card>
 				)}
 			</AppShell>
+			{picture && picture.key === attachKey && !editReason && (
+				<ImageMarkup
+					source={picture.source}
+					projectId={projectId}
+					onCancel={() => setPicture(null)}
+					onConfirm={(item, original) => {
+						if (original)
+							setAttachments(current =>
+								replaceImage(current, picture.key, original, item),
+							);
+						else attach(item);
+						setPicture(null);
+						revealChat();
+						setPageAttachmentFocus(request => request + 1);
+					}}
+				/>
+			)}
 		</OverlayProvider>
 	);
 }

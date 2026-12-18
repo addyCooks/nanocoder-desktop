@@ -101,6 +101,7 @@ function fixture(
 				findSent.push(request);
 				return ok(null);
 			},
+			tab: async ({projectId, id}) => ok(snapshot(projectId, 1, {tabId: id})),
 			close: async ({projectId}) => ok(snapshot(projectId, 5)),
 			profiles: async () => ok({...list, profiles: [...list.profiles]}),
 			setProfile:
@@ -576,4 +577,22 @@ test('a delayed browser settings reply does not overwrite newer shared settings'
 	t.true(synced.getState().publicSites);
 	stopSync();
 	synced.dispose();
+});
+
+test('BRW-04 background snapshots update only their own tab and stop at close', async t => {
+	const f = fixture();
+	const {controller} = f;
+	await controller.select('one');
+	controller.selectTab('browser:2');
+	const send = (tabId: string, sequence: number) =>
+		f.emit({type: 'snapshot', snapshot: snapshot('one', sequence, {tabId})});
+	send('browser:2', 3);
+	send('browser', 12);
+	send('browser', 7);
+	t.is(controller.getState().snapshot?.sequence, 3);
+	t.is(controller.getState().pages?.get('browser')?.sequence, 12);
+	controller.closeTab('browser');
+	send('browser', 14);
+	t.false(controller.getState().pages?.has('browser'));
+	t.is(controller.getState().snapshot?.tabId, 'browser:2');
 });

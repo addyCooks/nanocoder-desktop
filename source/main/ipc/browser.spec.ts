@@ -51,7 +51,7 @@ function fixture() {
 			);
 		},
 		[APP_ORIGIN],
-		service,
+		{current: service, tab: service.get},
 	);
 	return {
 		accepts: (channel: string) => handlers.has(channel),
@@ -223,7 +223,7 @@ test('SEC-02 unexpected browser errors return a generic failure without their me
 				);
 			},
 			[APP_ORIGIN],
-			service,
+			service ? {current: service, tab: service.get} : undefined,
 		);
 	register({
 		get: () => {
@@ -308,4 +308,16 @@ test('BRW-14 DEC-50 agent controls refuse extra fields, so the renderer can stop
 		(await f.call('forgetSite', {projectId, origin: 'https://a.example'})).ok,
 	);
 	t.is(f.calls(), 3);
+});
+
+test('BRW-04 SEC-02 tab selection rejects arbitrary targets and invalid operations', async t => {
+	const f = fixture();
+	for (const args of [
+		{id: 'browser:9'},
+		{id: 'browser:2', webContentsId: 1},
+		{id: 'browser:2', action: 'inject'},
+		{id: 'files'},
+	])
+		t.false((await f.call('tab', {projectId, action: 'select', ...args})).ok);
+	t.is(f.calls(), 0);
 });

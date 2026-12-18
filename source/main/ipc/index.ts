@@ -1,5 +1,6 @@
 import {writeFile} from 'node:fs/promises';
-import {homedir} from 'node:os';
+import {homedir, release} from 'node:os';
+import {join} from 'node:path';
 import {
 	app,
 	BrowserWindow,
@@ -8,12 +9,13 @@ import {
 	Notification,
 	type OpenDialogOptions,
 	shell,
+	systemPreferences,
 	type WebContents,
 } from 'electron';
 import {z} from 'zod';
 import {createActivityNotifier} from '@/main/activity-notifier';
 import {createAgentPolicy} from '@/main/browser/agent-policy';
-import {BrowserService} from '@/main/browser/browser-service';
+import {BrowserTabs} from '@/main/browser/browser-tabs';
 import {
 	clearBrowserPartition,
 	createElectronViewFactory,
@@ -35,11 +37,14 @@ import {
 import {createWorkspaceControls} from '@/main/controls/workspace-controls';
 import {confirmYolo} from '@/main/controls/yolo-consent';
 import {resolveAttachments} from '@/main/files/attachments';
+import {checkpointFiles, resolveCheckpoint} from '@/main/files/checkpoints';
 import {createFilesRuntime, type FilesRuntime} from '@/main/files/runtime';
 import {registerBrowserHandlers} from '@/main/ipc/browser';
 import {clipboardWriteSchema, writeClipboard} from '@/main/ipc/clipboard';
 import {registerComposerHandlers} from '@/main/ipc/composer';
+import {Dictation, dictationSchema, recordEnglish} from '@/main/ipc/dictation';
 import {registerFilesHandlers} from '@/main/ipc/files';
+import {registerGitActions} from '@/main/ipc/git-actions';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {registerHandler, registerSenderHandler} from '@/main/ipc/register';
 import {registerTerminalHandlers} from '@/main/ipc/terminal';
@@ -55,7 +60,10 @@ import {createLookup} from '@/main/nanocoder/runtime-lookup';
 import {ProjectSupervisor} from '@/main/nanocoder/supervisor';
 import type {TrustRefusal} from '@/main/nanocoder/trust';
 import {confirmProjectTrust} from '@/main/projects/project-consent';
-import {createProjectService} from '@/main/projects/project-service';
+import {
+	createProjectService,
+	registerProject,
+} from '@/main/projects/project-service';
 import {isAllowedOrigin} from '@/main/security';
 import {AgentCommandObserver} from '@/main/terminal/agent-command';
 import {TerminalService} from '@/main/terminal/terminal-service';
@@ -65,6 +73,7 @@ import {ProjectActivityTracker} from '@/main/threads/project-activity';
 import {createThreadService} from '@/main/threads/thread-service';
 import {APP_NAME} from '@/shared/app-info';
 import {BROWSER_CHANNELS, type BrowserEvent} from '@/shared/browser';
+import {type CheckpointResult, checkpointSchema} from '@/shared/checkpoints';
 import {FILES_CHANNELS, type FilesEvent} from '@/shared/files';
 import {
 	type AppInfo,
@@ -106,7 +115,7 @@ let appOrigins: readonly string[] = [];
 let workspaceServices: WorkspaceServices = {};
 let unsubscribeProjectEvents: (() => void) | undefined;
 let terminal: TerminalService | undefined;
-let browser: BrowserService | undefined;
+let browser: BrowserTabs | undefined;
 let browserServer: BrowserMcpServer | undefined;
 let activity: ProjectActivityTracker | undefined;
 let composerState: ComposerStateService | undefined;
@@ -306,6 +315,7 @@ function connectedProject(
 // What the exit guard needs to know, without exposing the tracker (CHAT-22).
 export const unfinishedWork = {
 	projects: (): readonly string[] => activity?.unfinished() ?? [],
+	unsentText: (quitting: boolean) => composerState?.unsentText(quitting),
 	onChange: (listener: () => void): (() => void) =>
 		activity?.onChange(() => listener()) ?? (() => undefined),
 	name: (projectId: string): string | undefined =>
@@ -365,6 +375,7 @@ function watchRenderer(contents: WebContents): void {
 		activeProjectId = undefined;
 		agentCommands.reset(null);
 		activity?.reset();
+		composerState?.setDraftPresence({present: false});
 		composerState?.holdAll();
 		invalidateControls();
 		rendererCleanup = Promise.allSettled([
@@ -412,7 +423,7 @@ export function registerIpcHandlers(
 			createHost: createUtilityPtyHost,
 			emit: sendTerminalEvent,
 		});
-		browser = new BrowserService({
+		browser = new BrowserTabs({
 			project: id => store.projects.get(id),
 			emit: sendBrowserEvent,
 			publicSites: () => store.getSettings().publicBrowsingEnabled,
@@ -798,6 +809,52 @@ export function registerIpcHandlers(
 			publishControls: controls => ownedSupervisor.publishControls(controls),
 			publishThread: thread => ownedSupervisor.publishThread(thread),
 			publishProject: project => ownedSupervisor.announceProject(project),
+			confirmProvider: async input => {
+				const request = 'request' in input ? input.request : null;
+				if (request?.action === 'templates') return false;
+				const discover = request?.action === 'discover';
+				const name =
+					'preset' in input ? input.preset : request?.answers.providerName;
+				const models = 'model' in input ? input.model : request?.answers.model;
+				const scope =
+					request?.scope === 'project'
+						? 'in this project'
+						: request?.scope === 'session'
+							? 'only until Nanocoder stops'
+							: 'in your user settings for all projects';
+				const endpoint = request?.answers.baseUrl || request?.template;
+				const check =
+					request?.action === 'save' && request.answers.apiKey
+						? 'Test the API key with a short request to ' +
+							models?.split(',')[0] +
+							' before saving. This may count towards usage. '
+						: '';
+				const detail = discover
+					? 'Request available models from ' +
+						endpoint +
+						' using the supplied credentials.'
+					: check +
+						'Save ' +
+						models +
+						' ' +
+						scope +
+						(endpoint ? ' (' + endpoint + ')' : '') +
+						'. Existing conversations keep their current provider.';
+				return (
+					(
+						await dialog.showMessageBox({
+							type: 'question',
+							message: discover
+								? 'Find models for ' + name + '?'
+								: 'Add ' + name + ' to Nanocoder?',
+							detail,
+							buttons: ['Cancel', discover ? 'Find models' : 'Add provider'],
+							cancelId: 0,
+							defaultId: 0,
+						})
+					).response === 1
+				);
+			},
 			confirmYolo: snapshot =>
 				confirmYolo({
 					...snapshot,
@@ -867,7 +924,137 @@ export function registerIpcHandlers(
 		watchRenderer(window.webContents);
 	registerWorkspaceHandlers(registerHandler, allowedOrigins, workspaceServices);
 	registerComposerHandlers(registerHandler, allowedOrigins, composerState);
+	registerHandler(
+		CHANNELS.checkpoint,
+		checkpointSchema,
+		async (request): Promise<CheckpointResult> => {
+			const {projectId, threadId} = request;
+			const files = filesRuntime?.files;
+			const operations = threads?.projectOperations;
+			const thread = store?.threads.get(projectId, threadId);
+			const sessionId = thread?.nanocoderSessionId;
+			if (
+				!files ||
+				!operations ||
+				!sessionId ||
+				!snapshotSupervisor ||
+				activeProjectId !== projectId ||
+				thread.archiveState !== 'active' ||
+				thread.runState !== 'ready' ||
+				!store?.projects.get(projectId)?.trusted ||
+				!snapshotSupervisor.getCapabilityGates(projectId).features.agentChanges
+					.enabled
+			)
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Open a connected, idle thread with checkpoint support.',
+				);
+			return operations.runProjectOperation<CheckpointResult>(
+				projectId,
+				'checkpoint',
+				async lease => {
+					const connection = snapshotSupervisor.getConnection(projectId);
+					operations.bindConnection(lease, connection);
+					const entries = await operations.runOwnedStep(lease, () =>
+						connection.listTimeline(sessionId),
+					);
+					if (request.action === 'list') return checkpointFiles(entries);
+					const path = request.path;
+					const result = await operations.runOwnedStep(lease, () =>
+						resolveCheckpoint(
+							request,
+							entries,
+							(id, name) => connection.readTimeline(sessionId, id, name),
+							() => files.preview({projectId, path}),
+						),
+					);
+					if (request.action === 'preview')
+						return {
+							kind: 'preview',
+							current: result.current,
+							before: result.before,
+							digest: result.digest,
+						};
+					const window = appWindow();
+					if (!window || activeProjectId !== projectId)
+						throw new IpcFailure(
+							'DENIED',
+							'Select this project to restore files.',
+						);
+					const confirmation = await dialog.showMessageBox(window, {
+						type: 'warning',
+						buttons: ['Cancel', 'Restore file'],
+						defaultId: 0,
+						cancelId: 0,
+						message: 'Replace this file with the previewed version?',
+						detail:
+							path +
+							'\n' +
+							lease.canonicalRoot +
+							'\nAll later edits in this file, including your own, will be overwritten. The conversation stays unchanged.',
+					});
+					if (confirmation.response !== 1)
+						return {kind: 'restore', saved: false};
+					operations.assertCurrent(lease);
+					if (activeProjectId !== projectId)
+						throw new IpcFailure('DENIED', 'The project changed.');
+					await operations.runOwnedStep(lease, async () => {
+						const latest = await files.preview({projectId, path});
+						if (latest.kind !== 'text' || latest.text !== result.current)
+							throw new IpcFailure('DENIED', 'File changed. Preview again.');
+						operations.assertCurrent(lease);
+						return files.save({
+							projectId,
+							path,
+							text: result.before,
+							expected: result.expected,
+						});
+					});
+					return {kind: 'restore', saved: true};
+				},
+				{threadId, signal: rendererAttachment.signal},
+			);
+		},
+		allowedOrigins,
+	);
 	registerFilesHandlers(registerHandler, allowedOrigins, filesRuntime);
+	registerGitActions(
+		allowedOrigins,
+		filesRuntime,
+		id =>
+			id === activeProjectId && !threads?.isProjectBusy(id, '')
+				? store?.projects.get(id)
+				: undefined,
+		appWindow,
+		projectId => sendFilesEvent({type: 'review-changed', projectId}),
+		root => {
+			if (store)
+				registerProject(store, root, id =>
+					ownedSupervisor?.publishProjectsChanged(id),
+				);
+		},
+		(projectId, work) => {
+			const operations = threads?.projectOperations;
+			if (!operations)
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Project operations are unavailable.',
+				);
+			return operations.runProjectOperation(
+				projectId,
+				'git-write',
+				lease =>
+					operations.runOwnedStep(lease, () =>
+						work(() => {
+							operations.assertCurrent(lease);
+							if (activeProjectId !== projectId)
+								throw new IpcFailure('DENIED', 'The project changed.');
+						}),
+					),
+				{signal: rendererAttachment.signal},
+			);
+		},
+	);
 	registerTerminalHandlers(registerHandler, allowedOrigins, terminal);
 	registerBrowserHandlers(registerHandler, allowedOrigins, browser);
 	unsubscribeProjectEvents = workspaceServices.supervisor?.subscribe(event => {
@@ -915,6 +1102,58 @@ export function registerIpcHandlers(
 				? {recoveredDatabase: workspaceServices.store.recoveredFrom}
 				: {}),
 		}),
+		allowedOrigins,
+	);
+	const voice = new Dictation();
+	registerSenderHandler(
+		CHANNELS.dictation,
+		dictationSchema,
+		async ({id, action}, sender) => {
+			if (action === 'cancel') {
+				voice.cancel(id);
+				return null;
+			}
+			if (action === 'finish') return voice.finish(id);
+			if (process.platform !== 'darwin' || Number.parseInt(release(), 10) < 25)
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Dictation requires macOS 26 or later.',
+				);
+			return voice.start(id, async signal => {
+				const focused = () => !sender.isDestroyed() && sender.isFocused();
+				if (!focused())
+					throw new IpcFailure('DENIED', 'Focus the workspace to dictate.');
+				const cancel = () => voice.cancel(id);
+				sender.once('destroyed', cancel);
+				sender.once('render-process-gone', cancel);
+				sender.once('did-start-navigation', cancel);
+				signal.addEventListener(
+					'abort',
+					() => {
+						sender.off('destroyed', cancel);
+						sender.off('render-process-gone', cancel);
+						sender.off('did-start-navigation', cancel);
+						sender.off('blur', cancel);
+					},
+					{once: true},
+				);
+				if (!(await systemPreferences.askForMediaAccess('microphone')))
+					throw new IpcFailure(
+						'DENIED',
+						'Allow microphone access in System Settings under Privacy & Security.',
+					);
+				if (signal.aborted || !focused())
+					throw new IpcFailure('DENIED', 'Focus the workspace and try again.');
+				sender.once('blur', cancel);
+				const binary = app.isPackaged
+					? join(process.resourcesPath, 'dictation')
+					: join(app.getAppPath(), '.cache', 'dictation');
+				return recordEnglish(binary, signal, text => {
+					if (!signal.aborted && focused())
+						sender.send(CHANNELS.dictationPartial, {id, text});
+				});
+			});
+		},
 		allowedOrigins,
 	);
 	registerHandler(

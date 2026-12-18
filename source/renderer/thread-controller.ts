@@ -35,6 +35,7 @@ export interface ThreadControllerState {
 	activeThreadId: string | null;
 	loading: boolean;
 	pending: boolean;
+	opening?: boolean;
 	promptingThreadId: string | null;
 	cancellingThreadIds: string[];
 	error: string | null;
@@ -191,6 +192,7 @@ export function createThreadController(options: {
 		threadId: string | null,
 		work: (projectId: string) => Promise<IpcResult<T>>,
 		finish: (value: T, started: number) => boolean,
+		opening = false,
 	) => {
 		const projectId = state.projectId;
 		if (
@@ -203,7 +205,7 @@ export function createThreadController(options: {
 			return false;
 		const current = generation;
 		const started = revision;
-		update({pending: true, error: null});
+		update({pending: true, opening, error: null});
 		try {
 			const result = await work(projectId);
 			if (current !== generation) return false;
@@ -217,7 +219,7 @@ export function createThreadController(options: {
 				update({error: 'the thread request could not finish'});
 			return false;
 		} finally {
-			if (current === generation) update({pending: false});
+			if (current === generation) update({pending: false, opening: false});
 		}
 	};
 	const stream = createThreadStream({
@@ -316,6 +318,7 @@ export function createThreadController(options: {
 				update({activeThreadId: threadId});
 				return true;
 			},
+			open,
 		);
 	};
 	const selectProject = async (projectId: string | null) => {
@@ -332,6 +335,7 @@ export function createThreadController(options: {
 			activeThreadId: null,
 			loading: projectId !== null,
 			pending: false,
+			opening: false,
 			...commandState(),
 			error: null,
 			...(state.replay && {replay: {}}),

@@ -65,3 +65,68 @@ test('thread details refreshes the working tree and keeps workspace shortcuts in
 		rmSync(capture.work, {recursive: true, force: true});
 	}
 });
+
+test('search loaded messages and branch an editable prompt without sending it', async () => {
+	const capture = await launchCapture();
+	const {page} = capture;
+	try {
+		await capture.openProject(capture.project('history', 'files'));
+		const message = page.getByRole('textbox', {name: 'message', exact: true});
+		await message.fill('history fixture');
+		await page.getByRole('button', {name: 'send', exact: true}).click();
+		await expect(page.locator('.thread-open')).toHaveCount(1);
+		await expect(message).toHaveValue('');
+		await expect(
+			page.getByRole('button', {name: 'send', exact: true}),
+		).toBeVisible();
+		await page
+			.getByRole('button', {name: 'Thread details', exact: true})
+			.click();
+		const dialog = page.getByRole('dialog', {name: 'Thread details'});
+		await dialog.getByText('Search loaded conversations').click();
+		await dialog.getByRole('searchbox').fill('fixture');
+		await dialog.getByRole('button', {name: 'Search', exact: true}).click();
+		await expect(dialog.getByText(/1 matched/)).toBeVisible();
+		await dialog.getByText('Branch from a prompt').click();
+		await dialog.getByRole('button', {name: '1. history fixture'}).click();
+		await expect(message).toHaveValue('history fixture');
+		await expect(page.locator('.thread-open')).toHaveCount(1);
+	} finally {
+		await capture.app.close();
+		rmSync(capture.work, {recursive: true, force: true});
+	}
+});
+
+test('timeline previews turns, allows bookmarking and jumps to the selected prompt', async () => {
+	const capture = await launchCapture();
+	const {page} = capture;
+	try {
+		await capture.openProject(capture.project('timeline', 'files'));
+		const message = page.getByRole('textbox', {name: 'message', exact: true});
+		for (const prompt of ['First example', 'Second example']) {
+			await message.fill(prompt);
+			const send = page.getByRole('button', {name: 'send', exact: true});
+			await send.click();
+			await expect(message).toHaveValue('');
+			await expect(send).toBeVisible();
+		}
+		const first = page.getByRole('button', {name: /Go to turn 1/});
+		await first.hover();
+		const bookmark = page.getByRole('button', {name: 'Bookmark turn'});
+		await bookmark.click();
+		await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+		await first.click();
+		await expect(
+			page
+				.locator('.conversation-stream')
+				.getByText('First example', {exact: true}),
+		).toBeInViewport();
+		await first.press('ArrowDown');
+		await expect(
+			page.getByRole('button', {name: /Go to turn 2/}),
+		).toBeFocused();
+	} finally {
+		await capture.app.close();
+		rmSync(capture.work, {recursive: true, force: true});
+	}
+});

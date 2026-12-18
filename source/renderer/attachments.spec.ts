@@ -9,6 +9,7 @@ import {
 	MAX_ATTACHMENTS,
 	promptAttachments,
 	removeAttachment,
+	replaceImage,
 } from '@/renderer/attachments';
 import type {PromptAttachment} from '@/shared/ipc';
 
@@ -129,4 +130,22 @@ test('UI-12 the page tile sends its reviewed title and URL for revalidation', t 
 	t.deepEqual(promptAttachments([page]), [
 		{kind: 'browser-page', url: page.url, expectedTitle: page.displayTitle},
 	]);
+});
+
+test('CHAT-16 editing replaces one image in its own draft even at capacity', t => {
+	const original = {kind: 'file', path: 'screen.PNG'} as const;
+	const edited = {kind: 'image', mimeType: 'image/png', data: 'copy'} as const;
+	const list = [
+		original,
+		...Array.from({length: 19}, (_, i) => file(String(i))),
+	];
+	const store = {a: list, b: [original]};
+	t.is(chips(list)[0].image, original);
+	t.is(chips(list)[1].image, undefined);
+	const next = replaceImage(store, 'a', original, edited);
+	t.deepEqual(next.a, [edited, ...list.slice(1)]);
+	t.is(next.b, store.b);
+	t.is(store.a[0], original);
+	t.is(replaceImage(next, 'a', original, edited), next);
+	t.is(replaceImage(next, 'missing', edited, edited), next);
 });

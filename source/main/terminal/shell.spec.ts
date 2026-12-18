@@ -124,3 +124,32 @@ test('SEC-05 the default validator refuses folders, non-executables and shells u
 	t.true(path.isAbsolute(account.file));
 	t.false(account.file.startsWith(root));
 });
+
+test('TERM-14 connection clients use fixed locations outside projects and separate arguments', async t => {
+	const options = {
+		platform: 'linux' as const,
+		roots: ['/repo'],
+		validate: async (file: string) => file,
+	};
+	t.deepEqual(
+		await discoverShell({
+			...options,
+			connection: {kind: 'ssh', target: 'dev@box'},
+		}),
+		{file: '/usr/bin/ssh', args: ['dev@box']},
+	);
+	t.deepEqual(
+		await discoverShell({
+			...options,
+			connection: {kind: 'docker', target: 'app'},
+		}),
+		{file: '/usr/bin/docker', args: ['exec', '-it', 'app', 'sh']},
+	);
+	await t.throwsAsync(
+		discoverShell({
+			...options,
+			validate: async () => '/repo/docker',
+			connection: {kind: 'docker', target: 'app'},
+		}),
+	);
+});

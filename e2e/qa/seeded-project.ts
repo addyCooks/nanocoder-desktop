@@ -7,12 +7,12 @@ export async function openSeededProject(
 ): Promise<void> {
 	await reload();
 	await expect(
-		page.getByRole('button', {name: 'switch project'}),
+		page.locator('button.project-switch'),
 	).toHaveAccessibleDescription(canonicalRoot);
 	const dialog = page.getByRole('dialog', {name: 'your projects'});
 	if (!(await dialog.isVisible()))
 		await page
-			.getByRole('button', {name: 'switch project', exact: true})
+			.getByRole('button', {name: 'Manage projects', exact: true})
 			.click();
 	await expect(dialog).toBeVisible();
 	await expect(

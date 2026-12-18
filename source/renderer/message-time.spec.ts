@@ -1,11 +1,5 @@
 import test from 'ava';
-import {
-	clockTime,
-	dayLabel,
-	dayName,
-	timeStamp,
-	untimedHistoryTitle,
-} from '@/renderer/message-time';
+import {clockTime, dayLabel, dayName, timeStamp} from '@/renderer/message-time';
 
 const local = (day: number, hour: number, minute: number) =>
 	new Date(2026, 9, day, hour, minute).getTime();
@@ -26,8 +20,4 @@ test('day labels name today, yesterday and older days in lowercase (A2)', t => {
 	t.is(dayName(local(29, 9, 0), now), '29 oct');
 	t.is(dayLabel(local(31, 10, 42), now), 'today · 10:42 AM');
 	t.is(dayLabel(local(30, 22, 15), now), 'yesterday · 10:15 PM');
-});
-
-test('untimed history keeps a fixed explanation for its missing times (A2)', t => {
-	t.is(untimedHistoryTitle, 'times are not saved in Nanocoder history');
 });

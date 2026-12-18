@@ -72,9 +72,21 @@ test('ACP-18 real cwd-scoped discovery offers Nanocoder-saved history without pr
 				messages?.map(row => row.role),
 				['system', 'user', 'assistant', 'user'],
 			);
-			t.is(messages?.[1].content, 'Remember the fixture word albatross.');
+			t.is(
+				String(messages?.[1].content).replace(
+					/\n\n<turn-context>[\s\S]*<\/turn-context>$/u,
+					'',
+				),
+				'Remember the fixture word albatross.',
+			);
 			t.is(messages?.[2].content, 'Noted: the fixture word is albatross.');
-			t.is(messages?.[3].content, 'What was the fixture word?');
+			t.is(
+				String(messages?.[3].content).replace(
+					/\n\n<turn-context>[\s\S]*<\/turn-context>$/u,
+					'',
+				),
+				'What was the fixture word?',
+			);
 		} finally {
 			await second.close();
 			await second.exited;

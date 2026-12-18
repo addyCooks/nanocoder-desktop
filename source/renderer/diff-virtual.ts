@@ -1,4 +1,6 @@
-export const MAX_DIFF_ROWS = 5_000;
+import {MAX_DIFF_ROWS} from '@/shared/review';
+
+export {MAX_DIFF_ROWS};
 export const DIFF_ROW_HEIGHT = 20.8;
 const DIFF_OVERSCAN = 8;
 

@@ -1306,3 +1306,41 @@ test('DEC-51 sends the chosen provider and model with session/new and only those
 	t.is((created[2].params as {_meta?: unknown})._meta, undefined);
 	t.is((created[3].params as {_meta?: unknown})._meta, undefined);
 });
+
+test('CHAT-10 a locked route refuses a missing provider or model confirmation', async t => {
+	const connection = await connect(fakeProject('start-models'));
+	t.teardown(() => connection.close());
+	const error = await rejection(
+		connection.newSession('normal', {
+			provider: 'beta',
+			model: 'b-2',
+			requireConfirmation: true,
+		}),
+	);
+	t.is(error.code, 'UNSUPPORTED');
+});
+
+test('CHAT-10 a confirmed provider and model can start a routed thread', async t => {
+	const connection = await connect(fakeProject('start-models'), {
+		runtime: {
+			nodePath: process.execPath,
+			cliPath: path.join(
+				import.meta.dirname,
+				'fixtures/fake-control-nanocoder.mjs',
+			),
+		},
+	});
+	t.teardown(() => connection.close());
+	const session = await connection.newSession('normal', {
+		provider: 'b',
+		model: 'b-two',
+		requireConfirmation: true,
+	});
+	t.deepEqual(
+		connection
+			.getSessionOffers?.(session.id)
+			?.configOptions?.slice(0, 2)
+			.map(o => o.currentValue),
+		['b', 'b-two'],
+	);
+});

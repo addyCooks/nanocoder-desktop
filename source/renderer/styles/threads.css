@@ -361,7 +361,7 @@
 	justify-content: space-between;
 	margin: 12px 3px 3px 8px;
 }
-.projects-heading button {
+.projects-heading > button {
 	display: grid;
 	place-items: center;
 	width: 28px;
@@ -372,11 +372,11 @@
 	color: var(--colors-on-surface-muted);
 	cursor: pointer;
 }
-.projects-heading button:hover {
+.projects-heading > button:hover {
 	background: var(--colors-stroke-soft);
 	color: var(--colors-on-surface);
 }
-.project-navigation h2 {
+.projects-heading > h2 {
 	margin: 0;
 	font-size: 12px;
 	color: var(--colors-on-surface-muted);
@@ -395,7 +395,6 @@
 	border-radius: 8px;
 }
 
-.project-disclosure,
 .project-actions,
 .project-menu button {
 	border: none;
@@ -528,7 +527,7 @@
 .project-navigation-row:has(:focus-visible, :popover-open) {
 	background: var(--colors-stroke-soft);
 }
-.project-disclosure,
+.project-folder-mark,
 .project-compose,
 .project-actions {
 	display: grid;
@@ -561,12 +560,15 @@
 	padding: 0 2px;
 	background: transparent;
 }
+.project-folder-mark {
+	margin-inline: -3px -2px;
+}
 .project-navigation-row:not(:hover, :focus-within)
 	:is(.project-actions, .project-compose):not([aria-expanded="true"]) {
 	opacity: 0;
 }
 .project-navigation-row
-	:is(.project-compose, .project-actions, .project-disclosure):hover {
+	:is(.project-compose, .project-actions, .project-folder-mark):hover {
 	color: var(--colors-on-surface);
 }
 .project-preview {
@@ -600,4 +602,19 @@
 .project-menu button {
 	border-radius: 7px;
 	font-size: 13px;
+}
+
+.projects-heading .tasks-trigger {
+	margin-inline-start: auto;
+	position: relative;
+}
+.tasks-trigger[data-unread="true"]::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--colors-on-surface);
 }

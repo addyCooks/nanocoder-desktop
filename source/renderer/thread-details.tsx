@@ -1,5 +1,6 @@
 import {Bot, GitBranch} from 'lucide-react';
 import * as React from 'react';
+import {HistoryTools} from '@/renderer/history-tools';
 import {Icon} from '@/renderer/icons';
 import {shortRoot} from '@/renderer/recency';
 import type {Transcript} from '@/renderer/transcript';
@@ -119,11 +120,15 @@ export function ThreadDetails({
 	project,
 	thread,
 	transcripts,
+	onBranch,
+	onHistoryOpen,
 	onOpenReview,
 }: {
 	project: ProjectInfo;
 	thread: ThreadInfo;
 	transcripts: TranscriptStore;
+	onBranch?: (text: string) => void;
+	onHistoryOpen?: (id: string) => void;
 	onOpenReview(): void;
 }) {
 	const dialog = React.useRef<HTMLDialogElement>(null);
@@ -227,6 +232,23 @@ export function ThreadDetails({
 								</p>
 							)}
 						</details>
+						{onBranch &&
+							onHistoryOpen &&
+							project.trusted &&
+							project.availability === 'available' && (
+								<HistoryTools
+									thread={thread}
+									transcripts={transcripts}
+									onBranch={text => {
+										dialog.current?.close();
+										onBranch(text);
+									}}
+									onOpen={id => {
+										dialog.current?.close();
+										onHistoryOpen(id);
+									}}
+								/>
+							)}
 					</>
 				)}
 			</dialog>

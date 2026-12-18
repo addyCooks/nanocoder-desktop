@@ -334,6 +334,10 @@ export function createThreadConversations(options: {
 			editDraft(key(activeThreadId), draft);
 		},
 		getDraft: () => view(activeThreadId).draft,
+		hasDraft() {
+			for (const held of views.values()) if (held.draft !== '') return true;
+			return false;
+		},
 		subscribeDraft(listener: () => void) {
 			draftListeners.add(listener);
 			return () => {

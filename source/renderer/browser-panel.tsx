@@ -42,6 +42,7 @@ export interface BrowserPanelProps {
 	onNavigate(action: BrowserNavigation): void;
 	onBounds(bounds: BrowserBounds | null): void;
 	onStill?(): Promise<string | null>;
+	onAnnotate?(image: string): void;
 	onPublicSites(enabled: boolean): void;
 	onNanocoderBrowser(enabled: boolean): void;
 	onAgentPaused(paused: boolean): void;
@@ -235,6 +236,7 @@ function BrowserPanel({
 	onNavigate,
 	onBounds,
 	onStill,
+	onAnnotate,
 	onPublicSites,
 	onNanocoderBrowser,
 	onAgentPaused,
@@ -252,6 +254,7 @@ function BrowserPanel({
 }: BrowserPanelProps): React.ReactElement {
 	const nanocoderNote = React.useId();
 	const optionsId = React.useId();
+	const [captureFailed, setCaptureFailed] = React.useState(false);
 	const [optionsOpen, setOptionsOpen] = React.useState(false);
 	const viewport = React.useRef<HTMLDivElement>(null);
 	const address = React.useRef<HTMLInputElement>(null);
@@ -443,6 +446,27 @@ function BrowserPanel({
 								</>
 							)}
 						</span>
+						{captureFailed && (
+							<span role="alert">
+								Could not capture the page. Try again when it is visible.
+							</span>
+						)}
+						{onAnnotate && onStill && (
+							<Button
+								disabled={snapshot?.status !== 'ready' || !!attachReason}
+								title={attachReason ?? 'Capture the visible page for review'}
+								onClick={async () => {
+									const image = await onStill().catch(() => null);
+									setCaptureFailed(!image);
+									if (image) {
+										setOptionsOpen(false);
+										onAnnotate(image);
+									}
+								}}
+							>
+								Annotate
+							</Button>
+						)}
 						<Button
 							aria-label="send page to chat"
 							title={
@@ -697,6 +721,7 @@ export function ConnectedBrowserPanel({
 	| 'onDeleteProfile'
 	| 'onClearData'
 	| 'attachReason'
+	| 'onAnnotate'
 > & {
 	projectId: string | null;
 	browser: BrowserActions;

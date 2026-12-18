@@ -52,7 +52,11 @@ const put = (name: string, content: string | Buffer) => {
 };
 
 async function start(
-	options: {repository?: boolean; fake?: 'files' | 'files-timeline'} = {},
+	options: {
+		source?: string;
+		repository?: boolean;
+		fake?: 'files' | 'files-timeline';
+	} = {},
 ) {
 	work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'nd-files-')));
 	project = path.join(work, 'project');
@@ -76,7 +80,7 @@ async function start(
 	put('.fake-nanocoder', options.fake ?? 'files');
 	put('.gitignore', 'build/\n');
 	put('README.md', '# demo\n');
-	put('src/a.ts', 'export const a = 1;\n');
+	put('src/a.ts', options.source ?? 'export const a = 1;\n');
 	put('src/lib/b.ts', 'export const b = 2;\n');
 	put('build/out.js', 'ignored\n');
 	put('data/blob.bin', Buffer.from([0, 1, 2, 3]));
@@ -215,7 +219,7 @@ test('A11Y-02 pointer focus stays quiet while keyboard focus remains visible', a
 	}
 });
 
-test('workbench tabs follow visual direction and all six toolbar targets fit the minimum width', async () => {
+test('workbench tabs follow visual direction and all toolbar targets fit the minimum width', async () => {
 	await start();
 	await openFiles();
 	for (const tab of ['review', 'browser', 'terminal', 'files'] as const)
@@ -231,11 +235,12 @@ test('workbench tabs follow visual direction and all six toolbar targets fit the
 	const review = panel.getByRole('tab', {name: 'review'});
 	const browser = panel.getByRole('tab', {name: 'browser'});
 	const terminal = panel.getByRole('tab', {name: 'terminal'});
-	const refresh = panel.getByRole('button', {name: 'refresh'});
+	await expect(panel.getByRole('button', {name: 'refresh'})).toHaveCount(0);
+	await expect(panel.getByText('tree shortcuts')).toHaveCount(0);
 	const close = panel.getByRole('button', {name: 'close panel'});
 	for (const dir of ['ltr', 'rtl']) {
 		await panel.evaluate((node, dir) => node.setAttribute('dir', dir), dir);
-		for (const target of [files, review, browser, terminal, refresh, close]) {
+		for (const target of [files, review, browser, terminal, close]) {
 			await target.scrollIntoViewIfNeeded();
 			const result = await target.evaluate(node => {
 				const {left, right, top, bottom} = node.getBoundingClientRect();
@@ -264,7 +269,6 @@ test('workbench tabs follow visual direction and all six toolbar targets fit the
 		await terminal.press('Home');
 		await expect(files).toBeFocused();
 	}
-	await refresh.click();
 	await close.click();
 	await expect(panel).toBeHidden();
 });
@@ -274,6 +278,14 @@ test('SP-07 FILE-01 FILE-02 the tree lists one folder at a time and never shows 
 	await openFiles();
 	await expect(item('src')).toBeVisible();
 	await expect(item('README.md')).toBeVisible();
+	await expect(item('src').locator('.file-type')).toHaveAttribute(
+		'data-kind',
+		'folder',
+	);
+	await expect(item('README.md').locator('.file-type')).toHaveAttribute(
+		'data-label',
+		'MD',
+	);
 	await expect(
 		tree().getByRole('treeitem', {name: '.git', exact: true}),
 	).toHaveCount(0);
@@ -286,6 +298,14 @@ test('SP-07 FILE-01 FILE-02 the tree lists one folder at a time and never shows 
 	await expect(item('b.ts')).toHaveCount(0);
 	await expect(item('src')).toHaveAttribute('aria-expanded', 'true');
 	await expect(item('a.ts')).toHaveAttribute('aria-level', '2');
+	await expect(item('src').locator('.file-type')).toHaveAttribute(
+		'data-kind',
+		'open',
+	);
+	await expect(item('a.ts').locator('.file-type')).toHaveAttribute(
+		'data-label',
+		'TS',
+	);
 	await expect(item('src')).toHaveAttribute('aria-level', '1');
 	// Folders come before files, and Git's ignored folders are marked.
 	const names = await tree().getByRole('treeitem').allInnerTexts();
@@ -358,22 +378,25 @@ test('FILE-11 scrolling a long tree keeps the toolbar and preview in place', asy
 	}
 });
 
-test('an open file covers the chat like an editor, and show chat closes it', async () => {
+test('an open file covers the chat like an editor, and exiting full screen closes it', async () => {
 	await start();
 	await openFiles();
 	const chat = page.locator('.shell-chat-column');
 	await expect(composer()).toBeVisible();
+	await page.getByRole('button', {name: 'full screen panel'}).click();
 	await item('README.md').click();
 	const preview = page.getByRole('region', {name: 'preview of README.md'});
 	await expect(preview).toBeVisible();
 	await expect(chat).toBeHidden();
 	await expect(composer()).toBeHidden();
 	await expect(tree()).toBeVisible();
-	await page.getByRole('button', {name: 'show chat'}).click();
+	await page.getByRole('button', {name: 'exit full screen'}).click();
 	await expect(preview).toHaveCount(0);
 	await expect(composer()).toBeFocused();
 	await expect(tree()).toBeVisible();
-	await expect(page.getByRole('button', {name: 'show chat'})).toHaveCount(0);
+	await expect(
+		page.getByRole('button', {name: 'exit full screen'}),
+	).toHaveCount(0);
 });
 
 test('SP-07 FILE-11 the tree is fully operable from the keyboard with tree semantics', async () => {
@@ -471,10 +494,31 @@ test('FILE-05 files changed outside the app appear without a manual refresh', as
 	await expect(item('created-outside.txt')).toBeVisible();
 	rmSync(path.join(project, 'created-outside.txt'));
 	await expect(item('created-outside.txt')).toHaveCount(0);
-	// Manual refresh always works as well.
 	writeFileSync(path.join(project, 'second.txt'), 'x\n');
-	await page.getByRole('button', {name: 'refresh', exact: true}).click();
 	await expect(item('second.txt')).toBeVisible();
+});
+
+test('FILE-06 SEC-05 program warning stays in its originating view and can be dismissed', async () => {
+	await start();
+	put('example.jar', 'example');
+	await openFiles();
+	await item('example.jar').click();
+	const open = page.getByRole('button', {name: 'open in editor'});
+	const warning = page.getByText(/This file could run as a program/);
+	await open.click();
+	await expect(warning).toBeVisible();
+	await page.getByRole('button', {name: 'New tab', exact: true}).click();
+	await expect(warning).toBeHidden();
+	await openWorkbenchTab(page, 'files');
+	await expect(warning).toBeHidden();
+	await open.click();
+	await page.getByRole('button', {name: 'Dismiss file message'}).click();
+	await expect(warning).toBeHidden();
+	expect(
+		await app.evaluate(
+			() => (globalThis as unknown as {opened: string[]}).opened,
+		),
+	).toEqual([]);
 });
 
 test('FILE-06 FILE-07 open in editor and reveal hand the contained real path to the system', async () => {
@@ -534,7 +578,10 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 	await expect(
 		page.getByText('read src/a.ts: export const a = 1;'),
 	).toBeVisible();
-	await expect(page.getByText('attached: src/a.ts')).toBeVisible();
+	const sent = page.getByRole('list', {name: 'Attachments', exact: true});
+	await expect(sent.getByRole('listitem')).toHaveCount(1);
+	await expect(sent.getByText('a.ts', {exact: true})).toBeVisible();
+	await expect(sent.getByText('Code', {exact: true})).toBeVisible();
 	await expect(chips()).toHaveCount(0);
 	// Attached context is not stored with the thread.
 	const stored = readdirSync(profile)
@@ -542,6 +589,34 @@ test('SP-09 FILE-08 CHAT-16 an attached file reaches Nanocoder through the check
 		.map(name => readFileSync(path.join(profile, name)).toString('latin1'))
 		.join('');
 	expect(stored).not.toContain('export const a = 1;');
+});
+
+test('CHAT-05 sent attachments stay separate from attachment-like prose without enabling file-only sends', async () => {
+	await start();
+	const note =
+		'a-very-long-synthetic-filename-for-an-attachment-in-the-conversation.txt';
+	put(note, 'Local fixture notes.');
+	await openFiles();
+	await item(note).press('Shift+Enter');
+	await item('README.md').press('Shift+Enter');
+	const prose = 'attached: this is ordinary message text';
+	await send(prose);
+	const row = page.locator('.gate-message-user').filter({hasText: prose});
+	const sent = row.getByRole('list', {name: 'Attachments', exact: true});
+	await expect(row.getByText(prose, {exact: true})).toBeVisible();
+	await expect(sent.getByRole('listitem')).toHaveCount(2);
+	await expect(sent.getByText(note, {exact: true})).toBeVisible();
+	await expect(sent.getByText('README.md', {exact: true})).toBeVisible();
+	await expect(sent.getByRole('button')).toHaveCount(0);
+	await expect(row.getByRole('button', {name: 'copy text'})).toHaveCount(1);
+	await expect(chips()).toHaveCount(0);
+	await item(note).press('Shift+Enter');
+	await expect(chips().getByText(note, {exact: true})).toBeVisible();
+	await expect(
+		page.getByRole('button', {name: 'send', exact: true}),
+	).toBeDisabled();
+	await composer().press('Enter');
+	await expect(page.locator('.gate-message-user')).toHaveCount(1);
 });
 
 test('adding an overflowing chip reveals it inside the list and preserves file-tree focus', async () => {
@@ -644,7 +719,7 @@ test('SP-08 GIT-02 GIT-03 the review lists the real work tree, including changes
 	await expect(guide).toBeVisible();
 	await shortcuts.press('Space');
 	await expect(guide).toBeHidden();
-	await expect(page.getByText(/^review is unavailable/)).toHaveCount(0);
+	await expect(page.getByText(/^Review unavailable/)).toHaveCount(0);
 	const source = page.getByText('review source', {exact: true});
 	await expect(page.getByText(/Git 2\./)).toBeHidden();
 	await source.press('Enter');
@@ -772,6 +847,70 @@ test('GIT-09 GIT-10 a touched file shows only the agent lines when Nanocoder off
 	).toBeVisible();
 	await page.getByRole('button', {name: 'agent changes'}).click();
 	await expect(agent).toBeVisible();
+});
+
+test('GIT-16 keyboard selection stages and unstages only the chosen Git lines', async () => {
+	await start({fake: 'files-timeline'});
+	put('src/a.ts', 'export const a = 1;\nuser edit\n');
+	await send('please edit src/a.ts now');
+	await openWorkbenchTab(page, 'review');
+	await page
+		.getByRole('list', {name: 'changed files'})
+		.getByRole('button', {name: /src\/a\.ts/})
+		.click();
+	const stage = page.getByRole('button', {
+		name: 'Stage selected lines',
+		exact: true,
+	});
+	const unstage = page.getByRole('button', {
+		name: 'Unstage selected lines',
+		exact: true,
+	});
+	const agent = page.getByRole('listbox', {
+		name: /agent changes in src\/a\.ts/,
+	});
+	await agent.getByRole('option', {name: /agent edit/}).press('End');
+	await expect(page.getByRole('form', {name: 'review comment'})).toBeVisible();
+	await expect(stage).toHaveCount(0);
+	await page.getByRole('button', {name: 'every change'}).click();
+	const lines = page.getByRole('listbox', {
+		name: /unstaged changes in src\/a\.ts/,
+	});
+	await lines.getByRole('option', {name: /user edit/}).press('End');
+	await expect(
+		lines.getByRole('option', {selected: true}),
+	).toHaveAccessibleName(/added line 3: agent edit/);
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(stage).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Cancelled.', {exact: true})).toBeVisible();
+	expect(git('diff', '--cached')).toBe('');
+	await app.evaluate(({dialog}) => {
+		dialog.showMessageBox = (async (_window, options) => ({
+			response: options?.title === 'Git actions' ? 1 : 0,
+			checkboxChecked: false,
+		})) as typeof dialog.showMessageBox;
+	});
+	await expect(stage).toBeEnabled();
+	await stage.press('Enter');
+	await expect(
+		lines.getByRole('option', {name: /unchanged line 3: agent edit/}),
+	).toBeVisible();
+	await expect(
+		lines.getByRole('option', {name: /added line 2: user edit/}),
+	).toBeVisible();
+	expect(git('show', ':src/a.ts')).toBe('export const a = 1;\nagent edit\n');
+	await page.getByRole('button', {name: 'staged', exact: true}).click();
+	const staged = page.getByRole('listbox', {
+		name: /^staged changes in src\/a\.ts/,
+	});
+	await staged.getByRole('option', {name: /agent edit/}).press('End');
+	await unstage.press('Enter');
+	await expect.poll(() => git('diff', '--cached')).toBe('');
+	expect(readFileSync(path.join(project, 'src/a.ts'), 'utf8')).toBe(
+		'export const a = 1;\nuser edit\nagent edit\n',
+	);
 });
 
 test('GIT-10 without the snapshot method the review shows every change and still labels the file', async () => {
@@ -1152,7 +1291,7 @@ test('GIT-03 mixed staged and unstaged files honour the active filter for click 
 	const first = rows.first();
 	await first.click();
 	await expect(
-		page.getByRole('button', {name: 'show chat', exact: true}),
+		page.getByRole('button', {name: 'exit full screen', exact: true}),
 	).toBeVisible();
 	await expect(page.getByRole('listbox')).toHaveAccessibleName(
 		/^staged changes in README/,
@@ -1175,7 +1314,6 @@ test('GIT-04 clean Files hydration does not consume the Review-open sole-change 
 	await start();
 	await openFiles();
 	put('README.md', '# demo\nafter files opened\n');
-	await page.getByRole('button', {name: 'refresh', exact: true}).click();
 	await openWorkbenchTab(page, 'review');
 	await expect(
 		page.getByRole('listbox', {name: /unstaged changes in README/}),
@@ -1230,7 +1368,9 @@ test('GIT-07 same relative paths in different projects never share ranges or dra
 			filePaths: [folder],
 		})) as typeof dialog.showOpenDialog;
 	}, second);
-	await page.getByRole('button', {name: 'switch project', exact: true}).click();
+	await page
+		.getByRole('button', {name: 'Manage projects', exact: true})
+		.click();
 	await page.getByRole('button', {name: /add project folder/}).click();
 	await expect(
 		page.getByRole('option', {name: /added line 2: second project edit/}),
@@ -1240,7 +1380,9 @@ test('GIT-07 same relative paths in different projects never share ranges or dra
 		.getByRole('option', {name: /added line 2: second project edit/})
 		.click();
 	await form.getByRole('textbox').fill('second project draft');
-	await page.getByRole('button', {name: 'switch project', exact: true}).click();
+	await page
+		.getByRole('button', {name: 'Manage projects', exact: true})
+		.click();
 	await page.getByRole('button', {name: 'open project', exact: true}).click();
 	await expect(form.getByRole('textbox')).toHaveValue('first project draft');
 	await expect(
@@ -1292,7 +1434,7 @@ test('GIT-13 a project that is not a Git repository shows review as unavailable 
 	await expect(item('README.md')).toBeVisible();
 	await openWorkbenchTab(page, 'review');
 	await expect(
-		page.getByText('review is unavailable', {exact: true}),
+		page.getByText('Review unavailable', {exact: true}),
 	).toBeVisible();
 	await expect(page.getByText(/not a Git repository/)).toBeVisible();
 	await openWorkbenchTab(page, 'files');
@@ -1390,6 +1532,41 @@ test('FILE-03 editor copies paths, wraps lines and saves without losing edits', 
 		.toContain('// edited');
 });
 
+test('UI-12 crowded tabs scroll by wheel and keep the selection visible on resize', async () => {
+	await start();
+	await openFiles();
+	const strip = page.getByRole('tablist', {name: 'project panels'});
+	const add = page.getByRole('button', {name: 'New tab', exact: true});
+	for (let index = 0; index < 6; index++) {
+		await add.click();
+		await page
+			.locator('.launch-actions')
+			.getByRole('button', {name: 'Side chat'})
+			.click();
+	}
+	const first = strip.getByRole('tab').first();
+	const last = strip.getByRole('tab').last();
+	const resize = page.getByRole('separator', {name: 'resize side panel'});
+	await resize.press('End');
+	await expect(last).toBeInViewport({ratio: 0.99});
+	await resize.press('Home');
+	await expect(last).toBeInViewport({ratio: 0.99});
+	await strip.hover();
+	await page.mouse.wheel(0, -1200);
+	await expect(first).toBeInViewport({ratio: 0.99});
+	await first.click();
+	await expect(first).toHaveAttribute('aria-selected', 'true');
+	await strip.hover();
+	await page.mouse.wheel(1200, 0);
+	await expect(last).toBeInViewport({ratio: 0.99});
+	await last.click();
+	await expect(last).toHaveAttribute('aria-selected', 'true');
+	const readable = await last
+		.locator('span')
+		.evaluate(node => node.clientWidth >= node.scrollWidth);
+	expect(readable).toBe(true);
+});
+
 test('UI-12 independent side chats and editor tabs keep drafts when switching', async () => {
 	await start();
 	await openFiles();
@@ -1461,4 +1638,372 @@ test('UI-12 fresh workbench opens New tab and side sessions stay under the main 
 	await expect(composer()).toBeInViewport();
 	await toggle.click();
 	await expect(branch).toBeHidden();
+});
+
+test('CHAT-16 pasted screenshots stay in review until explicitly attached and sent', async () => {
+	await start();
+	await composer().evaluate(field => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 240;
+		canvas.height = 120;
+		const transfer = new DataTransfer();
+		transfer.items.add(
+			new File(
+				[
+					Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c =>
+						c.charCodeAt(0),
+					),
+				],
+				'screen.png',
+				{type: 'image/png'},
+			),
+		);
+		field.dispatchEvent(
+			new ClipboardEvent('paste', {bubbles: true, clipboardData: transfer}),
+		);
+	});
+	const dialog = page.getByRole('dialog', {name: 'Review image'});
+	await expect(dialog).toBeVisible();
+	await dialog.locator('canvas').click();
+	await dialog.getByRole('textbox').fill('Fix the spacing');
+	await dialog.getByRole('button', {name: 'Attach image'}).click();
+	await expect(chips().getByText('Fix the spacing')).toBeVisible();
+	await expect(page.locator('.thread-open')).toHaveCount(0);
+	await send('Check the marked area');
+	await expect(page.getByText(/image received: image\/png/)).toBeVisible();
+	await expect(chips()).toHaveCount(0);
+});
+
+test('UI-12 expanded launcher has no explorer frame and side chat stays compact', async () => {
+	await start();
+	await openFiles();
+	await page.getByRole('button', {name: 'New tab', exact: true}).click();
+	await page.getByRole('button', {name: 'full screen panel'}).click();
+	const search = page.locator('.tab-launcher .files-explorer');
+	await expect(search).toHaveCSS('border-inline-end-width', '0px');
+	await expect(search).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await search.getByText('Side chat').click();
+	const form = page.locator('.side-chat form');
+	await expect(form).toBeVisible();
+	const bounds = await form.boundingBox();
+	expect(bounds?.width).toBeLessThanOrEqual(720);
+	expect(bounds?.height).toBeLessThan(100);
+	const input = form.getByRole('textbox');
+	await input.fill('one\ntwo\nthree\nfour');
+	await expect
+		.poll(async () => (await form.boundingBox())?.height)
+		.toBeGreaterThan(bounds?.height ?? 0);
+});
+
+test('CHAT-16 side chat attaches project files and images independently', async () => {
+	await start();
+	await composer().fill('Main draft');
+	await workbenchToggle(page).click();
+	await page.locator('.launch-actions').getByText('Side chat').click();
+	const side = page.locator('.side-chat:visible');
+	const input = side.getByRole('textbox', {name: 'Side chat message'});
+	await side.getByRole('button', {name: 'Add attachment'}).click();
+	await expect(
+		side.getByRole('button', {name: 'Attach picture'}),
+	).toBeVisible();
+	await side.getByRole('button', {name: 'Attach file'}).click();
+	await side
+		.getByRole('combobox', {name: 'find a file in this project'})
+		.fill('a.ts');
+	await side.getByRole('option', {name: 'src/a.ts', exact: true}).click();
+	await expect(side.locator('.composer-attachments')).toContainText('src/a.ts');
+	await input.evaluate(field => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 240;
+		canvas.height = 120;
+		const transfer = new DataTransfer();
+		transfer.items.add(
+			new File(
+				[
+					Uint8Array.from(atob(canvas.toDataURL().split(',')[1]), c =>
+						c.charCodeAt(0),
+					),
+				],
+				'screen.png',
+				{type: 'image/png'},
+			),
+		);
+		field.dispatchEvent(
+			new ClipboardEvent('paste', {bubbles: true, clipboardData: transfer}),
+		);
+	});
+	const dialog = page.getByRole('dialog', {name: 'Review image'});
+	await expect(dialog).toBeVisible();
+	await dialog.locator('canvas').click();
+	await dialog.getByRole('textbox').fill('Fix the spacing');
+	await dialog.getByRole('button', {name: 'Attach image'}).click();
+
+	await expect(side.locator('.composer-attachments')).toContainText(
+		'Fix the spacing',
+	);
+	await side.getByRole('button', {name: 'Edit image Fix the spacing'}).click();
+	await dialog.getByRole('textbox').fill('Side only');
+	await dialog.getByRole('button', {name: 'Save changes'}).click();
+	await expect(side.locator('.composer-attachments img')).toHaveCount(1);
+	await expect(side.locator('.composer-attachments')).toContainText(
+		'Side only',
+	);
+	await page.getByRole('button', {name: 'New tab', exact: true}).click();
+	await page.locator('.launch-actions').getByText('Side chat').click();
+	await expect(side.locator('.composer-attachments')).toHaveCount(0);
+	await page.getByRole('tab', {name: 'Side chat 1'}).click();
+	await input.fill('Check both attachments');
+	await side.getByRole('button', {name: 'Send side chat'}).click();
+	await expect(side.getByText(/image received: image\/png/)).toBeVisible();
+	await expect(side.locator('.composer-attachments')).toHaveCount(0);
+	await expect(composer()).toHaveValue('Main draft');
+});
+
+test('GIT-02 compact review keeps file rows and Git actions together in full screen', async () => {
+	await start();
+	put('README.md', 'changed\n');
+	put('notes.txt', 'new\n');
+	await openWorkbenchTab(page, 'review');
+	await page.getByRole('button', {name: 'full screen panel'}).click();
+	const row = page.locator('.review-entry').filter({hasText: 'README.md'});
+	await expect(row).toBeVisible();
+	await page.getByText('Git actions', {exact: true}).click();
+	const inputs = page.locator('.git-actions input');
+	await expect(inputs).toHaveCount(3);
+	const groups = page.locator('.git-actions section');
+	await expect(groups).toHaveCount(3);
+	const tops = await groups.evaluateAll(nodes =>
+		nodes.map(node => node.getBoundingClientRect().top),
+	);
+	expect(new Set(tops).size).toBe(1);
+	expect((await row.boundingBox())?.height).toBeLessThanOrEqual(36);
+	for (const input of await inputs.all()) {
+		expect((await input.boundingBox())?.width).toBeLessThanOrEqual(420);
+	}
+	await row.click();
+	await expect(page.locator('.review-diff')).toBeVisible();
+	expect((await row.boundingBox())?.height).toBeLessThanOrEqual(56);
+});
+
+test('CHAT-16 the attachment menu offers only files and pictures', async () => {
+	await start();
+	const trigger = page.getByRole('button', {name: 'Add attachment'});
+	await trigger.press('Enter');
+	const pick = page.getByRole('button', {name: 'Attach picture'});
+	await expect(pick).toBeVisible();
+	await expect(page.locator('.attachment-menu:popover-open button')).toHaveText(
+		['Attach file', 'Attach picture'],
+	);
+	const button = await trigger.boundingBox();
+	const menu = await page
+		.locator('.attachment-menu:popover-open')
+		.boundingBox();
+	if (!button || !menu) throw new Error('Missing attachment menu');
+	expect(Math.abs(button.x - menu.x)).toBeLessThan(2);
+	expect(button.y - menu.y - menu.height).toBeGreaterThanOrEqual(0);
+	expect(button.y - menu.y - menu.height).toBeLessThan(16);
+	await page.keyboard.press('Escape');
+	await expect(pick).toBeHidden();
+	await trigger.click();
+	const chooser = page.waitForEvent('filechooser');
+	await pick.click();
+	await (await chooser).setFiles({
+		name: 'sample.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from(
+			await page.evaluate(
+				() => document.createElement('canvas').toDataURL().split(',')[1],
+			),
+			'base64',
+		),
+	});
+	const dialog = page.getByRole('dialog');
+
+	await expect(dialog.locator('canvas')).toBeVisible();
+	await expect(chips()).toHaveCount(0);
+	await dialog.getByRole('button', {name: 'Attach image'}).click();
+	await expect(chips()).toBeVisible();
+	await expect(page.locator('.thread-open')).toHaveCount(0);
+});
+
+test('FILE-01 the explorer scrolls at the panel edge in both layouts', async () => {
+	await start();
+	for (let i = 0; i < 45; i++) put('long-' + i + '.ts', 'example');
+	await openFiles();
+	const explorer = page.locator('.files-layout .files-explorer');
+	await expect(item('long-44.ts')).toBeAttached();
+	for (const expanded of [false, true]) {
+		if (expanded)
+			await page.getByRole('button', {name: 'full screen panel'}).click();
+		await expect
+			.poll(() =>
+				explorer.evaluate(el => {
+					const panel = el.closest('.shell-workbench');
+					if (!panel || el.scrollHeight <= el.clientHeight) return Infinity;
+					return Math.abs(
+						panel.getBoundingClientRect().right -
+							el.getBoundingClientRect().right,
+					);
+				}),
+			)
+			.toBeLessThanOrEqual(2);
+	}
+});
+
+test('FILE-04 syntax colours survive scrolling in source files', async () => {
+	await start({
+		source: Array.from(
+			{length: 900},
+			(_, i) => `export type Result${i} = { value: string }; // result`,
+		).join('\n'),
+	});
+	await openFiles();
+	await item('src').click();
+	await item('a.ts').click();
+	const editor = page.locator('.cm-scroller');
+	await editor.evaluate(element => {
+		element.scrollTop = element.scrollHeight;
+	});
+	const keyword = page.locator('.cm-line span', {hasText: /^export$/}).last();
+	await expect(keyword).toBeInViewport();
+	await expect
+		.poll(() =>
+			keyword.evaluate(
+				element =>
+					getComputedStyle(element).color !==
+					getComputedStyle(element.closest('.cm-line') as Element).color,
+			),
+		)
+		.toBe(true);
+});
+
+test('FILE-04 keywords and literals have distinct colours across languages', async () => {
+	await start();
+	const samples = {
+		ts: 'export const value: number = 42;',
+		rs: 'fn main() { let x = 42; }',
+		py: 'def value(): return 42',
+		go: 'package main\nfunc main() { x := 42 }',
+		cpp: 'int main() { return 42; }',
+		c: 'int main() { return 42; }',
+		java: 'class A { int value = 42; }',
+		rb: 'def value\n 42\nend',
+		swift: 'let value = 42',
+		kt: 'val value = 42',
+		sh: 'echo "hello"',
+	};
+	for (const [ext, code] of Object.entries(samples))
+		put('src/sample.' + ext, code);
+	await openFiles();
+	await item('src').click();
+	for (const ext of Object.keys(samples)) {
+		const name = 'sample.' + ext;
+		await item(new RegExp(`^sample[.]${ext}\\b`)).click();
+		const lines = page
+			.getByRole('region', {name: 'preview of ' + name})
+			.locator('.cm-line');
+		await expect
+			.poll(
+				() =>
+					lines.evaluateAll(
+						nodes =>
+							new Set(
+								nodes.flatMap(line =>
+									Array.from(
+										line.querySelectorAll('span'),
+										token => getComputedStyle(token).color,
+									).filter(color => color !== getComputedStyle(line).color),
+								),
+							).size,
+					),
+				{message: name},
+			)
+			.toBeGreaterThanOrEqual(ext === 'sh' ? 1 : 2);
+	}
+});
+
+test('CHAT-16 FILE-08 edit a copy, undo, reopen layers and cancel without changing the source', async () => {
+	await start();
+	const source = Buffer.from(
+		await page.evaluate(() => {
+			const canvas = document.createElement('canvas');
+			canvas.width = 1000;
+			canvas.height = 500;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) throw new Error('Missing context');
+			ctx.fillStyle = 'white';
+			ctx.fillRect(0, 0, 1000, 500);
+			ctx.fillStyle = '#23416b';
+			ctx.fillRect(100, 100, 800, 300);
+			ctx.fillStyle = 'white';
+			ctx.font = 'bold 34px sans-serif';
+			ctx.fillText('Workspace preview', 170, 200);
+			return canvas.toDataURL().split(',')[1];
+		}),
+		'base64',
+	);
+	put('design.png', source);
+	await openFiles();
+	await item('design.png').press('Shift+Enter');
+	await chips().getByRole('button', {name: 'Edit image design.png'}).click();
+	const dialog = page.getByRole('dialog', {name: 'Review image'});
+	const button = (name: string) =>
+		dialog.getByRole('button', {name, exact: true});
+	const canvas = dialog.locator('canvas');
+	const alpha = (x: number, y: number) =>
+		canvas.evaluate(
+			(c, [x, y]) =>
+				(c as HTMLCanvasElement).getContext('2d')?.getImageData(x, y, 1, 1)
+					.data[3],
+			[x, y],
+		);
+	await button('Remove BG').click();
+	expect(await alpha(10, 10)).toBe(0);
+	expect(await alpha(500, 250)).toBe(255);
+	await button('Erase').click();
+	await canvas.click();
+	expect(await alpha(500, 250)).toBe(0);
+	await page.keyboard.press('Control+z');
+	expect(await alpha(500, 250)).toBe(255);
+	await button('Redo').click();
+	expect(await alpha(500, 250)).toBe(0);
+	await button('Markup').click();
+	await button('Arrow').click();
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing canvas');
+	await page.mouse.move(box.x + 620, box.y + 280);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 520, box.y + 202);
+	await page.mouse.up();
+
+	await button('Comment').click();
+	await canvas.click({position: {x: 170, y: 245}});
+	await expect(button('Save changes')).toBeDisabled();
+	await dialog.getByLabel('Pin comment').fill('Adjust the title');
+	await button('Resize').click();
+	await dialog.getByLabel('Width').fill('600');
+	await expect(dialog.getByLabel('Height')).toHaveValue('300');
+	await button('Save changes').click();
+	await expect(chips().getByRole('listitem')).toHaveCount(1);
+	await expect(chips()).toContainText('Adjust the title');
+	const thumbnail = chips().locator('img');
+	const copy = await thumbnail.getAttribute('src');
+	await chips()
+		.getByRole('button', {name: /Edit image/})
+		.click();
+	await expect(canvas).toHaveAttribute('width', '600');
+	expect(await alpha(300, 150)).toBe(0);
+	await button('Comment').click();
+	await expect(dialog.getByLabel('Pin comment')).toHaveValue(
+		'Adjust the title',
+	);
+	await button('Remove pin').click();
+	await button('Cancel').click();
+	await expect(chips()).toContainText('Adjust the title');
+	await expect(thumbnail).toHaveAttribute('src', copy ?? '');
+	expect(readFileSync(path.join(project, 'design.png')).equals(source)).toBe(
+		true,
+	);
+	await send('Review my edits');
+	await expect(page.getByText(/image received: image\/png/)).toBeVisible();
 });

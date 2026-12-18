@@ -5,17 +5,20 @@ let scenario = '';
 try {
 	scenario = readFileSync('.fake-nanocoder', 'utf8').trim();
 } catch {}
+const wizard = scenario === 'wizard';
 let nextSession = 0;
 let provider = 'a';
 let model = 'old';
 let effort = 'default';
 // Like Nanocoder 1.32.0 (nanocoder#1919): each session keeps its own provider and model.
 const perSession =
-	scenario === 'per-session-model' || scenario === 'start-models';
+	scenario === 'per-session-model' || scenario === 'start-models' || wizard;
 // Like Nanocoder after 1.32.0: each provider lists its own models.
-const startModels = scenario === 'start-models';
+const startModels = scenario === 'start-models' || wizard;
+const added = new Map();
 const modelsFor = name =>
-	startModels && name === 'b' ? ['b-one', 'b-two'] : ['old', 'confirmed'];
+	added.get(name) ??
+	(startModels && name === 'b' ? ['b-one', 'b-two'] : ['old', 'confirmed']);
 const saved = new Map();
 const load = sessionId => {
 	if (!perSession) return;
@@ -45,6 +48,7 @@ const config = () => [
 		options: [
 			{name: 'a', value: 'a'},
 			{name: 'b', value: 'b'},
+			...[...added.keys()].map(name => ({name, value: name})),
 		],
 	},
 	{
@@ -122,7 +126,13 @@ createInterface({input: process.stdin}).on('line', line => {
 						_meta: {
 							nanocoder: {
 								perSessionModel: true,
-								...(startModels && {extMethods: ['_nanocoder/models/list']}),
+								...(startModels && {
+									extMethods: [
+										'_nanocoder/models/list',
+										'_nanocoder/providers/add',
+										...(wizard ? ['_nanocoder/providers/setup'] : []),
+									],
+								}),
 							},
 						},
 					}),
@@ -130,12 +140,81 @@ createInterface({input: process.stdin}).on('line', line => {
 				authMethods: [],
 			},
 		});
+	} else if (method === '_nanocoder/providers/setup' && wizard) {
+		if (params.action === 'templates') {
+			const field = (name, prompt, required = true) => ({
+				name,
+				prompt,
+				required,
+				type: 'string',
+				initial: '',
+			});
+			send({
+				id,
+				result: {
+					keyVerification: true,
+					templates: [
+						{
+							id: 'openai',
+							name: 'OpenAI',
+							endpoint: 'https://api.openai.com/v1',
+							login: false,
+							fields: [
+								{...field('providerName', 'Provider name'), initial: 'OpenAI'},
+								field('apiKey', 'API key'),
+								{
+									...field('model', 'Model'),
+									initial: 'first-default,second-default',
+								},
+							],
+						},
+						{
+							id: 'custom',
+							name: 'Custom Provider',
+							endpoint: '',
+							login: false,
+							fields: [
+								field('providerName', 'Provider name'),
+								field('baseUrl', 'Base URL'),
+								field('apiKey', 'API key', false),
+								field('model', 'Models'),
+							],
+						},
+					],
+				},
+			});
+		} else if (params.action === 'discover') {
+			send({
+				id,
+				result: {
+					models: params.answers.baseUrl?.endsWith('/empty')
+						? []
+						: ['one', 'two', 'three'],
+				},
+			});
+		} else {
+			const {model, providerName, apiKey} = params.answers;
+			if (!!apiKey !== (params.verifyKey === true)) {
+				send({id, error: {code: -32602, message: 'Invalid verification mode'}});
+				return;
+			}
+			if (apiKey === 'invalid-sample-password') {
+				send({id, result: {verificationError: 'credentials'}});
+				return;
+			}
+			const models = model.split(',');
+			added.set(providerName, models);
+			send({id, result: {added: providerName, models}});
+		}
+	} else if (method === '_nanocoder/providers/add' && startModels) {
+		added.set(params.preset, [params.model]);
+		send({id, result: {added: params.preset}});
 	} else if (method === '_nanocoder/models/list' && startModels) {
 		const name = params?.provider ?? 'a';
 		send({
 			id,
 			result: {
-				providers: ['a', 'b'],
+				providers: ['a', 'b', ...added.keys()],
 				provider: name,
 				model: modelsFor(name)[0],
 				models: modelsFor(name),

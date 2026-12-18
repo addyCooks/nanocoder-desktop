@@ -613,7 +613,7 @@ test('#66 switching projects dismisses the previous Undo and releases its shortc
 	}, second);
 	await openFolderFromPalette(page, second);
 	const switchTo = async (folder: string) => {
-		await page.getByRole('button', {name: 'switch project'}).click();
+		await page.getByRole('button', {name: 'Manage projects'}).click();
 		await page
 			.getByRole('dialog', {name: 'your projects'})
 			.getByRole('button', {
@@ -636,7 +636,7 @@ test('#66 switching projects dismisses the previous Undo and releases its shortc
 	const undo = page.getByRole('button', {name: 'undo: thread archived'});
 	await expect(undo).toBeVisible();
 	await switchTo(second);
-	await page.getByRole('button', {name: 'switch project'}).focus();
+	await page.getByRole('button', {name: 'Manage projects'}).focus();
 	expect(await undoShortcutWasHandled()).toBe(false);
 	await expect(undo).toHaveCount(0, {timeout: 800});
 });
