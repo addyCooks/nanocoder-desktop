@@ -1,3 +1,4 @@
+import {createHmac, randomBytes} from 'node:crypto';
 import {refuseGitFolder} from '@/main/files/file-service';
 import {FILE_LIMITS} from '@/main/files/limits';
 import {authorisedRoot} from '@/main/files/project-access';
@@ -61,6 +62,7 @@ const OWNERSHIP = /dubious ownership|unsafe repository/iu;
 const ANSI = /\u001b\[[0-9;]*[A-Za-z]/gu;
 
 export class GitService {
+	private readonly selectionKey = randomBytes(32);
 	private readonly cache = new Map<string, Cached>();
 	private readonly reviewCache = new WeakMap<
 		GitStatus & {available: true},
@@ -367,12 +369,13 @@ export class GitService {
 		projectId: string,
 		input: string,
 		staged: boolean,
+		freshStatus?: GitStatus,
 	): Promise<ReviewDiff> {
 		const project = this.options.project(projectId);
 		const root = await authorisedRoot(project);
 		relativeSegments(input);
 		if (!input) throw new IpcFailure('VALIDATION', 'Choose a file to compare');
-		const status = await this.status(projectId);
+		const status = freshStatus ?? (await this.status(projectId));
 		if (!status.available) throw new IpcFailure('UNAVAILABLE', status.reason);
 		const entries = status.entries.filter(
 			candidate => candidate.path === input,
@@ -411,6 +414,9 @@ export class GitService {
 				'--no-ext-diff',
 				'--no-textconv',
 				'--no-color',
+				'--full-index',
+				'--src-prefix=a/',
+				'--dst-prefix=b/',
 				'-M',
 				'--',
 				...paths,
@@ -447,7 +453,41 @@ export class GitService {
 				kind: 'binary',
 				reason: 'This is a binary file, so there is no text diff.',
 			};
-		return {path: input, staged, kind: 'text', diff, ...countLines(diff)};
+		const value: ReviewDiff = {
+			path: input,
+			staged,
+			kind: 'text',
+			diff,
+			...countLines(diff),
+		};
+		if (
+			status.head &&
+			!entry.oldPath &&
+			!entry.conflicted &&
+			!entry.untracked &&
+			entry.staged !== 'added' &&
+			(staged ? entry.staged : entry.unstaged) === 'modified' &&
+			Buffer.from(diff).equals(result.stdout) &&
+			!diff.includes('\0') &&
+			/^diff --git [^\n]+\nindex [a-f0-9]+\.\.[a-f0-9]+ 100(?:644|755)\n/u.test(
+				diff,
+			)
+		) {
+			value.selectionId = createHmac('sha256', this.selectionKey)
+				.update(
+					JSON.stringify([
+						projectId,
+						root,
+						status.head,
+						status.branch,
+						input,
+						staged,
+					]),
+				)
+				.update(result.stdout)
+				.digest('hex');
+		}
+		return value;
 	}
 
 	// Compares one file as it is now with text held in memory (GIT-09). The before-image goes to Git on

@@ -180,6 +180,12 @@ export function describeAgent(
 			)
 				? {addProvider: true}
 				: {}),
+			...(advertisesMethod(
+				nanocoderMeta(capabilities._meta).extMethods,
+				'_nanocoder/providers/setup',
+			)
+				? {providerSetup: true}
+				: {}),
 			startModels: advertisesMethod(
 				nanocoderMeta(capabilities._meta).extMethods,
 				START_MODELS_METHOD,

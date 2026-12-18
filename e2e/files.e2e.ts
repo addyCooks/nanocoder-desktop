@@ -818,6 +818,70 @@ test('GIT-09 GIT-10 a touched file shows only the agent lines when Nanocoder off
 	await expect(agent).toBeVisible();
 });
 
+test('GIT-16 keyboard selection stages and unstages only the chosen Git lines', async () => {
+	await start({fake: 'files-timeline'});
+	put('src/a.ts', 'export const a = 1;\nuser edit\n');
+	await send('please edit src/a.ts now');
+	await openWorkbenchTab(page, 'review');
+	await page
+		.getByRole('list', {name: 'changed files'})
+		.getByRole('button', {name: /src\/a\.ts/})
+		.click();
+	const stage = page.getByRole('button', {
+		name: 'Stage selected lines',
+		exact: true,
+	});
+	const unstage = page.getByRole('button', {
+		name: 'Unstage selected lines',
+		exact: true,
+	});
+	const agent = page.getByRole('listbox', {
+		name: /agent changes in src\/a\.ts/,
+	});
+	await agent.getByRole('option', {name: /agent edit/}).press('End');
+	await expect(page.getByRole('form', {name: 'review comment'})).toBeVisible();
+	await expect(stage).toHaveCount(0);
+	await page.getByRole('button', {name: 'every change'}).click();
+	const lines = page.getByRole('listbox', {
+		name: /unstaged changes in src\/a\.ts/,
+	});
+	await lines.getByRole('option', {name: /user edit/}).press('End');
+	await expect(
+		lines.getByRole('option', {selected: true}),
+	).toHaveAccessibleName(/added line 3: agent edit/);
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(stage).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Cancelled.', {exact: true})).toBeVisible();
+	expect(git('diff', '--cached')).toBe('');
+	await app.evaluate(({dialog}) => {
+		dialog.showMessageBox = (async (_window, options) => ({
+			response: options?.title === 'Git actions' ? 1 : 0,
+			checkboxChecked: false,
+		})) as typeof dialog.showMessageBox;
+	});
+	await expect(stage).toBeEnabled();
+	await stage.press('Enter');
+	await expect(
+		lines.getByRole('option', {name: /unchanged line 3: agent edit/}),
+	).toBeVisible();
+	await expect(
+		lines.getByRole('option', {name: /added line 2: user edit/}),
+	).toBeVisible();
+	expect(git('show', ':src/a.ts')).toBe('export const a = 1;\nagent edit\n');
+	await page.getByRole('button', {name: 'staged', exact: true}).click();
+	const staged = page.getByRole('listbox', {
+		name: /^staged changes in src\/a\.ts/,
+	});
+	await staged.getByRole('option', {name: /agent edit/}).press('End');
+	await unstage.press('Enter');
+	await expect.poll(() => git('diff', '--cached')).toBe('');
+	expect(readFileSync(path.join(project, 'src/a.ts'), 'utf8')).toBe(
+		'export const a = 1;\nuser edit\nagent edit\n',
+	);
+});
+
 test('GIT-10 without the snapshot method the review shows every change and still labels the file', async () => {
 	await start({fake: 'files'});
 	writeFileSync(
@@ -1646,6 +1710,13 @@ test('CHAT-16 side chat attaches project files and images independently', async 
 	await expect(side.locator('.composer-attachments')).toContainText(
 		'Fix the spacing',
 	);
+	await side.getByRole('button', {name: 'Edit image Fix the spacing'}).click();
+	await dialog.getByRole('textbox').fill('Side only');
+	await dialog.getByRole('button', {name: 'Save changes'}).click();
+	await expect(side.locator('.composer-attachments img')).toHaveCount(1);
+	await expect(side.locator('.composer-attachments')).toContainText(
+		'Side only',
+	);
 	await page.getByRole('button', {name: 'New tab', exact: true}).click();
 	await page.locator('.launch-actions').getByText('Side chat').click();
 	await expect(side.locator('.composer-attachments')).toHaveCount(0);
@@ -1818,4 +1889,90 @@ test('FILE-04 keywords and literals have distinct colours across languages', asy
 			)
 			.toBeGreaterThanOrEqual(ext === 'sh' ? 1 : 2);
 	}
+});
+
+test('CHAT-16 FILE-08 edit a copy, undo, reopen layers and cancel without changing the source', async () => {
+	await start();
+	const source = Buffer.from(
+		await page.evaluate(() => {
+			const canvas = document.createElement('canvas');
+			canvas.width = 1000;
+			canvas.height = 500;
+			const ctx = canvas.getContext('2d');
+			if (!ctx) throw new Error('Missing context');
+			ctx.fillStyle = 'white';
+			ctx.fillRect(0, 0, 1000, 500);
+			ctx.fillStyle = '#23416b';
+			ctx.fillRect(100, 100, 800, 300);
+			ctx.fillStyle = 'white';
+			ctx.font = 'bold 34px sans-serif';
+			ctx.fillText('Workspace preview', 170, 200);
+			return canvas.toDataURL().split(',')[1];
+		}),
+		'base64',
+	);
+	put('design.png', source);
+	await openFiles();
+	await item('design.png').press('Shift+Enter');
+	await chips().getByRole('button', {name: 'Edit image design.png'}).click();
+	const dialog = page.getByRole('dialog', {name: 'Review image'});
+	const button = (name: string) =>
+		dialog.getByRole('button', {name, exact: true});
+	const canvas = dialog.locator('canvas');
+	const alpha = (x: number, y: number) =>
+		canvas.evaluate(
+			(c, [x, y]) =>
+				(c as HTMLCanvasElement).getContext('2d')?.getImageData(x, y, 1, 1)
+					.data[3],
+			[x, y],
+		);
+	await button('Remove BG').click();
+	expect(await alpha(10, 10)).toBe(0);
+	expect(await alpha(500, 250)).toBe(255);
+	await button('Erase').click();
+	await canvas.click();
+	expect(await alpha(500, 250)).toBe(0);
+	await page.keyboard.press('Control+z');
+	expect(await alpha(500, 250)).toBe(255);
+	await button('Redo').click();
+	expect(await alpha(500, 250)).toBe(0);
+	await button('Markup').click();
+	await button('Arrow').click();
+	const box = await canvas.boundingBox();
+	if (!box) throw new Error('Missing canvas');
+	await page.mouse.move(box.x + 620, box.y + 280);
+	await page.mouse.down();
+	await page.mouse.move(box.x + 520, box.y + 202);
+	await page.mouse.up();
+
+	await button('Comment').click();
+	await canvas.click({position: {x: 170, y: 245}});
+	await expect(button('Save changes')).toBeDisabled();
+	await dialog.getByLabel('Pin comment').fill('Adjust the title');
+	await button('Resize').click();
+	await dialog.getByLabel('Width').fill('600');
+	await expect(dialog.getByLabel('Height')).toHaveValue('300');
+	await button('Save changes').click();
+	await expect(chips().getByRole('listitem')).toHaveCount(1);
+	await expect(chips()).toContainText('Adjust the title');
+	const thumbnail = chips().locator('img');
+	const copy = await thumbnail.getAttribute('src');
+	await chips()
+		.getByRole('button', {name: /Edit image/})
+		.click();
+	await expect(canvas).toHaveAttribute('width', '600');
+	expect(await alpha(300, 150)).toBe(0);
+	await button('Comment').click();
+	await expect(dialog.getByLabel('Pin comment')).toHaveValue(
+		'Adjust the title',
+	);
+	await button('Remove pin').click();
+	await button('Cancel').click();
+	await expect(chips()).toContainText('Adjust the title');
+	await expect(thumbnail).toHaveAttribute('src', copy ?? '');
+	expect(readFileSync(path.join(project, 'design.png')).equals(source)).toBe(
+		true,
+	);
+	await send('Review my edits');
+	await expect(page.getByText(/image received: image\/png/)).toBeVisible();
 });

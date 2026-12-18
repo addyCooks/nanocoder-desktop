@@ -47,6 +47,7 @@ export type ProjectControlService = ServiceMethods<
 	| 'getProjectControls'
 	| 'setProjectConfigOption'
 	| 'listStartModels'
+	| 'providerSetup'
 	| 'addProvider'
 >;
 

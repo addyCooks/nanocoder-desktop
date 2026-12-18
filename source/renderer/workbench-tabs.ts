@@ -1,5 +1,15 @@
 export type ToolTab = 'files' | 'review' | 'browser' | 'terminal';
+export type BrowserTabId = 'browser' | `browser:${number}`;
+export function isBrowserTab(tab: WorkbenchTab | null): tab is BrowserTabId {
+	return tab === 'browser' || !!tab?.startsWith('browser:');
+}
+export function nextBrowserTab(tabs: readonly WorkbenchTab[]): BrowserTabId {
+	let id: BrowserTabId = 'browser';
+	for (let n = 2; tabs.includes(id) && n <= tabLimit; n++) id = `browser:${n}`;
+	return id;
+}
 export type WorkbenchTab =
+	| BrowserTabId
 	| ToolTab
 	| 'new'
 	| `chat:${number}`

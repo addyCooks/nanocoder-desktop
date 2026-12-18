@@ -1,5 +1,6 @@
 import {z} from 'zod';
 import type {IpcResult} from '@/shared/ipc';
+import {MAX_DIFF_ROWS} from '@/shared/review';
 
 export const GIT_ACTION_CHANNEL = 'review:git-action';
 const projectId = z.uuid();
@@ -49,6 +50,16 @@ export const actionSchema = z.discriminatedUnion('action', [
 		number: z.int().positive().max(2147483647),
 	}),
 	z.strictObject({projectId, action: z.enum(['stage', 'unstage']), path}),
+	z
+		.strictObject({
+			projectId,
+			action: z.enum(['stageSelection', 'unstageSelection']),
+			path,
+			selectionId: z.string().regex(/^[a-f0-9]{64}$/u),
+			first: z.int().min(0).lt(MAX_DIFF_ROWS),
+			last: z.int().min(0).lt(MAX_DIFF_ROWS),
+		})
+		.refine(({first, last}) => first <= last),
 	z.strictObject({
 		projectId,
 		action: z.enum(['branch', 'switch', 'worktree']),

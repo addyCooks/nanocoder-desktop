@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import test from 'ava';
+import test, {type ExecutionContext} from 'ava';
 import {FileService} from '@/main/files/file-service';
 import {createGitActions, pullRequestUrl} from '@/main/git/actions';
 import {GitService} from '@/main/git/git-service';
@@ -66,7 +66,7 @@ test('GIT-15 pull requests use a canonical GitHub host and safe branch', t => {
 		t.throws(() => pullRequestUrl(remote, null));
 });
 
-test('GIT-15 explicit consent gates isolated worktrees and local writes without hooks', async t => {
+function fixture(t: ExecutionContext, initial = 'original') {
 	const base = realpathSync.native(
 		mkdtempSync(path.join(tmpdir(), 'nd-git-actions-')),
 	);
@@ -77,11 +77,10 @@ test('GIT-15 explicit consent gates isolated worktrees and local writes without 
 	execFileSync('git', ['init', '-q', root]);
 	git('config', 'user.name', 'Local fixture');
 	git('config', 'user.email', 'local@example.org');
-	writeFileSync(path.join(root, 'file.txt'), 'original');
+	git('config', 'core.autocrlf', 'false');
+	writeFileSync(path.join(root, 'file.txt'), initial);
 	git('add', 'file.txt');
 	git('commit', '-qm', 'initial');
-	const hook = path.join(root, '.git/hooks/pre-commit');
-	writeFileSync(hook, '#!/bin/sh\ntouch hook-ran\nexit 1\n', {mode: 0o755});
 	const project = () =>
 		({
 			id: projectId,
@@ -91,6 +90,178 @@ test('GIT-15 explicit consent gates isolated worktrees and local writes without 
 			availability: 'available',
 		}) as ProjectInfo;
 	const service = new GitService({project, roots: () => [root]});
+	return {base, root, git, project, service};
+}
+
+function selectionFixture(t: ExecutionContext, initial = 'original\n') {
+	const {root, git, project, service} = fixture(t, initial);
+	const file = path.join(root, 'file.txt');
+	const confirmations: string[] = [];
+	let consent = () => true;
+	const act = createGitActions({
+		project,
+		git: service,
+		files: new FileService({project}),
+		withLease: async (_, work) => work(() => {}),
+		confirm: async (_, detail) => {
+			confirmations.push(detail);
+			return consent();
+		},
+		addWorktree: () => {},
+		copy: async () => {},
+		chooseParent: async () => null,
+		external: async () => false,
+	});
+	const select = async (from: string, to = from, staged = false) => {
+		const diff = await service.diff(projectId, 'file.txt', staged);
+		if (diff.kind !== 'text' || !diff.selectionId)
+			throw new Error('Expected an actionable Git diff');
+		const lines = diff.diff.split('\n');
+		return {
+			projectId,
+			action: staged
+				? ('unstageSelection' as const)
+				: ('stageSelection' as const),
+			path: 'file.txt',
+			selectionId: diff.selectionId,
+			first: lines.indexOf(from),
+			last: lines.indexOf(to),
+		};
+	};
+	return {
+		act,
+		file,
+		git,
+		service,
+		confirmations,
+		select,
+		onConfirm: (fn: () => boolean) => {
+			consent = fn;
+		},
+	};
+}
+
+test('GIT-16 stage and unstage one adjacent addition without touching the working file', async t => {
+	const {act, file, git, select, confirmations} = selectionFixture(t);
+	const edits = 'original\nuser edit\nagent edit\n';
+	writeFileSync(file, edits);
+	for (const staged of [false, true]) {
+		const request = await select('+agent edit', undefined, staged);
+		t.true(actionSchema.safeParse(request).success);
+		await act(request);
+		t.is(
+			git('show', ':file.txt'),
+			staged ? 'original' : 'original\nagent edit',
+		);
+		t.is(readFileSync(file, 'utf8'), edits);
+	}
+	t.is(git('diff', '--cached'), '');
+	t.is(confirmations.length, 2);
+	t.regex(confirmations[0], /\+agent edit/);
+	t.notRegex(confirmations[0], /user edit/);
+});
+
+test('GIT-16 refuse partial replacements, context, cross-hunk or forged selections before consent', async t => {
+	const middle = 'unchanged\n'.repeat(10);
+	const {act, file, git, select, confirmations} = selectionFixture(
+		t,
+		'old\n' + middle,
+	);
+	writeFileSync(file, 'new\n' + middle + 'extra\n');
+	const request = await select('-old', '+new');
+	for (const invalid of [
+		await select('-old'),
+		await select('+new'),
+		await select(' unchanged'),
+		await select('-old', '+extra'),
+		{...request, selectionId: '0'.repeat(64)},
+		{...request, first: 0},
+		{...request, last: 4999},
+	])
+		await t.throwsAsync(() => act(invalid));
+	for (const invalid of [
+		{...request, patch: 'test'},
+		{...request, source: 'agent'},
+		{...request, first: -1},
+		{...request, last: 0},
+		{...request, last: 5000},
+	])
+		t.false(actionSchema.safeParse(invalid).success);
+	t.is(confirmations.length, 0);
+	t.is(git('diff', '--cached'), '');
+	await act(request);
+	t.is(git('show', ':file.txt'), ('new\n' + middle).trim());
+});
+
+test('GIT-16 cancellation and stale edits before or during consent leave the index untouched', async t => {
+	const {act, file, git, select, confirmations, onConfirm} =
+		selectionFixture(t);
+	writeFileSync(file, 'original\nfirst\n');
+	const request = await select('+first');
+	onConfirm(() => false);
+	t.is((await act(request)).message, 'Cancelled.');
+	writeFileSync(file, 'original\nother\n');
+	await t.throwsAsync(() => act(request));
+	t.is(confirmations.length, 1);
+	const latest = await select('+other');
+	onConfirm(() => {
+		writeFileSync(file, 'original\nthird\n');
+		return true;
+	});
+	await t.throwsAsync(() => act(latest));
+	t.is(git('diff', '--cached'), '');
+	t.is(readFileSync(file, 'utf8'), 'original\nthird\n');
+});
+
+test('GIT-16 partial deletion in a later hunk preserves prior staging and exact line endings', async t => {
+	const middle = Array.from({length: 12}, (_, index) => index + '\r\n').join(
+		'',
+	);
+	const original = middle + 'keep\r\nremove\r\nlast';
+	const {act, file, git, select} = selectionFixture(t, original);
+	const before = 'already staged\r\n' + original;
+	writeFileSync(file, before);
+	git('add', 'file.txt');
+	const edits = 'new\r\nalready staged\r\n' + middle + 'last';
+	writeFileSync(file, edits);
+	await act(await select('-remove\r'));
+	t.is(git('show', ':file.txt'), before.replace('remove\r\n', ''));
+	await act(await select('-remove\r', undefined, true));
+	t.is(git('show', ':file.txt'), before);
+	t.is(readFileSync(file, 'utf8'), edits);
+});
+
+test('GIT-16 a change to the index during confirmation is preserved', async t => {
+	const {act, file, git, select, onConfirm} = selectionFixture(t);
+	writeFileSync(file, 'original\nfirst\nsecond\n');
+	const request = await select('+first');
+	onConfirm(() => {
+		git('add', 'file.txt');
+		return true;
+	});
+	await t.throwsAsync(() => act(request));
+	t.is(git('show', ':file.txt'), 'original\nfirst\nsecond');
+});
+
+test('GIT-16 snapshot, untracked and lossy text diffs cannot supply a selection', async t => {
+	const {file, service} = selectionFixture(t);
+	writeFileSync(file, 'original\nagent edit\n');
+	const snapshot = await service.compare(projectId, 'file.txt', 'original\n');
+	t.is(snapshot.kind, 'text');
+	t.false('selectionId' in snapshot);
+	writeFileSync(file, Buffer.from([255, 10]));
+	const lossy = await service.diff(projectId, 'file.txt', false);
+	t.false('selectionId' in lossy);
+	writeFileSync(path.join(path.dirname(file), 'new.txt'), 'text\n');
+	service.invalidate(projectId);
+	const untracked = await service.diff(projectId, 'new.txt', false);
+	t.false('selectionId' in untracked);
+});
+
+test('GIT-15 explicit consent gates isolated worktrees and local writes without hooks', async t => {
+	const {base, root, git, project, service} = fixture(t);
+	const hook = path.join(root, '.git/hooks/pre-commit');
+	writeFileSync(hook, '#!/bin/sh\ntouch hook-ran\nexit 1\n', {mode: 0o755});
 	let consent = false;
 	let active = true;
 	let mutate = false;

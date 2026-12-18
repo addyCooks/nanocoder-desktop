@@ -29,7 +29,11 @@ export interface ControlSessionContext {
 }
 
 interface ProjectControlOptions {
-	confirmProvider?(request: WorkspaceRequests['addProvider']): Promise<boolean>;
+	confirmProvider?(
+		request:
+			| WorkspaceRequests['addProvider']
+			| WorkspaceRequests['providerSetup'],
+	): Promise<boolean>;
 	operations: ReturnType<typeof createProjectOperations>;
 	runProjectOperation: ReturnType<
 		typeof createProjectOperations
@@ -185,6 +189,22 @@ export function createProjectControls(options: ProjectControlOptions) {
 		}
 		return state;
 	};
+	const readyForSetup = (
+		projectId: string,
+		connection: NanocoderConnection | undefined,
+	) => {
+		const owner = project(projectId);
+		return (
+			!disposed &&
+			owner.trusted &&
+			owner.availability === 'available' &&
+			owner.canonicalRoot === owner.sessionCwd &&
+			connection?.agent.root === owner.canonicalRoot &&
+			options.getConnection(projectId) === connection &&
+			!operations.isBusy(projectId)
+		);
+	};
+
 	const snapshot = (
 		projectId: string,
 		ignoreBusy = false,
@@ -197,6 +217,9 @@ export function createProjectControls(options: ProjectControlOptions) {
 				: state.reason;
 		return {
 			projectId,
+			...(options.getConnection(projectId)?.providerSetup
+				? {providerSetup: true}
+				: {}),
 			...(options.getConnection(projectId)?.addProvider
 				? {canAddProvider: true}
 				: {}),
@@ -317,21 +340,33 @@ export function createProjectControls(options: ProjectControlOptions) {
 		}: WorkspaceRequests['getProjectControls']): ProjectControls {
 			return snapshot(projectId, false, threadId);
 		},
+		async providerSetup(input: WorkspaceRequests['providerSetup']) {
+			const {projectId, request} = input;
+			const connection = options.getConnection(projectId);
+			if (!connection?.providerSetup || !readyForSetup(projectId, connection))
+				throw new IpcFailure(
+					'UNAVAILABLE',
+					'Provider setup needs an idle, trusted project and a compatible Nanocoder version.',
+				);
+			if (request.action !== 'templates') {
+				if (!options.confirmProvider || !(await options.confirmProvider(input)))
+					return null;
+				if (!readyForSetup(projectId, connection)) throw changed();
+			}
+			const result = await connection.providerSetup(request).catch(() => {
+				throw new IpcFailure(
+					'AGENT_UNAVAILABLE',
+					'Check the provider name, address and credentials. Choose a unique name for each provider.',
+				);
+			});
+			if (options.getConnection(projectId) !== connection || disposed)
+				throw changed();
+			return result;
+		},
 		async addProvider(request: WorkspaceRequests['addProvider']) {
 			const {projectId, preset, model} = request;
 			const connection = options.getConnection(projectId);
-			const ready = () => {
-				const owner = project(projectId);
-				return (
-					!disposed &&
-					owner.trusted &&
-					owner.availability === 'available' &&
-					owner.canonicalRoot === owner.sessionCwd &&
-					connection?.agent.root === owner.canonicalRoot &&
-					options.getConnection(projectId) === connection &&
-					!operations.isBusy(projectId)
-				);
-			};
+			const ready = () => readyForSetup(projectId, connection);
 			if (!connection?.addProvider || !ready() || !options.confirmProvider)
 				throw new IpcFailure(
 					'UNAVAILABLE',
@@ -391,6 +426,7 @@ export function createProjectControls(options: ProjectControlOptions) {
 			return {
 				projectId,
 				...list,
+				...(connection.providerSetup ? {providerSetup: true} : {}),
 				...(connection.addProvider ? {canAddProvider: true} : {}),
 			};
 		},

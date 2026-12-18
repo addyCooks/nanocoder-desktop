@@ -1,4 +1,4 @@
-// Service and shared workers send with no webContents id; the partition serves only this view, so theirs are its own (BRW-13).
+// Service and shared workers send with no webContents id; apply every tab’s policy in the partition (BRW-13).
 export function fromView(
 	webContentsId: number | undefined,
 	viewId: number,

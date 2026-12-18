@@ -43,6 +43,7 @@ const payloads = {
 		configId: 'model',
 		value: 'fixture-model',
 	},
+	providerSetup: {...project, request: {action: 'templates'}},
 	addProvider: {...project, preset: 'Ollama', model: 'qwen:7b'},
 	listStartModels: {...project, provider: 'beta'},
 	getSupervisorState: project,
@@ -267,6 +268,10 @@ test('typed project control handlers return the service snapshot unchanged (CHAT
 			setProjectConfigOption: payload => {
 				seen.push(payload);
 				return confirmed;
+			},
+			providerSetup: scope => {
+				seen.push(scope);
+				return {templates: []};
 			},
 			addProvider: scope => {
 				seen.push(scope);

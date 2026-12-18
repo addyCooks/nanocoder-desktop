@@ -57,7 +57,7 @@ export interface GitRun {
 	cwd: string;
 	timeoutMs: number;
 	maxBytes: number;
-	// Text sent on standard input, for a diff against a file that exists only in memory.
+	// Diffs and selected patches travel over standard input.
 	input?: string;
 }
 
@@ -211,6 +211,7 @@ type Operation =
 	| {action: 'branch' | 'switch'; branch: string}
 	| {action: 'worktree'; branch: string; destination: string}
 	| {action: 'stage' | 'unstage' | 'filter'; path: string}
+	| {action: 'stageSelection' | 'unstageSelection'}
 	| {action: 'commit'; message: string};
 
 function operationArgs(op: Operation): string[] {
@@ -225,6 +226,17 @@ function operationArgs(op: Operation): string[] {
 			return ['add', '--', op.path];
 		case 'unstage':
 			return ['reset', '-q', 'HEAD', '--', op.path];
+		case 'stageSelection':
+		case 'unstageSelection':
+			return [
+				'-c',
+				'apply.ignoreWhitespace=no',
+				'apply',
+				'--cached',
+				'--whitespace=nowarn',
+				...(op.action === 'unstageSelection' ? ['--reverse'] : []),
+				'-',
+			];
 		case 'commit':
 			return ['commit', '--no-gpg-sign', '--no-edit', '-m', op.message];
 		case 'branch':

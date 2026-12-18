@@ -44,7 +44,7 @@ Directories first, then the few files whose role is not clear from their name. E
 | `source/main/files/` | `safe-path.ts` is the one relative-path validator and `limits.ts` every bound; lazy listings, search, previews, watching, editor handoff, `fs/read_text_file` answers and prompt attachments |
 | `source/main/git/` | `run.ts` is the only place Git starts (read-only background commands and separate confirmed local actions in `actions.ts`, hardened flags, scrubbed environment); status, diffs, review, turn tracking and the agent changes view |
 | `source/main/terminal/` | PTY in an isolated utility process with bounded memory-only output; `agent-command.ts` is a passive display of the agent's last command |
-| `source/main/browser/` | The browser view: a sandboxed `WebContentsView` per project partition with no preload; `origin.ts` is the one origin policy, `external.ts` the only door to `shell.openExternal`, `agent-policy.ts` and `site-access.ts` the agent's rules |
+| `source/main/browser/` | The browser view: a sandboxed `WebContentsView` per browser tab in the project profile partition with no preload; `origin.ts` is the one origin policy, `external.ts` the only door to `shell.openExternal`, `agent-policy.ts` and `site-access.ts` the agent's rules |
 | `source/main/browser-control/` | The browser tool server for Nanocoder sessions on `127.0.0.1` with a per-session secret (`DEC-47`), and the broker that runs fixed page scripts and real input |
 | `source/main/exit-guard.ts`, `exit-prompt.ts`, `activity-notifier.ts` | The question before quitting with an unfinished turn, and the generic operating system notification |
 | `source/preload/index.ts` | The `window.desktop` bridge |
@@ -54,7 +54,8 @@ Directories first, then the few files whose role is not clear from their name. E
 | `source/renderer/use-local-tasks.ts`, `task-centre.tsx` | Session-only plan scheduling, notes and project activity inbox (`DEC-58`) |
 | `source/renderer/turn-rail.tsx`, `turn-activity.tsx` | Prompt navigation, session bookmarks and live progress from transcript events |
 | `source/renderer/compare-runs.tsx` | Explicit normal-mode runs across two trusted worktrees |
-| `source/renderer/image-markup.tsx` | Local image and browser capture review before attachment |
+| `source/renderer/image-markup.tsx`, `image-edits.ts`, `image-canvas.ts` | Draft image editing, pixel operations and local export for both chats and browser captures |
+| `source/renderer/provider-wizard.tsx`, `source/shared/provider-setup.ts` | Provider setup from Nanocoder templates with typed requests, confirmed discovery and saving |
 | `source/renderer/transcript.ts`, `stream-batcher.ts` | Ordered immutable transcript patches and 16ms render batching |
 | `source/renderer/code-editor.ts`, `terminal-styles.ts` | CodeMirror in a shadow root, and xterm styles as adopted sheets, so both work under the strict style policy |
 | `source/renderer/styles/` | Stylesheets; `tokens.css` is generated from `DESIGN.md` by `scripts/generate-design-tokens.mjs`, never edited |

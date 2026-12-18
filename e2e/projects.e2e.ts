@@ -33,7 +33,7 @@ import {
 import {electron} from './qa/electron';
 import {qaEnvironment} from './qa/environment';
 import type {projectHydrationHarness} from './qa/project-hydration-harness';
-import {activeThreadId} from './qa/rail-draft';
+import {activeThreadId, showDraftInRail} from './qa/rail-draft';
 import {
 	expectRuntimeProcess,
 	openRuntimeSettings,
@@ -680,6 +680,80 @@ test('a direct supervisor trust refusal revokes the previously recorded desktop 
 	});
 });
 
+test('browsing another project keeps the conversation until a chat or New thread is chosen (CHAT-03)', async () => {
+	const first = path.join(work, 'first-project');
+	const second = path.join(work, 'second-project');
+	mkdirSync(first);
+	mkdirSync(second);
+	writeFileSync(path.join(second, '.fake-nanocoder'), 'reported-usage');
+	await add(first);
+	await add(second);
+	await picker(first);
+	await page.getByRole('button', {name: 'open a project folder'}).click();
+	const input = page.getByRole('textbox', {name: 'message'});
+	await expect(input).toBeEnabled();
+	await showDraftInRail(page, 'First conversation');
+	const firstId = await activeThreadId(page);
+	await input.fill('first draft');
+	await page
+		.getByRole('button', {name: 'New thread in second-project'})
+		.click();
+	await expect(page.locator('.project-switch')).toHaveText('second-project');
+	await expect(input).toBeEnabled();
+	await showDraftInRail(page, 'Second conversation');
+	const secondId = await activeThreadId(page);
+	await input.fill('a prompt');
+	await page.getByRole('button', {name: 'send', exact: true}).click();
+	const reply = page.getByText('Reported usage fixture.');
+	await expect(reply).toBeVisible();
+	await input.fill('second draft');
+
+	const folder = page
+		.locator('.project-other')
+		.filter({hasText: 'first-project'});
+	await folder.locator('.project-switch-name').click();
+	const chat = page.getByRole('button', {
+		name: 'Open First conversation in first-project',
+	});
+	await expect(chat).toBeVisible();
+	await expect(folder).toHaveAttribute('aria-expanded', 'true');
+	await folder.locator('.project-folder-mark').click();
+	await expect(chat).toBeHidden();
+	await folder.press('Enter');
+	await expect(chat).toBeVisible();
+	await expect(
+		page.locator('.thread-row[data-selected="true"] .thread-title'),
+	).toHaveText('Second conversation');
+	await expect(reply).toBeVisible();
+	await expect(input).toHaveValue('second draft');
+	expect(await activeThreadId(page)).toBe(secondId);
+
+	await chat.click();
+	await expect(input).toHaveValue('first draft');
+	await expect.poll(() => activeThreadId(page)).toBe(firstId);
+});
+
+test('project ready leaves the conversation clear after the first message', async () => {
+	const root = path.join(work, 'conversation');
+	mkdirSync(root);
+	writeFileSync(path.join(root, '.fake-nanocoder'), 'reported-usage');
+	await add(root);
+	await showProjects();
+	await projectsRecent()
+		.getByRole('button', {name: 'open conversation', exact: true})
+		.click();
+	const notice = page.locator('.project-trust-feedback');
+	await expect(notice).toBeVisible();
+	await page.getByRole('textbox', {name: 'message'}).fill('hello');
+	await page.getByRole('button', {name: 'send', exact: true}).click();
+	await expect(page.getByText('Reported usage fixture.')).toBeVisible();
+	expect(await notice.isVisible()).toBe(false);
+	await expect(
+		page.getByRole('status', {name: 'project trust feedback'}),
+	).toContainText('project ready');
+	await expect(page.locator('.shell-stream-tools')).toHaveCSS('height', '0px');
+});
+
 test('opening a recent project exposes only its own thread and restores each project draft on return (CHAT-02, CHAT-03)', async () => {
 	const first = path.join(work, 'first-project');
 	const second = path.join(work, 'second-project');
@@ -720,9 +794,8 @@ test('opening a recent project exposes only its own thread and restores each pro
 	await expect(folders).toHaveText(originalOrder, {timeout: 1500});
 	await page.getByRole('button', {name: 'Expand first-project chats'}).click();
 	await expect(page.locator('.project-preview button')).toHaveCount(0);
-	await page
-		.getByRole('button', {name: 'Switch to first-project', exact: true})
-		.click();
+	await page.getByRole('button', {name: 'Actions for first-project'}).click();
+	await page.getByRole('menuitem', {name: 'Open project'}).click();
 	await expect(input).toHaveValue('first project private draft');
 	await expect.poll(() => activeThreadId(page)).toBe(firstThreadId);
 	const firstRuntime = await openRuntimeSettings(page);

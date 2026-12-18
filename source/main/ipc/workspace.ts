@@ -19,8 +19,8 @@ import {
 	type WorkspaceRequests,
 	type WorkspaceValues,
 } from '@/shared/ipc';
-
 import {PAGE_TITLE_LIMIT} from '@/shared/page-title';
+import {providerSetupRequest} from '@/shared/provider-setup';
 
 const id = z.uuid();
 const project = {projectId: id};
@@ -86,6 +86,7 @@ const workspaceSchemas: {
 		configId: z.enum(['provider', 'model', 'reasoning_effort']),
 		value: choice,
 	}),
+	providerSetup: z.strictObject({...project, request: providerSetupRequest}),
 	addProvider: z.strictObject({
 		...project,
 		preset: z.enum([
@@ -200,6 +201,8 @@ export function registerWorkspaceHandlers(
 			available(services.projects).removeProject(request),
 		setProjectDefaultMode: request =>
 			available(services.projects).setProjectDefaultMode(request),
+		providerSetup: request =>
+			available(services.controls).providerSetup(request),
 		addProvider: request => available(services.controls).addProvider(request),
 		listStartModels: request =>
 			available(services.controls).listStartModels(request),

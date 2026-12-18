@@ -719,3 +719,62 @@ test('CHAT-10 cancelling or losing project trust during confirmation prevents pr
 		t.is(writes, 0);
 	}
 });
+
+test('CHAT-10 discovery and saving require consent on the same trusted connection', async t => {
+	for (const action of ['discover', 'save'] as const) {
+		for (const cancel of [true, false]) {
+			const f = fixture(false, async () => {
+				if (!cancel)
+					f.projects.set(f.project.id, {...f.project, trusted: false});
+				return !cancel;
+			});
+			let calls = 0;
+			f.connection.providerSetup = async () => {
+				calls++;
+				return {models: []};
+			};
+			const result = f.controls.providerSetup({
+				projectId: f.project.id,
+				request: {
+					action,
+					template: 'custom',
+					scope: 'session',
+					answers: {providerName: 'Demo', baseUrl: 'https://example.org'},
+				},
+			});
+			if (cancel) t.is(await result, null);
+			else await t.throwsAsync(result);
+			t.is(calls, 0);
+		}
+	}
+});
+
+test('CHAT-10 provider setup exposes templates without sending credentials back in errors', async t => {
+	const f = fixture(false, async () => true);
+	f.connection.providerSetup = async req => {
+		if (req.action === 'templates') return {templates: []};
+		throw new Error(req.answers.apiKey);
+	};
+	const projectId = f.project.id;
+	t.deepEqual(
+		await f.controls.providerSetup({projectId, request: {action: 'templates'}}),
+		{templates: []},
+	);
+	const error = await t.throwsAsync(
+		f.controls.providerSetup({
+			projectId,
+			request: {
+				action: 'save',
+				template: 'custom',
+				scope: 'session',
+				answers: {
+					apiKey: 'do-not-echo',
+					providerName: 'Demo',
+					model: 'm',
+					baseUrl: 'http://localhost:1234',
+				},
+			},
+		}),
+	);
+	t.false(String(error).includes('do-not-echo'));
+});

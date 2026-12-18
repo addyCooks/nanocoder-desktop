@@ -120,3 +120,52 @@ test('CHAT-10 a failed provider switch keeps the previously confirmed selection'
 	});
 	t.is(controller.getState().controls?.configOptions[0]?.currentValue, 'alpha');
 });
+
+test('CHAT-10 setup confirms the requested model or keeps the current draft choice', async t => {
+	const {controller, fail} = setup();
+	await controller.select('p', 'draft');
+	t.is(await controller.reload('beta', 'beta-2'), 'beta-2');
+	t.deepEqual(controller.startFor('draft'), {
+		provider: 'beta',
+		model: 'beta-2',
+	});
+	t.is(await controller.reload('alpha', 'invented'), null);
+	t.deepEqual(controller.startFor('draft'), {
+		provider: 'beta',
+		model: 'beta-2',
+	});
+	fail();
+	t.is(await controller.reload('alpha', 'alpha-1'), null);
+	t.deepEqual(controller.startFor('draft'), {
+		provider: 'beta',
+		model: 'beta-2',
+	});
+});
+
+test('DEC-51 an unconfigured draft offers setup before a model can be chosen', async t => {
+	const controller = createStartModelsController({
+		onChange: () => {},
+		bridge: {
+			listStartModels: async ({projectId, provider}) => ({
+				ok: true,
+				value: provider
+					? list(provider, projectId)
+					: {
+							projectId,
+							providerSetup: true,
+							models: [],
+							providers: [],
+							model: '',
+							provider: '',
+						},
+			}),
+		},
+	});
+	await controller.select('p', 't1');
+	const before = controller.getState().controls;
+	t.true(before?.providerSetup);
+	t.deepEqual(before?.configOptions, []);
+	t.false(before?.modelGate.enabled);
+	t.is(await controller.reload('alpha', 'alpha-2'), 'alpha-2');
+	t.is(controller.startFor('t1')?.model, 'alpha-2');
+});

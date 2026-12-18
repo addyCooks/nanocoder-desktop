@@ -160,8 +160,12 @@ export function Dropdown(props: DropdownProps) {
 		const close = (event: MouseEvent) => {
 			if (!root.current?.contains(event.target as Node)) setOpen(false);
 		};
+		const anchor = trigger.current?.getBoundingClientRect();
 		const dismiss = (event: Event) => {
-			if (!root.current?.contains(event.target as Node)) setOpen(false);
+			if (root.current?.contains(event.target as Node)) return;
+			const rect = trigger.current?.getBoundingClientRect();
+			if (rect?.top !== anchor?.top || rect?.left !== anchor?.left)
+				setOpen(false);
 		};
 		const hide = () => setOpen(false);
 		document.addEventListener('mousedown', close);

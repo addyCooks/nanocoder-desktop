@@ -5,23 +5,10 @@ import {Button} from '@/renderer/ui';
 import type {GitAction, Worktree} from '@/shared/git-actions';
 import type {ReviewEntry, ReviewStatus} from '@/shared/review';
 
-export function GitActions({
-	projectId,
-	status,
-	selected,
-}: {
-	projectId: string;
-	status: Extract<ReviewStatus, {available: true}>;
-	selected?: ReviewEntry;
-}) {
+function useGitAction() {
 	const [busy, setBusy] = React.useState(false);
 	const [message, setMessage] = React.useState('');
-	const [subject, setSubject] = React.useState('');
-	const [branch, setBranch] = React.useState('');
-	const [pull, setPull] = React.useState('');
-	const [trees, setTrees] = React.useState<Worktree[]>();
-	const staged = status.entries.filter(entry => entry.staged !== 'none').length;
-	const act = async (request: GitAction) => {
+	const run = async (request: GitAction) => {
 		if (busy) return;
 		setBusy(true);
 		setMessage('');
@@ -32,15 +19,62 @@ export function GitActions({
 				return;
 			}
 			setMessage(result.value.message);
-			if (request.action === 'list' || request.action === 'worktree')
-				setTrees(result.value.worktrees);
-			if (result.value.message === 'Done.' && request.action === 'commit')
-				setSubject('');
+			return result.value;
 		} catch {
 			setMessage('Git is unavailable. Try again.');
 		} finally {
 			setBusy(false);
 		}
+	};
+	return {busy, message, run};
+}
+
+export function GitSelection({
+	request,
+	disabled,
+}: {
+	request: Extract<GitAction, {selectionId: string}>;
+	disabled: boolean;
+}) {
+	const {busy, message, run} = useGitAction();
+	const stage = request.action === 'stageSelection';
+	return (
+		<>
+			<Button disabled={disabled || busy} onClick={() => void run(request)}>
+				<Icon name={stage ? 'plus' : 'remove'} size={14} />
+				{stage ? 'Stage selected lines' : 'Unstage selected lines'}
+			</Button>
+			{message && (
+				<span className="files-hint" role="status">
+					{message}
+				</span>
+			)}
+		</>
+	);
+}
+
+export function GitActions({
+	projectId,
+	status,
+	selected,
+}: {
+	projectId: string;
+	status: Extract<ReviewStatus, {available: true}>;
+	selected?: ReviewEntry;
+}) {
+	const {busy, message, run} = useGitAction();
+	const [subject, setSubject] = React.useState('');
+	const [branch, setBranch] = React.useState('');
+	const [pull, setPull] = React.useState('');
+	const [trees, setTrees] = React.useState<Worktree[]>();
+	const staged = status.entries.filter(entry => entry.staged !== 'none').length;
+	const act = async (request: GitAction) => {
+		const result = await run(request);
+		if (!result) return;
+		if (request.action === 'list' || request.action === 'worktree')
+			setTrees(result.worktrees);
+		if (result.message === 'Done.' && request.action === 'commit')
+			setSubject('');
 	};
 	return (
 		<details className="review-source git-actions">
@@ -68,7 +102,7 @@ export function GitActions({
 								}
 							>
 								<Icon name="plus" size={14} />
-								Stage
+								Stage entire file
 							</Button>
 							<Button
 								disabled={
@@ -81,7 +115,7 @@ export function GitActions({
 								}
 							>
 								<Icon name="remove" size={14} />
-								Unstage
+								Unstage entire file
 							</Button>
 						</div>
 					) : (

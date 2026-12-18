@@ -5,6 +5,7 @@ import type {FileService} from '@/main/files/file-service';
 import {authorisedRoot} from '@/main/files/project-access';
 import type {GitService} from '@/main/git/git-service';
 import {runGit, runOperation} from '@/main/git/run';
+import {selectedPatch} from '@/main/git/selected-lines';
 import {IpcFailure} from '@/main/ipc/handle-request';
 import {canonicalPath, isInside} from '@/main/paths';
 import {
@@ -184,11 +185,12 @@ export function createGitActions(deps: Services) {
 			};
 			const staged = await index();
 			if ('path' in request) {
+				const stage = action === 'stage' || action === 'stageSelection';
 				const entry = status.entries.find(e => e.path === request.path);
 				if (
 					!entry ||
 					entry.oldPath ||
-					(action === 'stage'
+					(stage
 						? !entry.untracked && entry.unstaged === 'none'
 						: entry.staged === 'none' || !status.head)
 				)
@@ -197,8 +199,14 @@ export function createGitActions(deps: Services) {
 						'Choose a changed file without a rename.',
 					);
 				snapshot = await checkFile(request.path);
-				title = action === 'stage' ? 'Stage file' : 'Unstage file';
-				detail = request.path;
+				const verb = stage ? 'Stage' : 'Unstage';
+				if ('selectionId' in request) {
+					title = verb + ' selected lines';
+					detail = (await selectedPatch(deps.git, status, request)).detail;
+				} else {
+					title = verb + ' entire file';
+					detail = request.path;
+				}
 			} else if ('message' in request) {
 				if (!staged.length)
 					throw new IpcFailure('VALIDATION', 'Stage a file first.');
@@ -274,7 +282,7 @@ export function createGitActions(deps: Services) {
 							'DENIED',
 							'The file changed. Refresh and try again.',
 						);
-					if (action === 'stage') {
+					if (action === 'stage' || 'selectionId' in request) {
 						const filter = (
 							await runOperation(run, {action: 'filter', path: request.path})
 						).split('\0')[2];
@@ -284,8 +292,20 @@ export function createGitActions(deps: Services) {
 								'Use the terminal for files with Git filters.',
 							);
 					}
-					assertCurrent();
-					await runOperation(run, {action: request.action, path: request.path});
+					if ('selectionId' in request) {
+						const {patch} = await selectedPatch(deps.git, latest, request);
+						assertCurrent();
+						await runOperation(
+							{...run, input: patch},
+							{action: request.action},
+						);
+					} else {
+						assertCurrent();
+						await runOperation(run, {
+							action: request.action,
+							path: request.path,
+						});
+					}
 				} else if ('message' in request) {
 					assertCurrent();
 					await runOperation(run, {action: 'commit', message: request.message});

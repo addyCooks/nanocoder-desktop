@@ -6,6 +6,7 @@ import {
 	BrowserService,
 	type BrowserViewHooks,
 } from '@/main/browser/browser-service';
+import {BrowserTabs} from '@/main/browser/browser-tabs';
 import {browserPartition} from '@/main/browser/profile';
 import {BrowserProfiles, type ProfileData} from '@/main/browser/profiles';
 import {SiteAccess} from '@/main/browser/site-access';
@@ -60,7 +61,7 @@ function fixture(
 		forward: null,
 	};
 	let holdLoads = false;
-	const service = new BrowserService({
+	const config: ConstructorParameters<typeof BrowserService>[0] = {
 		project: id =>
 			id === first || id === second
 				? {id, displayName: `project ${id}`}
@@ -148,9 +149,11 @@ function fixture(
 				},
 			};
 		},
-	});
+	};
+	const service = new BrowserService(config);
 	t.teardown(() => service.close());
 	return {
+		config,
 		service,
 		events,
 		views,
@@ -2065,4 +2068,71 @@ test('BRW-14 a step that refuses after the user stopped it still reports the sto
 		f.service.get({projectId: first}).agent.activity.at(-1)?.outcome,
 		'interrupted',
 	);
+});
+
+test('BRW-04 browser tabs isolate navigation and reject stale projects', async t => {
+	const f = fixture(t);
+	const tabs = new BrowserTabs(f.config);
+	t.teardown(() => tabs.close());
+	tabs.activate(first);
+	const projectId = first;
+	const url = 'http://localhost:3000/first';
+	const selected = tabs.current;
+	selected.setAgentPaused({projectId, paused: true});
+	selected.setBounds({
+		projectId,
+		bounds: {x: 0, y: 0, width: 300, height: 200},
+	});
+	await selected.open({projectId, url});
+	const next = tabs.tab({projectId, id: 'browser:2', action: 'select'});
+	t.true(next.agent.paused);
+	t.is(next.url, null);
+	t.is(f.views[0].bounds.at(-1), null);
+	t.is(f.views[0].hooks.keyboardProject(), null);
+	await tabs.current.open({projectId, url: 'http://localhost:3000/second'});
+	t.is(tabs.pageFor(projectId)?.url, 'http://localhost:3000/second');
+	t.is(tabs.tab({projectId, id: 'browser', action: 'select'}).url, url);
+	t.is(tabs.current, selected);
+	tabs.activate(second);
+	t.true(f.views.every(view => view.destroyed === 1));
+	t.is(tabs.pageFor(first), null);
+	t.true(tabs.pageFor(second)?.agent.paused);
+	t.is(
+		code(
+			t.throws(() => tabs.tab({projectId, id: 'browser:2', action: 'close'})),
+		),
+		'DENIED',
+	);
+});
+test('BRW-05 incognito survives a sibling tab closing and clears with its last view', async t => {
+	const f = fixture(t);
+	const tabs = new BrowserTabs(f.config);
+	t.teardown(() => tabs.close());
+	f.profiles.assign(first, {kind: 'incognito'});
+	tabs.activate(first);
+	const projectId = first;
+	for (const id of ['browser', 'browser:2']) {
+		tabs.tab({projectId, id, action: 'select'});
+		await tabs.current.open({projectId, url: 'http://localhost:3000/'});
+	}
+	t.is(f.views[0].partition, f.views[1].partition);
+	tabs.tab({projectId, id: 'browser', action: 'close'});
+	t.deepEqual(f.cleared, []);
+	t.is(f.views[1].destroyed, 0);
+	tabs.tab({projectId, id: 'browser:2', action: 'close'});
+	t.deepEqual(f.cleared, [`browser-incognito-${first}`]);
+});
+test('BRW-08 changing profile retires every open view', async t => {
+	const f = fixture(t);
+	const tabs = new BrowserTabs(f.config);
+	t.teardown(() => tabs.close());
+	tabs.activate(first);
+	const projectId = first;
+	for (const id of ['browser', 'browser:2']) {
+		tabs.tab({projectId, id, action: 'select'});
+		await tabs.current.open({projectId, url: 'http://localhost:3000/'});
+	}
+	tabs.current.setProfile({projectId, profile: 'default'});
+	t.true(f.views.every(view => view.destroyed === 1));
+	t.is(tabs.tab({projectId, id: 'browser', action: 'select'}).url, null);
 });

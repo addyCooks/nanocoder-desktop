@@ -503,68 +503,6 @@
 	color: var(--colors-on-surface-muted);
 }
 
-.image-markup {
-	width: min(760px, 88vw);
-	max-height: 90vh;
-	box-sizing: border-box;
-	overflow: auto;
-	padding: 18px;
-	background: var(--colors-surface-elevated);
-	color: var(--colors-on-surface);
-	border: 1px solid var(--colors-stroke);
-	border-radius: 16px;
-}
-.image-markup::backdrop {
-	background: rgb(0 0 0 / 48%);
-}
-.image-markup header,
-.image-markup footer {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 8px;
-}
-.image-markup header {
-	justify-content: space-between;
-}
-.image-markup footer {
-	justify-content: flex-end;
-}
-.image-markup p {
-	color: var(--colors-on-surface-muted);
-	font-size: 13px;
-}
-.image-markup p[role="alert"] {
-	color: var(--colors-error);
-}
-.image-markup .ui-button:hover:enabled {
-	background: var(--colors-stroke-soft);
-}
-.image-markup canvas:not([hidden]) {
-	background: var(--colors-surface-panel);
-	outline: 1px solid var(--colors-stroke);
-	border-radius: var(--rounded-sm);
-	display: block;
-	max-width: 100%;
-	max-height: 55vh;
-	margin: auto;
-	cursor: crosshair;
-	touch-action: none;
-}
-.image-markup input {
-	width: 100%;
-	box-sizing: border-box;
-	margin-block: 14px;
-	padding: 10px 12px;
-	border-radius: 8px;
-	border: 1px solid var(--colors-stroke);
-	background: var(--colors-surface);
-	color: inherit;
-	font: inherit;
-}
-.image-markup input:focus {
-	border-color: var(--focus-ring);
-}
 .composer-chip img {
 	flex: none;
 	object-fit: cover;

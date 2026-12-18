@@ -1207,7 +1207,8 @@
 	font-weight: 600;
 	overflow-wrap: anywhere;
 }
-.git-actions .ui-button {
+.git-actions .ui-button,
+.review-comment-actions .ui-button {
 	min-height: 28px;
 	padding: 3px 8px;
 	gap: 4px;

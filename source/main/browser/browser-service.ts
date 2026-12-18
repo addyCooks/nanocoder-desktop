@@ -58,6 +58,7 @@ function safeFileName(raw: string): string {
 }
 
 export interface BrowserPage {
+	favicon?: string | null;
 	url: string;
 	title: string;
 	canGoBack: boolean;
@@ -173,6 +174,7 @@ const closedState = (projectId: string, sequence: number): State => ({
 	reason: null,
 });
 
+let nextFindTarget = 0;
 export class BrowserService {
 	private activeId: string | null = null;
 	private closed = false;
@@ -188,7 +190,7 @@ export class BrowserService {
 	private viewProfile: BrowserProfileRef | null = null;
 	private committed: BrowserPage | null = null;
 	private bounds: BrowserBounds | null | undefined;
-	private findTarget = 1;
+	private findTarget = ++nextFindTarget;
 	private findDocument: string | null = null;
 	private navigating = false;
 	private search: {query: string; nativeId: number; requestId: number} | null =
@@ -204,6 +206,9 @@ export class BrowserService {
 
 	constructor(
 		private readonly options: {
+			tabId?: string;
+			resetPeers?(partition?: string): void;
+			partitionInUse?(partition: string): boolean;
 			project(id: string): {id: string; displayName: string} | undefined;
 			emit(event: BrowserEvent): void;
 			publicSites(): boolean;
@@ -519,6 +524,8 @@ export class BrowserService {
 		this.state = {
 			...this.state,
 			status: 'loading',
+			title: null,
+			favicon: null,
 			url: request.url,
 			blocked: null,
 			reason: null,
@@ -582,6 +589,7 @@ export class BrowserService {
 				...this.state,
 				url: page.url,
 				title: page.title,
+				favicon: page.favicon,
 				canGoBack: page.canGoBack,
 				canGoForward: page.canGoForward,
 				status:
@@ -693,7 +701,7 @@ export class BrowserService {
 	}
 
 	private retireFind(): void {
-		++this.findTarget;
+		this.findTarget = ++nextFindTarget;
 		this.stopFind();
 	}
 
@@ -741,6 +749,7 @@ export class BrowserService {
 		const current = this.options.profiles.resolve(projectId);
 		if (profileKey(current) === profileKey(choice)) return this.snapshot();
 		this.options.profiles.assign(projectId, choice);
+		this.options.resetPeers?.();
 		this.resetView(projectId);
 		return this.snapshot();
 	}
@@ -761,6 +770,7 @@ export class BrowserService {
 		this.check(projectId);
 		this.options.profiles.delete(id);
 		const partition = browserPartition(null, {kind: 'named', id});
+		this.options.resetPeers?.(partition);
 		if (this.viewPartition === partition) this.resetView(projectId);
 		await this.options.clearData(partition);
 		return this.profileList(projectId);
@@ -779,6 +789,7 @@ export class BrowserService {
 		)
 			throw new IpcFailure('NOT_FOUND', 'That browser profile does not exist');
 		const partition = browserPartition(projectId, choice);
+		this.options.resetPeers?.(partition);
 		if (this.viewPartition === partition) this.resetView(projectId);
 		await this.options.clearData(partition);
 		return this.snapshot();
@@ -796,6 +807,7 @@ export class BrowserService {
 	}
 
 	close(): Promise<void> {
+		this.action?.abort.abort();
 		this.closed = true;
 		++this.generation;
 		this.endQuiet();
@@ -1039,6 +1051,13 @@ export class BrowserService {
 		};
 	}
 
+	usesPartition(partition: string) {
+		return this.viewPartition === partition;
+	}
+	resetForProfile(partition?: string) {
+		if (this.activeId && (!partition || this.usesPartition(partition)))
+			this.resetView(this.activeId);
+	}
 	private resetView(projectId: string): void {
 		++this.generation;
 		this.endQuiet();
@@ -1073,7 +1092,12 @@ export class BrowserService {
 		this.viewPartition = null;
 		this.viewProfile = null;
 		view?.destroy();
-		if (view && incognito && partition)
+		if (
+			view &&
+			incognito &&
+			partition &&
+			!this.options.partitionInUse?.(partition)
+		)
 			void this.options.clearData(partition).catch(() => {});
 	}
 
@@ -1087,6 +1111,7 @@ export class BrowserService {
 		const {url} = this.state;
 		return {
 			...this.state,
+			...(this.options.tabId ? {tabId: this.options.tabId} : {}),
 			findTarget: this.findView() ? this.findTarget : null,
 			origin: url === null ? null : pageOrigin(url),
 			security: url === null ? null : pageSecurity(url),
@@ -1114,6 +1139,7 @@ export class BrowserService {
 	}
 
 	private publish(): void {
+		if (this.closed) return;
 		++this.state.sequence;
 		this.options.emit({type: 'snapshot', snapshot: this.snapshot()});
 	}

@@ -104,6 +104,10 @@ function ProjectRow(
 	const project = props.selected;
 	const [preview, setPreview] = React.useState(false);
 	const expanded = props.active ? props.expanded : preview;
+	const toggle = props.active
+		? props.onToggle
+		: () => setPreview(value => !value);
+	const verb = expanded ? 'Collapse' : 'Expand';
 	const missing = project?.availability === 'missing';
 	const choose = (action?: string) => {
 		if (project) props.onChoose?.(project, action);
@@ -200,21 +204,6 @@ function ProjectRow(
 					show();
 				}}
 			>
-				{project && !props.active && (
-					<button
-						className="project-disclosure"
-						type="button"
-						aria-label={
-							(expanded ? 'Collapse ' : 'Expand ') +
-							project.displayName +
-							' chats'
-						}
-						aria-expanded={expanded}
-						onClick={() => setPreview(!preview)}
-					>
-						<Icon name={expanded ? 'folderOpen' : 'folder'} />
-					</button>
-				)}
 				<button
 					type="button"
 					className={props.active ? 'project-switch' : 'project-other'}
@@ -222,24 +211,15 @@ function ProjectRow(
 						!project
 							? undefined
 							: props.active
-								? (expanded
-										? 'Collapse project threads'
-										: 'Expand project threads') +
-									' for ' +
-									project.displayName
-								: (missing ? 'Locate ' : 'Switch to ') + project.displayName
+								? `${verb} project threads for ${project.displayName}`
+								: `${verb} ${project.displayName} chats`
 					}
-					aria-expanded={props.active && project ? expanded : undefined}
-					disabled={!props.active && props.pending}
+					aria-expanded={project ? expanded : undefined}
 					data-region-focus-target={props.active ? '' : undefined}
 					aria-describedby={props.selected ? id + '-root' : undefined}
 					aria-haspopup={!project ? 'dialog' : undefined}
 					onClick={event =>
-						!project
-							? props.onOpen(event.currentTarget)
-							: props.active
-								? props.onToggle()
-								: choose()
+						project ? toggle() : props.onOpen(event.currentTarget)
 					}
 					onKeyDown={event => {
 						if (props.selected && event.shiftKey && event.key === 'F10') {
@@ -248,11 +228,9 @@ function ProjectRow(
 						}
 					}}
 				>
-					{props.active && (
-						<span className="project-folder-mark">
-							<Icon name={project && expanded ? 'folderOpen' : 'folder'} />
-						</span>
-					)}
+					<span className="project-folder-mark">
+						<Icon name={project && expanded ? 'folderOpen' : 'folder'} />
+					</span>
 					{props.pinned && <Icon name="pin" size={12} />}
 					<span className="project-switch-name">
 						{props.selected?.displayName ?? 'Choose a project'}

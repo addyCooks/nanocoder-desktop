@@ -15,7 +15,7 @@ import {
 import {z} from 'zod';
 import {createActivityNotifier} from '@/main/activity-notifier';
 import {createAgentPolicy} from '@/main/browser/agent-policy';
-import {BrowserService} from '@/main/browser/browser-service';
+import {BrowserTabs} from '@/main/browser/browser-tabs';
 import {
 	clearBrowserPartition,
 	createElectronViewFactory,
@@ -115,7 +115,7 @@ let appOrigins: readonly string[] = [];
 let workspaceServices: WorkspaceServices = {};
 let unsubscribeProjectEvents: (() => void) | undefined;
 let terminal: TerminalService | undefined;
-let browser: BrowserService | undefined;
+let browser: BrowserTabs | undefined;
 let browserServer: BrowserMcpServer | undefined;
 let activity: ProjectActivityTracker | undefined;
 let composerState: ComposerStateService | undefined;
@@ -421,7 +421,7 @@ export function registerIpcHandlers(
 			createHost: createUtilityPtyHost,
 			emit: sendTerminalEvent,
 		});
-		browser = new BrowserService({
+		browser = new BrowserTabs({
 			project: id => store.projects.get(id),
 			emit: sendBrowserEvent,
 			publicSites: () => store.getSettings().publicBrowsingEnabled,
@@ -807,20 +807,52 @@ export function registerIpcHandlers(
 			publishControls: controls => ownedSupervisor.publishControls(controls),
 			publishThread: thread => ownedSupervisor.publishThread(thread),
 			publishProject: project => ownedSupervisor.announceProject(project),
-			confirmProvider: async ({preset, model}) =>
-				(
-					await dialog.showMessageBox({
-						type: 'question',
-						message: 'Add ' + preset + ' to Nanocoder?',
-						detail:
-							'Save ' +
-							model +
-							' in your user settings for all projects. Existing conversations keep their current provider.',
-						buttons: ['Cancel', 'Add provider'],
-						cancelId: 0,
-						defaultId: 0,
-					})
-				).response === 1,
+			confirmProvider: async input => {
+				const request = 'request' in input ? input.request : null;
+				if (request?.action === 'templates') return false;
+				const discover = request?.action === 'discover';
+				const name =
+					'preset' in input ? input.preset : request?.answers.providerName;
+				const models = 'model' in input ? input.model : request?.answers.model;
+				const scope =
+					request?.scope === 'project'
+						? 'in this project'
+						: request?.scope === 'session'
+							? 'only until Nanocoder stops'
+							: 'in your user settings for all projects';
+				const endpoint = request?.answers.baseUrl || request?.template;
+				const check =
+					request?.action === 'save' && request.answers.apiKey
+						? 'Test the API key with a short request to ' +
+							models?.split(',')[0] +
+							' before saving. This may count towards usage. '
+						: '';
+				const detail = discover
+					? 'Request available models from ' +
+						endpoint +
+						' using the supplied credentials.'
+					: check +
+						'Save ' +
+						models +
+						' ' +
+						scope +
+						(endpoint ? ' (' + endpoint + ')' : '') +
+						'. Existing conversations keep their current provider.';
+				return (
+					(
+						await dialog.showMessageBox({
+							type: 'question',
+							message: discover
+								? 'Find models for ' + name + '?'
+								: 'Add ' + name + ' to Nanocoder?',
+							detail,
+							buttons: ['Cancel', discover ? 'Find models' : 'Add provider'],
+							cancelId: 0,
+							defaultId: 0,
+						})
+					).response === 1
+				);
+			},
 			confirmYolo: snapshot =>
 				confirmYolo({
 					...snapshot,

@@ -8,11 +8,12 @@ import {
 	type PendingAttachment,
 	promptAttachments,
 	removeAttachment,
+	replaceImage,
 } from '@/renderer/attachments';
 import {Composer} from '@/renderer/composer';
 import {ConversationStream} from '@/renderer/conversation-stream';
 import {FileSearch} from '@/renderer/file-search';
-import {ImageMarkup} from '@/renderer/image-markup';
+import {ImageMarkup, type ImageSource} from '@/renderer/image-markup';
 import {useProjectControls} from '@/renderer/use-project-controls';
 import {useStartModels} from '@/renderer/use-start-models';
 import {useThreads} from '@/renderer/use-threads';
@@ -80,7 +81,7 @@ export function SideChat({
 		start.loading;
 	const [attachments, setAttachments] = React.useState<AttachmentStore>({});
 	const attached = attachments[draftKey] ?? [];
-	const [picture, setPicture] = React.useState<File | null>(null);
+	const [picture, setPicture] = React.useState<ImageSource | null>(null);
 	const [picking, setPicking] = React.useState(false);
 	const search = React.useRef<HTMLInputElement>(null);
 	React.useLayoutEffect(() => {
@@ -204,7 +205,18 @@ export function SideChat({
 				</div>
 			)}
 			{active && picture && (
-				<ImageMarkup source={picture} onCancel={finish} onConfirm={attach} />
+				<ImageMarkup
+					source={picture}
+					projectId={projectId}
+					onCancel={finish}
+					onConfirm={(item, original) => {
+						if (!original) return attach(item);
+						setAttachments(store =>
+							replaceImage(store, draftKey, original, item),
+						);
+						finish();
+					}}
+				/>
 			)}
 			<Composer
 				sideChat
@@ -249,6 +261,7 @@ export function SideChat({
 							? 'Attachment limit reached'
 							: undefined
 				}
+				onEditImage={sending ? undefined : setPicture}
 				onPicture={file => {
 					if (sending) return;
 					if (

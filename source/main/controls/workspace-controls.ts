@@ -50,6 +50,7 @@ export function createWorkspaceControls(options: {
 		controls: {
 			getProjectControls: controls.getProjectControls,
 			setProjectConfigOption: controls.setProjectConfigOption,
+			providerSetup: controls.providerSetup,
 			addProvider: controls.addProvider,
 			listStartModels: controls.listStartModels,
 		},

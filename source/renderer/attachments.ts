@@ -1,8 +1,14 @@
-import {MAX_PROMPT_IMAGES, type PromptAttachment} from '@/shared/ipc';
+import {
+	MAX_PROMPT_IMAGES,
+	type PromptAttachment,
+	type PromptImage,
+} from '@/shared/ipc';
 
 export const MAX_ATTACHMENTS = 20;
 
+export type EditableImage = Extract<PromptAttachment, {kind: 'image' | 'file'}>;
 export interface AttachmentChip {
+	image?: EditableImage;
 	id: string;
 	thumbnail?: string;
 	label: string;
@@ -57,6 +63,12 @@ export function chips(list: readonly PendingAttachment[]): AttachmentChip[] {
 	return list.map((item, index) => {
 		const label = labelFor(item);
 		const chip: AttachmentChip = {id: `${index}:${label}`, label};
+		if (
+			item.kind === 'image' ||
+			(item.kind === 'file' &&
+				/\.(png|jpe?g|webp|gif|bmp|avif|ico)$/i.test(item.path))
+		)
+			chip.image = item;
 		if (item.kind === 'image')
 			chip.thumbnail = 'data:' + item.mimeType + ';base64,' + item.data;
 		if (item.kind === 'browser-page') {
@@ -145,4 +157,18 @@ export function forgetProjectAttachments(
 		}
 	}
 	return next ?? store;
+}
+
+export function replaceImage(
+	store: AttachmentStore,
+	key: string,
+	original: EditableImage,
+	image: PromptImage,
+): AttachmentStore {
+	const list = store[key];
+	const index = list?.indexOf(original) ?? -1;
+	if (index < 0) return store;
+	const next = list.slice();
+	next[index] = image;
+	return {...store, [key]: next};
 }

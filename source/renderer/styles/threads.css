@@ -395,7 +395,6 @@
 	border-radius: 8px;
 }
 
-.project-disclosure,
 .project-actions,
 .project-menu button {
 	border: none;
@@ -529,7 +528,6 @@
 	background: var(--colors-stroke-soft);
 }
 .project-folder-mark,
-.project-disclosure,
 .project-compose,
 .project-actions {
 	display: grid;
@@ -570,7 +568,7 @@
 	opacity: 0;
 }
 .project-navigation-row
-	:is(.project-compose, .project-actions, .project-disclosure):hover {
+	:is(.project-compose, .project-actions, .project-folder-mark):hover {
 	color: var(--colors-on-surface);
 }
 .project-preview {

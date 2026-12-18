@@ -1,5 +1,9 @@
 import type {KeyboardBindings} from '@/shared/keyboard';
 import type {ProjectsChangedEvent} from '@/shared/project-events';
+import type {
+	ProviderSetupRequest,
+	ProviderSetupResult,
+} from '@/shared/provider-setup';
 import type {RetentionWarnings} from '@/shared/retention';
 
 export type ErrorCode =
@@ -54,6 +58,7 @@ export const CHANNELS = {
 	setProjectDefaultMode: 'projects:set-default-mode',
 	getProjectControls: 'projects:get-controls',
 	setProjectConfigOption: 'projects:set-config-option',
+	providerSetup: 'projects:provider-setup',
 	addProvider: 'projects:add-provider',
 	listStartModels: 'projects:list-start-models',
 	getSupervisorState: 'supervisor:get-state',
@@ -107,6 +112,7 @@ export interface AgentCapabilities {
 	perSessionModel: boolean;
 	// `_nanocoder/models/list` is named in extMethods: models can be listed before a session exists (DEC-51).
 	startModels: boolean;
+	providerSetup?: boolean;
 	addProvider?: boolean;
 	// The limits Nanocoder reported for its saved sessions, or null when it did not (DEC-45).
 	retention: {days: number; maxSessions: number} | null;
@@ -385,6 +391,7 @@ export interface StartSelection {
 }
 
 export interface StartModels {
+	providerSetup?: boolean;
 	canAddProvider?: boolean;
 	projectId: string;
 	providers: string[];
@@ -397,6 +404,7 @@ export interface StartModels {
 export type ModelScope = 'thread' | 'project';
 
 export interface ProjectControls {
+	providerSetup?: boolean;
 	canAddProvider?: boolean;
 	projectId: string;
 	revision: string;
@@ -571,6 +579,7 @@ export interface WorkspaceRequests {
 		configId: ProjectConfigSelect['id'];
 		value: string;
 	};
+	providerSetup: ProjectRequest & {request: ProviderSetupRequest};
 	addProvider: ProjectRequest & {
 		preset:
 			| 'Google'
@@ -628,6 +637,7 @@ export interface WorkspaceValues {
 	setProjectDefaultMode: ProjectInfo;
 	getProjectControls: ProjectControls;
 	setProjectConfigOption: ProjectControls;
+	providerSetup: ProviderSetupResult | null;
 	addProvider: boolean;
 	listStartModels: StartModels;
 	getSupervisorState: SupervisorState;

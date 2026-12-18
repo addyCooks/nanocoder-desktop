@@ -1,6 +1,6 @@
-import {FilePlus, ImagePlus} from 'lucide-react';
+import {FilePlus, ImagePlus, Pencil} from 'lucide-react';
 import * as React from 'react';
-import type {AttachmentChip} from '@/renderer/attachments';
+import type {AttachmentChip, EditableImage} from '@/renderer/attachments';
 import {composerEnter} from '@/renderer/composer-key';
 import {composerStatusCopy} from '@/renderer/composer-queue';
 import {stashCountLabel} from '@/renderer/draft-stash';
@@ -38,12 +38,13 @@ export interface ComposerProps {
 	emptyThread?: boolean;
 	onOpenFiles?(): void;
 	onPicture?(file: File): void;
+	onEditImage?(source: EditableImage): void;
 	filesDisabledReason?: string;
 	draft: string;
 	editable: boolean;
 	sendReason: string | null;
 	onReconnect?(): void;
-	onProviderAdded?(preset: string): void;
+	onProviderAdded?(preset: string, model?: string): Promise<string | null>;
 	onPrepareModels?(): Promise<void>;
 
 	controlReason: string | null;
@@ -202,6 +203,10 @@ export function Composer(props: ComposerProps) {
 			select: () => setSetup(projectControls.projectId),
 		});
 	}
+	const needsProvider =
+		projectControls?.providerSetup &&
+		projectControls.revision === '' &&
+		!controls.length;
 	const ownModel = props.projectControls?.modelScope === 'thread';
 	const modelTarget = ownModel
 		? `this thread in project ${props.projectName}`
@@ -226,6 +231,7 @@ export function Composer(props: ComposerProps) {
 	const draftOverLimit = props.draft.trim().length > MAX_PROMPT_LENGTH;
 	const blockedReason =
 		props.sendReason ??
+		(needsProvider ? projectControls.modelGate.reason : null) ??
 		(!props.editable
 			? 'this thread cannot accept input'
 			: draftOverLimit
@@ -296,6 +302,7 @@ export function Composer(props: ComposerProps) {
 		<>
 			{projectControls && setup === projectControls.projectId && (
 				<ProviderDialog
+					key={props.historyScope}
 					controls={projectControls}
 					onAdded={props.onProviderAdded}
 					onClose={() => setSetup(null)}
@@ -389,18 +396,39 @@ export function Composer(props: ComposerProps) {
 								className="composer-chip"
 								data-page={chip.page ? true : undefined}
 							>
-								{chip.thumbnail ? (
-									<img width="24" height="24" alt="" src={chip.thumbnail} />
+								{chip.image && props.onEditImage ? (
+									<button
+										type="button"
+										className="composer-edit-image"
+										aria-label={`Edit image ${chip.label}`}
+										onClick={() =>
+											chip.image && props.onEditImage?.(chip.image)
+										}
+									>
+										{chip.thumbnail ? (
+											<img width="24" height="24" alt="" src={chip.thumbnail} />
+										) : (
+											<Icon name="file" size={14} />
+										)}
+										<span className="composer-chip-label">{chip.label}</span>
+										<Pencil size={13} aria-hidden="true" />
+									</button>
 								) : (
-									<Icon name={chip.page ? 'browser' : 'file'} size={14} />
-								)}
-								{chip.page ? (
-									<span className="composer-page-label">
-										<strong>{chip.page.title}</strong>
-										<span>{chip.page.origin}</span>
-									</span>
-								) : (
-									<span className="composer-chip-label">{chip.label}</span>
+									<>
+										{chip.thumbnail ? (
+											<img width="24" height="24" alt="" src={chip.thumbnail} />
+										) : (
+											<Icon name={chip.page ? 'browser' : 'file'} size={14} />
+										)}
+										{chip.page ? (
+											<span className="composer-page-label">
+												<strong>{chip.page.title}</strong>
+												<span>{chip.page.origin}</span>
+											</span>
+										) : (
+											<span className="composer-chip-label">{chip.label}</span>
+										)}
+									</>
 								)}
 								<button
 									type="button"
@@ -559,7 +587,7 @@ export function Composer(props: ComposerProps) {
 								<input
 									hidden
 									type="file"
-									accept="image/png,image/jpeg,image/gif,image/webp"
+									accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif,image/x-icon"
 									ref={picker}
 									onChange={event => {
 										const file = event.target.files?.[0];
@@ -617,7 +645,14 @@ export function Composer(props: ComposerProps) {
 								/>
 							</div>
 						)}
-						{controls.length ? (
+						{needsProvider ? (
+							<Button
+								disabled={!!props.controlReason}
+								onClick={() => setSetup(projectControls.projectId)}
+							>
+								+ Add provider
+							</Button>
+						) : controls.length ? (
 							controls
 								.filter(c => c.id !== 'reasoning_effort')
 								.map(control => (
@@ -753,6 +788,11 @@ export function Composer(props: ComposerProps) {
 					<p className="sr-only">{props.mode} · pending first message.</p>
 				)}
 				<div id={optionsId} className="gate-actions" hidden={!optionsOpen}>
+					{!needsProvider && !provider && projectControls?.providerSetup && (
+						<Button onClick={() => setSetup(projectControls.projectId)}>
+							+ Add provider
+						</Button>
+					)}
 					<Button
 						disabled={!!defaultReason}
 						aria-describedby={defaultHintId}

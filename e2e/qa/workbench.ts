@@ -9,7 +9,10 @@ export async function openWorkbenchTab(
 ) {
 	if (!(await page.getByRole('tablist', {name: 'project panels'}).isVisible()))
 		await workbenchToggle(page).click();
-	const tab = page.getByRole('tab', {name, exact: true});
+	const tab =
+		name === 'browser'
+			? page.locator('.workbench-tab[id^="workbench-tab-browser"]').first()
+			: page.getByRole('tab', {name, exact: true});
 	if (await tab.isVisible()) await tab.click();
 	else {
 		const add = page.getByRole('button', {name: 'New tab', exact: true});

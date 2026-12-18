@@ -9,6 +9,7 @@ import '@/renderer/styles/app-shell.css';
 import '@/renderer/styles/approvals.css';
 import '@/renderer/styles/technical-gate.css';
 import '@/renderer/styles/composer.css';
+import '@/renderer/styles/provider-wizard.css';
 import '@/renderer/styles/conversation-stream.css';
 import '@/renderer/styles/find-bar.css';
 import '@/renderer/styles/overlays.css';

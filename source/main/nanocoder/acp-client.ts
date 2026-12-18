@@ -71,6 +71,11 @@ import type {
 	TurnEvent,
 	TurnResult,
 } from '@/shared/ipc';
+import {
+	type ProviderSetupRequest,
+	type ProviderSetupResult,
+	providerSetupResult,
+} from '@/shared/provider-setup';
 
 export type {SessionOffers} from '@/main/nanocoder/session-controls';
 
@@ -129,6 +134,7 @@ export interface NanocoderConnection {
 	listSessions?(): Promise<unknown>;
 	newSession(mode: NanocoderMode, start?: StartSelection): Promise<SessionInfo>;
 	// The providers and models a new session could start on, with no session opened (DEC-51).
+	providerSetup?(request: ProviderSetupRequest): Promise<ProviderSetupResult>;
 	addProvider?(preset: string, model: string): Promise<void>;
 	listModels?(provider?: string): Promise<StartModelList>;
 	resumeSession(
@@ -966,6 +972,16 @@ export async function connectNanocoder(
 		} catch {
 			throw unavailable();
 		}
+		if (
+			agent.capabilities.providerSetup &&
+			!provider &&
+			answer &&
+			typeof answer === 'object' &&
+			'needsProvider' in answer &&
+			answer.needsProvider === true
+		) {
+			return {provider: '', providers: [], model: '', models: []};
+		}
 		const list = parseStartModels(answer);
 		if (!list) throw unavailable();
 		return list;
@@ -1045,6 +1061,34 @@ export async function connectNanocoder(
 		sessionMode: sessionId => liveModes.get(sessionId),
 		listSessions,
 		newSession,
+		...(agent.capabilities.providerSetup
+			? {
+					providerSetup: async (request: ProviderSetupRequest) => {
+						const verify =
+							request.action === 'save' && !!request.answers.apiKey;
+						const result = providerSetupResult.parse(
+							await connection.agent.request('_nanocoder/providers/setup', {
+								...request,
+								...(verify ? {verifyKey: true} : {}),
+								cwd: options.root,
+							}),
+						);
+						if (verify && 'verificationError' in result) return result;
+						if (
+							request.action === 'templates'
+								? 'templates' in result
+								: 'models' in result &&
+									(request.action === 'discover'
+										? !result.added
+										: !!result.added &&
+											result.added === request.answers.providerName?.trim() &&
+											result.models.length > 0)
+						)
+							return result;
+						throw new Error('Provider setup was not confirmed');
+					},
+				}
+			: {}),
 		...(agent.capabilities.addProvider
 			? {
 					addProvider: async (preset: string, model: string) => {

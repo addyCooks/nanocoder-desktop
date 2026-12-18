@@ -69,6 +69,7 @@ const api: DesktopApi = {
 	},
 	browser: {
 		get: request => ipcRenderer.invoke(BROWSER_CHANNELS.get, request),
+		tab: request => ipcRenderer.invoke(BROWSER_CHANNELS.tab, request),
 		open: request => ipcRenderer.invoke(BROWSER_CHANNELS.open, request),
 		navigate: request => ipcRenderer.invoke(BROWSER_CHANNELS.navigate, request),
 		setBounds: request =>
@@ -120,6 +121,7 @@ const api: DesktopApi = {
 		ipcRenderer.invoke(CHANNELS.setProjectDefaultMode, request),
 	getProjectControls: request =>
 		ipcRenderer.invoke(CHANNELS.getProjectControls, request),
+	providerSetup: request => ipcRenderer.invoke(CHANNELS.providerSetup, request),
 	addProvider: request => ipcRenderer.invoke(CHANNELS.addProvider, request),
 	listStartModels: request =>
 		ipcRenderer.invoke(CHANNELS.listStartModels, request),

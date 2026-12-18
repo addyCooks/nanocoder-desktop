@@ -44,7 +44,8 @@ export function useStartModels(
 		error: state?.error ?? null,
 		setConfig: (id: ProjectConfigSelect['id'], value: string) =>
 			model.current?.setConfig(id, value) ?? Promise.resolve(false),
-		reload: (preset: string) => model.current?.reload(preset),
+		reload: (preset: string, requestedModel?: string) =>
+			model.current?.reload(preset, requestedModel) ?? Promise.resolve(null),
 		startFor: (id: string) => model.current?.startFor(id),
 		forget: (id: string) => model.current?.forget(id),
 	};

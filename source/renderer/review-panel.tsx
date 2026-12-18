@@ -40,7 +40,7 @@ import {
 	setFindQuery,
 	stepFind,
 } from '@/renderer/find-model';
-import {GitActions} from '@/renderer/git-actions';
+import {GitActions, GitSelection} from '@/renderer/git-actions';
 import {keyHint} from '@/renderer/overlay-model';
 import {
 	defaultSide,
@@ -120,6 +120,8 @@ function findHighlights(
 
 function DiffView({
 	diff,
+	projectId,
+	running,
 	loading,
 	agent,
 	commentReason,
@@ -133,6 +135,8 @@ function DiffView({
 	targetLine,
 }: {
 	diff: Extract<ReviewDiff, {kind: 'text'}>;
+	projectId: string | null;
+	running: boolean;
 	loading: boolean;
 	agent: boolean;
 	commentReason: string | null;
@@ -147,7 +151,7 @@ function DiffView({
 }): React.ReactElement {
 	const rows = React.useMemo(() => parseDiff(diff.diff), [diff.diff]);
 	const shown = React.useMemo(() => rows.slice(0, MAX_DIFF_ROWS), [rows]);
-	const fingerprint = diff.diff;
+	const fingerprint = diff.selectionId ?? diff.diff;
 	const {cursor, comment} = interaction;
 	const diffRoot = React.useRef<HTMLDivElement | null>(null);
 	const scroller = React.useRef<HTMLDivElement | null>(null);
@@ -304,6 +308,14 @@ function DiffView({
 	const high = activeCursor
 		? Math.max(activeCursor.anchor, activeCursor.cursor)
 		: -1;
+	const selectedRows = React.useMemo(
+		() => (low >= 0 ? shown.slice(low, high + 1) : []),
+		[shown, low, high],
+	);
+	const changedLines = selectedRows.some(
+		row => row.kind === 'add' || row.kind === 'remove',
+	);
+	const multipleHunks = selectedRows.some(row => row.kind === 'hunk');
 	const first = shown.findIndex(row => row.selectable);
 	const tabbable = activeCursor?.cursor ?? focusedIndex ?? first;
 	const side = diff.staged ? 'staged' : 'unstaged';
@@ -601,7 +613,7 @@ function DiffView({
 				ref={scroller}
 				className="diff-lines"
 				role="listbox"
-				aria-label={`${described} in ${displayName(diff.path)}. select lines to comment on them`}
+				aria-label={`${described} in ${displayName(diff.path)}. select lines to comment on them${diff.selectionId ? ' or ' + (diff.staged ? 'unstage' : 'stage') + ' them' : ''}`}
 				aria-multiselectable="true"
 				onScroll={event =>
 					updateWindow(
@@ -764,6 +776,17 @@ function DiffView({
 							{selectionReason}
 						</p>
 					)}
+					{changedLines && agent && (
+						<p className="files-hint">
+							Choose <strong>every change</strong> to stage lines from the Git
+							diff.
+						</p>
+					)}
+					{changedLines && diff.selectionId && multipleHunks && (
+						<p className="files-hint">
+							Select lines in a single hunk to stage or unstage them.
+						</p>
+					)}
 					<div className="review-comment-actions">
 						<Button
 							type="submit"
@@ -775,6 +798,24 @@ function DiffView({
 						>
 							add to next message
 						</Button>
+						{projectId &&
+							!agent &&
+							diff.selectionId &&
+							changedLines &&
+							!multipleHunks && (
+								<GitSelection
+									key={`${diff.selectionId}:${low}:${high}`}
+									disabled={loading || running}
+									request={{
+										projectId,
+										path: diff.path,
+										action: diff.staged ? 'unstageSelection' : 'stageSelection',
+										selectionId: diff.selectionId,
+										first: low,
+										last: high,
+									}}
+								/>
+							)}
 						<Button
 							onClick={() =>
 								onInteraction({
@@ -945,6 +986,8 @@ export function ReviewPanel({
 			{state.diff?.status === 'error' && <p role="alert">{state.diff.error}</p>}
 			{state.diff?.value?.kind === 'text' && interactionIdentity && (
 				<DiffView
+					projectId={state.projectId}
+					running={!!turn?.running}
 					key={interactionKey(interactionIdentity)}
 					scrollPositions={scrollPositions}
 					scrollKey={interactionKey(interactionIdentity)}
@@ -956,7 +999,7 @@ export function ReviewPanel({
 					interaction={interactionFor(
 						interactions,
 						interactionIdentity,
-						state.diff.value.diff,
+						state.diff.value.selectionId ?? state.diff.value.diff,
 					)}
 					onInteraction={next => onInteraction(interactionIdentity, next)}
 					onComment={onComment}

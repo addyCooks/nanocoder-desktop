@@ -43,6 +43,7 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.workbench-tab img,
 .workbench-tab svg {
 	flex: none;
 }

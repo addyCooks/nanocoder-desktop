@@ -1,5 +1,6 @@
 import * as React from 'react';
 import {Dropdown} from '@/renderer/dropdown';
+import {ProviderWizard} from '@/renderer/provider-wizard';
 import {Button} from '@/renderer/ui';
 import type {ProjectControls, WorkspaceRequests} from '@/shared/ipc';
 
@@ -13,15 +14,19 @@ const presets: Record<Preset, string> = {
 	OpenRouter: 'Requires OPENROUTER_API_KEY in the Nanocoder environment',
 };
 
-export function ProviderDialog({
-	controls,
-	onClose,
-	onAdded,
-}: {
+interface Props {
 	controls: ProjectControls;
 	onClose(): void;
-	onAdded?(preset: string): void;
-}) {
+	onAdded?(preset: string, model?: string): Promise<string | null>;
+}
+export function ProviderDialog(props: Props) {
+	return props.controls.providerSetup ? (
+		<ProviderWizard {...props} />
+	) : (
+		<PresetDialog {...props} />
+	);
+}
+function PresetDialog({controls, onClose, onAdded}: Props) {
 	const dialog = React.useRef<HTMLDialogElement>(null);
 	const providers =
 		controls.configOptions.find(item => item.id === 'provider')?.options ?? [];
@@ -56,7 +61,7 @@ export function ProviderDialog({
 			if (!dialog.current?.isConnected) return;
 			if (!result.ok) setMessage(result.error.message);
 			else if (result.value) {
-				onAdded?.(preset);
+				if (!controls.revision) await onAdded?.(preset, model.trim());
 				setSaved(true);
 			}
 		} catch {
