@@ -27,6 +27,14 @@ let app: ElectronApplication | undefined;
 const mode = (value: string) =>
 	writeFileSync(path.join(root, '.fake-nanocoder'), value);
 
+const reopen = async () => {
+	await app?.close();
+	const page = await launch();
+	await page.locator('.thread-open').click();
+	await expect(page.getByText('Earlier answer')).toBeVisible();
+	return page;
+};
+
 const launch = async (): Promise<Page> => {
 	app = await electron.launch({
 		args: ['.', `--user-data-dir=${path.join(work, 'profile')}`],
@@ -124,10 +132,20 @@ test('the app killed in the middle of a turn comes back with that thread interru
 	expect(threads).toEqual([{runState: 'interrupted', saved: true}]);
 	await page.getByRole('button', {name: /interrupted/}).click();
 
+	const interrupted = /the previous turn was interrupted/;
+	await expect(page.locator('.thread-open')).toHaveAccessibleName(/· ready/);
+	await expect(page.getByText('Earlier answer')).toBeVisible();
+	await expect(page.getByText(interrupted)).toBeVisible();
+	await expect(page.getByRole('button', {name: 'cancel turn'})).toHaveCount(0);
+	await expect(page.getByText('Reported usage fixture.')).toHaveCount(0);
+	page = await reopen();
+	await expect(page.getByText(interrupted)).toBeVisible();
 	const next = page.getByRole('textbox', {name: 'message', exact: true});
 	await expect(next).toBeEnabled();
 	await next.fill('carry on after the crash');
 	await next.press('Enter');
 	await expect(next).toHaveValue('');
 	await expect(page.getByRole('button', {name: /ready/})).toBeVisible();
+	page = await reopen();
+	await expect(page.getByText(interrupted)).toHaveCount(0);
 });

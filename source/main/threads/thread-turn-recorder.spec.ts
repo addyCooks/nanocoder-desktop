@@ -215,6 +215,61 @@ test('ACP-07 a replay starts from the stored sequence and replaces the log with 
 	t.truthy(f.repository.read(f.scope));
 });
 
+test('CHAT-08 an interruption survives reopening the saved chat without changing turn outcomes', t => {
+	const f = recorderFixture(t);
+	f.repository.apply(f.scope, f.patch);
+	const replay = (thread: ThreadInfo) => {
+		f.recorder.commitReplay(
+			thread,
+			[user('saved')],
+			lease(),
+			randomUUID(),
+			() => t.fail(),
+		);
+		const log = f.recorder.log(thread.id);
+		t.is(log?.result, undefined);
+		return log?.events.filter(event => event.type === 'notice');
+	};
+	t.deepEqual(replay(f.thread), []);
+	const saved = f.repository.read(f.scope);
+	const notice = [
+		{
+			type: 'notice',
+			severity: 'info',
+			title: 'the previous turn was interrupted',
+			description: 'send a new message to continue',
+		},
+	];
+	t.deepEqual(replay({...f.thread, runState: 'interrupted'}), notice);
+	t.deepEqual(replay(f.thread), notice);
+	t.deepEqual(f.repository.read(f.scope)?.turns, saved?.turns);
+	t.deepEqual(f.repository.read(f.scope)?.executions, saved?.executions);
+	const owner = lease();
+	f.recorder.startTurn(f.thread, f.scope.sessionId, owner, false);
+	f.recorder.append(f.thread, [user('not sent')]);
+	f.recorder.rollbackUnstartedTurn(f.thread.id, owner, 'not sent');
+	f.recorder.endTurn(f.thread.id, owner);
+	t.deepEqual(replay(f.thread), notice);
+});
+
+test('CHAT-08 a matching saved last turn can already have a known interruption', t => {
+	const f = recorderFixture(t);
+	f.repository.apply(f.scope, {
+		...f.patch,
+		turns: [{...f.patch.turns[0], outcome: 'interrupted'}],
+		executions: [],
+		agentRuns: [],
+	});
+	f.recorder.commitReplay(
+		f.thread,
+		[user('saved')],
+		lease(),
+		randomUUID(),
+		() => t.fail(),
+	);
+	t.is(f.recorder.log(f.thread.id)?.events.at(-1)?.type, 'notice');
+});
+
 test('ACP-07 a replay that cannot finish reports it and leaves the log as it was', t => {
 	const f = recorderFixture(t);
 	const owner = lease();

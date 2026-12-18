@@ -319,11 +319,25 @@ export function createTurnRecorder({
 					events,
 					promptKey: promptRecallKey,
 				});
+				const interrupted =
+					thread.runState === 'interrupted' ||
+					previous?.lastTurnInterrupted ||
+					mapped.patch.turns.at(-1)?.outcome === 'interrupted';
 				operations.assertCurrent(lease);
-				observer.commitReplay(mapped.patch, mapped.observations);
+				observer.commitReplay(
+					{...mapped.patch, ...(interrupted && {lastTurnInterrupted: true})},
+					mapped.observations,
+				);
 				if (owner?.observer !== observer) owner?.observer.dispose();
 				historyObservers.set(thread.id, {sessionId, observer});
 				const log: TurnEvent[] = [];
+				if (interrupted)
+					mapped.events.push({
+						type: 'notice',
+						severity: 'info',
+						title: 'the previous turn was interrupted',
+						description: 'send a new message to continue',
+					});
 				appendToSnapshot(log, structuredClone(mapped.events));
 				logs.set(thread.id, {sequence: allocator.current(), events: log});
 			} catch (error) {

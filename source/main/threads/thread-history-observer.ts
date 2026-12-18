@@ -90,7 +90,7 @@ function stageRuns(base: AgentRunRepository, scope: ThreadHistoryScope) {
 
 export function createThreadHistoryObserver(options: {
 	scope: ThreadHistoryScope;
-	history: ThreadHistoryRepository;
+	history: Pick<ThreadHistoryRepository, 'read' | 'apply'>;
 	runs: AgentRunRepository;
 }) {
 	const scope = validate(
