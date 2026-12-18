@@ -344,12 +344,13 @@ pre,
 	.terminal-options:popover-open,
 	.dropdown-list:not([hidden]),
 	.overlay-dialog[open] > .dialog-shell,
-	.settings-body,
 	.find-bar {
 		animation: surface-in var(--motion-panel);
 	}
+	/* A translating .settings-body would hold its fixed dropdown lists inside its scroll. */
 	.workbench-panel:not([hidden]),
-	.shell-project-rail {
+	.shell-project-rail,
+	.settings-body {
 		animation: panel-in var(--motion-panel);
 	}
 }
