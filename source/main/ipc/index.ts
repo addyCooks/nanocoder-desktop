@@ -315,6 +315,7 @@ function connectedProject(
 // What the exit guard needs to know, without exposing the tracker (CHAT-22).
 export const unfinishedWork = {
 	projects: (): readonly string[] => activity?.unfinished() ?? [],
+	unsentText: (quitting: boolean) => composerState?.unsentText(quitting),
 	onChange: (listener: () => void): (() => void) =>
 		activity?.onChange(() => listener()) ?? (() => undefined),
 	name: (projectId: string): string | undefined =>
@@ -374,6 +375,7 @@ function watchRenderer(contents: WebContents): void {
 		activeProjectId = undefined;
 		agentCommands.reset(null);
 		activity?.reset();
+		composerState?.setDraftPresence({present: false});
 		composerState?.holdAll();
 		invalidateControls();
 		rendererCleanup = Promise.allSettled([

@@ -214,6 +214,7 @@ export function createThreadWorkspace(options: {
 		},
 		setDraft: conversations.setDraft,
 		getDraft: () => getConversation().draft,
+		hasDraft: conversations.hasDraft,
 		subscribeDraft: conversations.subscribeDraft,
 		getTranscript: () => getConversation().transcript,
 		subscribeTranscript: conversations.subscribeTranscript,

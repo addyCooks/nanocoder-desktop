@@ -71,6 +71,17 @@ export function useTranscriptView<T>(
 	return useSyncExternalStore(subscribeTranscript, read, read);
 }
 
+const draftOwners = new Set<object>();
+
+export function reportDraftPresence(owner: object, present: boolean) {
+	const hadDraft = draftOwners.size > 0;
+	if (present) draftOwners.add(owner);
+	else draftOwners.delete(owner);
+	const hasDraft = draftOwners.size > 0;
+	if (hadDraft !== hasDraft)
+		void window.desktop.composer.setDraftPresence({present: hasDraft});
+}
+
 export function useThreads(
 	projectId: string | null,
 	ready: boolean,
@@ -92,8 +103,13 @@ export function useThreads(
 			onChange: show,
 		});
 		model.current = current;
+		const unsubscribe = current.subscribeDraft(() =>
+			reportDraftPresence(current, current.hasDraft()),
+		);
 		show(current.getState());
 		return () => {
+			unsubscribe();
+			reportDraftPresence(current, false);
 			current.dispose();
 			if (model.current === current) model.current = null;
 		};

@@ -19,6 +19,7 @@ export function registerComposerHandlers(
 	const schemas: {
 		[K in keyof ComposerRequests]: z.ZodType<ComposerRequests[K]>;
 	} = {
+		setDraftPresence: z.strictObject({present: z.boolean()}),
 		get: z.strictObject(thread),
 		queueFollowUp: z.strictObject({
 			...thread,
@@ -69,6 +70,9 @@ export function registerComposerHandlers(
 			},
 			allowedOrigins,
 		);
+	handle('setDraftPresence', (active, request) =>
+		active.setDraftPresence(request),
+	);
 	handle('get', (active, request) => active.get(request));
 	handle('queueFollowUp', (active, request) => active.queueFollowUp(request));
 	handle('clearFollowUp', (active, request) => active.clearFollowUp(request));

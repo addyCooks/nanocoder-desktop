@@ -16,6 +16,8 @@ import {TERMINAL_CHANNELS, type TerminalEvent} from '@/shared/terminal';
 const api: DesktopApi = {
 	gitAction: request => ipcRenderer.invoke(GIT_ACTION_CHANNEL, request),
 	composer: {
+		setDraftPresence: request =>
+			ipcRenderer.invoke(COMPOSER_CHANNELS.setDraftPresence, request),
 		get: request => ipcRenderer.invoke(COMPOSER_CHANNELS.get, request),
 		queueFollowUp: request =>
 			ipcRenderer.invoke(COMPOSER_CHANNELS.queueFollowUp, request),
